@@ -404,7 +404,7 @@ export function ProspectionBranding() {
             type="url"
             value={appUrl}
             onChange={(e) => setAppUrl(e.target.value)}
-            placeholder="https://jay-assistant.fr/prospection?tab=entreprises"
+            placeholder="https://example.com/prospection?tab=enterprises"
           />
         </div>
         <div className="space-y-2">
