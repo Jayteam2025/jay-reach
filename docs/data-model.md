@@ -1,3 +1,5 @@
+> **Français** | [English](data-model.en.md)
+
 # Modèle de Données — Jay Reach
 
 ## Vue d'ensemble
