@@ -105,9 +105,9 @@ ALTER TABLE prospect_imports ENABLE ROW LEVEL SECURITY;
 DO $$
 DECLARE
   admin_uuids UUID[] := ARRAY[
-    '00000000-0000-4000-8000-000000000001'::UUID,  -- Alexandre De Clercq
-    '00000000-0000-4000-8000-000000000002'::UUID,  -- Jean-Baptiste Renart
-    '00000000-0000-4000-8000-000000000003'::UUID   -- Jay service
+    '00000000-0000-0000-0000-0000000000a1'::UUID,  -- admin (policies héritées, remplacées par les RLS workspace plus loin)
+    '00000000-0000-0000-0000-0000000000a2'::UUID,
+    '00000000-0000-0000-0000-0000000000a3'::UUID
   ];
 BEGIN
   EXECUTE format('

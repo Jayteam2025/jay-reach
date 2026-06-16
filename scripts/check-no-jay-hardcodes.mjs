@@ -33,6 +33,12 @@ const FORBIDDEN = [
   { re: /\w+@(?:gmail|hotmail|yahoo|outlook)\.com/, label: 'email personnel', except: ['_shared/internal-users.ts', '_shared/internal-users.test.ts'] },
   // Internal workspace UUID (if any)
   { re: /00000000-0000-0000-0000-000000000001/, label: 'hardcoded workspace UUID pattern' },
+  // Jay-specific internal UUIDs (must not reappear)
+  { re: /00000000-0000-4000-8000-000000000001/, label: 'UUID utilisateur Jay interne' },
+  { re: /00000000-0000-4000-8000-000000000002/, label: 'UUID utilisateur Jay interne' },
+  { re: /00000000-0000-4000-8000-000000000003/, label: 'UUID utilisateur Jay interne' },
+  // Jay company name (must not appear outside placeholder context)
+  { re: /HEY JAY/, label: 'nom de société Jay' },
   // Jay-specific client domain names (if any were in the source code)
   // — add here if needed when porting from main
 ];
