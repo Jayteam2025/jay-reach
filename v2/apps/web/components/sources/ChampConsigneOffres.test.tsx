@@ -39,7 +39,7 @@ describe('ChampConsigneOffres', () => {
   it('affiche le libellé et l aide', () => {
     const html = renderToStaticMarkup(<ChampConsigneOffres valeur="" onChange={() => {}} />);
     expect(html).toContain('campagne.sources.drawer.consigne');
-    expect(html).toContain('campagne.sources.drawer.consigneHint');
+    expect(html).toContain('campagne.sources.drawer.consigneHint:min=200');
   });
 
   it('compte les caractères après trim, avec le minimum du coeur', () => {

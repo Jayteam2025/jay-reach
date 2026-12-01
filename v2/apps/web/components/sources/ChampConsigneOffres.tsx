@@ -34,7 +34,7 @@ export function ChampConsigneOffres({ valeur, onChange, disabled, copieeDe }: Ch
         />
       </Champ>
       <div className="jr-aide" id={idAide}>
-        {t('drawer.consigneHint')}
+        {t('drawer.consigneHint', { min: LONGUEUR_MIN_CONSIGNE_NOTATION })}
       </div>
       <div className="jr-aide">
         {t('drawer.consigneCount', { n: valeur.trim().length, min: LONGUEUR_MIN_CONSIGNE_NOTATION })}

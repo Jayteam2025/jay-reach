@@ -29,6 +29,9 @@ import { exiger, valider, ErreurIntrouvable, ErreurEntree } from './contexte.js'
 import { ecrireEvenement } from '../journal.js';
 import { lireReglages } from './plafonds.js';
 import { sourcesNonScorables, type MotifNonScorable } from './scorabilite.js';
+import { LONGUEUR_MIN_CONSIGNE_NOTATION, sqlEstSourceOffres, TYPES_LINKEDIN_COLLECTES } from './sources-offres.js';
+
+export { LONGUEUR_MIN_CONSIGNE_NOTATION, sqlEstSourceOffres, TYPES_LINKEDIN_COLLECTES };
 import {
   processImport,
   type ParsedRows,
@@ -125,23 +128,6 @@ export function collecteImplementee(providerId: string): boolean {
 }
 
 /**
- * Les types LinkedIn que le serveur sait collecter. **Une seule liste, partout.**
- *
- * Elle était recopiée à quatre endroits — le producteur, le handler, l'écran de création d'une
- * source et ici. Brancher un type de plus en oubliant une seule copie donne un défaut pénible à
- * diagnostiquer : le producteur enfile un passage, le handler ne reconnaît pas la source, et
- * l'opérateur lit « cette source n'est reliée à aucune campagne active » devant une campagne
- * parfaitement active.
- */
-export const TYPES_LINKEDIN_COLLECTES: readonly string[] = [
-  'linkedin_post_engagers',
-  'linkedin_competitor_posts',
-  'linkedin_creator_posts',
-  'linkedin_keywords',
-  'linkedin_job_change',
-];
-
-/**
  * Types de source dont les signaux portent une fiche de post (`signals.linkedin_post_id`) : les
  * trois qui partent d'un post. Seule la boucle des posts de `collecte-linkedin.ts` capture une
  * fiche et la passe à `enregistrerEngageur`. Les personnes d'une recherche par mots-clés sont
@@ -166,9 +152,6 @@ export function providerIdReel(providerId: TypeSource): string | null {
 // ---------------------------------------------------------------------------
 // Schémas de `config` par type (formulaires des tiroirs)
 // ---------------------------------------------------------------------------
-
-/** Longueur minimale (après trim) d'une consigne de notation exploitable : en dessous, le worker ne note pas. */
-export const LONGUEUR_MIN_CONSIGNE_NOTATION = 200;
 
 /**
  * `.strict()` sur les six schémas de `config` (tour de correction 1, R58) :
@@ -572,18 +555,6 @@ function resoudreProviders(
 // ---------------------------------------------------------------------------
 // Consigne de notation des sources d'offres
 // ---------------------------------------------------------------------------
-
-/**
- * Expression SQL booléenne : vraie quand la source d'alias `aliasSource` est une source d'offres
- * (Adzuna, France Travail). Deux repères : `config.sourceType`, OU un `source_providers` réel
- * (les sources migrées de la v1 n'ont pas de `sourceType`). Valeurs constantes du code.
- */
-export function sqlEstSourceOffres(aliasSource: string): string {
-  return `(${aliasSource}.config->>'sourceType' = any('{adzuna,france_travail}'::text[])
-    or exists (select 1 from source_providers spo
-                where spo.source_id = ${aliasSource}.id
-                  and spo.provider_id = any('{adzuna,francetravail}'::text[])))`;
-}
 
 const schemaConsigneParDefaut = z.object({
   providerId: z.enum(['adzuna', 'france_travail']).optional(),

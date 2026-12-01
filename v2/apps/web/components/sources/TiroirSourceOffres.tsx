@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { configFormulaireDepuisStockee } from '@jay-reach/core';
 import { Bouton, Champ, Puce, Tiroir, TuileLogo } from '../ui';
 import { ChampConsigneOffres } from './ChampConsigneOffres';
+import { consigneInitiale } from './consigne-initiale';
 import { FUSEAU_PAR_DEFAUT } from '../../lib/dates';
 import {
   actionCreerSource,
@@ -39,8 +40,9 @@ export interface TiroirSourceOffresProps {
   /** Noms des personas ciblés par la campagne, pour le sous-titre D1 — `null` quand elle n'en vise aucun. */
   readonly persona: string | null;
   /**
-   * Consigne à proposer en création (lue côté serveur par la page, sans `useEffect`) : `null` sans
-   * source à recopier. Ignorée pour une source existante, qui porte sa propre consigne.
+   * Consigne à proposer (lue côté serveur par la page, sans `useEffect`) : `null` sans source à
+   * recopier. Utilisée en création et pour une source existante sans consigne ; ignorée si la
+   * source en porte déjà une.
    */
   readonly consigneParDefaut?: { readonly consigne: string; readonly sourceNom: string } | null;
 }
@@ -107,10 +109,13 @@ export function TiroirSourceOffres({
     typeof config?.ageMaxJours === 'number' ? String(config.ageMaxJours) : '',
   );
   const [schedule, setSchedule] = useState(source?.schedule ?? 'every 6h');
-  // Création : le champ démarre sur la consigne d'une autre source (valeur initiale, donc jamais
-  // écrasée par un rendu ultérieur). Modification : celle de la source, vide si elle n'en a pas.
-  const prerempli = source ? null : consigneParDefaut;
-  const [consigne, setConsigne] = useState(source ? (config?.consigneNotation ?? '') : (prerempli?.consigne ?? ''));
+  // Création, ou source sans consigne : le champ démarre sur la consigne d'une autre source (valeur
+  // initiale, donc jamais écrasée par un rendu ultérieur). Sinon : celle de la source.
+  const initiale = consigneInitiale(
+    source ? { consigneStockee: config?.consigneNotation } : null,
+    consigneParDefaut,
+  );
+  const [consigne, setConsigne] = useState(initiale.consigne);
 
   function fermer() {
     router.push('?', { scroll: false });
@@ -303,7 +308,7 @@ export function TiroirSourceOffres({
           valeur={consigne}
           onChange={setConsigne}
           disabled={pending}
-          copieeDe={prerempli && consigne === prerempli.consigne ? prerempli.sourceNom : undefined}
+          copieeDe={consigne === initiale.consigne ? initiale.copieeDe : undefined}
         />
         {erreur && (
           <div className="jr-notification erreur" role="alert">

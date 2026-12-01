@@ -1,6 +1,6 @@
 import type { Contexte } from './contexte.js';
 import { exiger } from './contexte.js';
-import { LONGUEUR_MIN_CONSIGNE_NOTATION, sqlEstSourceOffres, TYPES_LINKEDIN_COLLECTES } from './sources.js';
+import { LONGUEUR_MIN_CONSIGNE_NOTATION, sqlEstSourceOffres, TYPES_LINKEDIN_COLLECTES } from './sources-offres.js';
 
 /** Pourquoi les signaux d'une source ne seront jamais notés : la consigne de la source, ou celle de son persona. */
 export type MotifNonScorable = 'consigne_source' | 'consigne_persona';
