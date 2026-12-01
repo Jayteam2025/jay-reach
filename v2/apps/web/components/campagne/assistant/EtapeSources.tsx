@@ -351,6 +351,8 @@ export function EtapeSources({ sources, onAjouter, onRetirer, disabled, libelles
         if (!proposee || ouverture.current !== numero || consigneSaisie.current) return;
         setConsigne(proposee.consigne);
         setConsigneCopieeDe(proposee.sourceNom);
+      }).catch(() => {
+        // Proposition indisponible : le champ reste tel quel (vide ou déjà saisi).
       });
     }
   }

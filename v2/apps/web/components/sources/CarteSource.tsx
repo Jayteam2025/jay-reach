@@ -111,7 +111,7 @@ export function CarteSource({
       </div>
       {nonScorable && (
         <div className="jr-corps">
-          <div className="jr-bandeau attention" role="alert">
+          <div className="jr-bandeau attention">
             {nonScorable === 'consigne_source' ? t('nonScorableSource') : t('nonScorablePersona')}
           </div>
         </div>

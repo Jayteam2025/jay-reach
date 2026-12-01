@@ -19,6 +19,7 @@ export interface ChampConsigneOffresProps {
  */
 export function ChampConsigneOffres({ valeur, onChange, disabled, copieeDe }: ChampConsigneOffresProps) {
   const t = useTranslations('campagne.sources');
+  const idAide = 'champ-consigne-offres-aide';
   return (
     <div>
       <Champ libelle={t('drawer.consigne')} id="champ-consigne-offres">
@@ -28,10 +29,13 @@ export function ChampConsigneOffres({ valeur, onChange, disabled, copieeDe }: Ch
           style={{ resize: 'vertical' }}
           value={valeur}
           disabled={disabled}
+          aria-describedby={idAide}
           onChange={(e) => onChange(e.target.value)}
         />
       </Champ>
-      <div className="jr-aide">{t('drawer.consigneHint')}</div>
+      <div className="jr-aide" id={idAide}>
+        {t('drawer.consigneHint')}
+      </div>
       <div className="jr-aide">
         {t('drawer.consigneCount', { n: valeur.trim().length, min: LONGUEUR_MIN_CONSIGNE_NOTATION })}
       </div>

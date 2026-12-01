@@ -99,7 +99,7 @@ export default async function CampagneSourcesPage({
         providerId={brutAjouter}
         source={null}
         persona={nomsPersonas || null}
-        consigneParDefaut={await actionConsigneParDefautOffres(brutAjouter)}
+        consigneParDefaut={await actionConsigneParDefautOffres(brutAjouter).catch(() => null)}
       />
     );
   } else if (brutAjouter && estLinkedIn(brutAjouter)) {
