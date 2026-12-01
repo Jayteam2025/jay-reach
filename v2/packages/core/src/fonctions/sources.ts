@@ -178,6 +178,9 @@ export function providerIdReel(providerId: TypeSource): string | null {
  * qui attend `typeContrat`) est donc désormais rejetée avec une
  * `ErreurEntree` au lieu d'être ignorée en silence.
  */
+/** Longueur minimale (après trim) d'une consigne de notation exploitable : en dessous, le worker ne note pas. */
+export const LONGUEUR_MIN_CONSIGNE_NOTATION = 200;
+
 export const configAdzuna = z
   .object({
     motsCles: z.array(z.string().min(1)).min(1),
@@ -187,6 +190,8 @@ export const configAdzuna = z
     exclusions: z.array(z.string()).default([]),
     /** Repli : réglage de l'organisation (`AGE_MAX_SIGNAL_JOURS_PAR_DEFAUT`, `apps/worker/src/producer.ts` = 14 jours). */
     ageMaxJours: z.number().int().positive().max(365).optional(),
+    /** Stockée dans `config.scoring_prompt`. Absente : la consigne stockée n'est pas touchée ; blanche : effacée. */
+    consigneNotation: z.string().max(10000).optional(),
   })
   .strict();
 export type ConfigAdzuna = z.infer<typeof configAdzuna>;
@@ -199,6 +204,7 @@ export const configFranceTravail = z
     departement: z.string().max(60).optional(),
     exclusions: z.array(z.string()).default([]),
     ageMaxJours: z.number().int().positive().max(365).optional(),
+    consigneNotation: z.string().max(10000).optional(),
   })
   .strict();
 export type ConfigFranceTravail = z.infer<typeof configFranceTravail>;
@@ -366,9 +372,15 @@ export function construireConfigStocke(
   config: Record<string, unknown>,
 ): Record<string, unknown> {
   if (providerId === 'adzuna' || providerId === 'france_travail') {
+    const { consigneNotation, ...reste } = config as Record<string, unknown> & {
+      consigneNotation?: string;
+    };
     const c = config as ConfigAdzuna | ConfigFranceTravail;
     return {
-      ...config,
+      ...reste,
+      ...(consigneNotation === undefined
+        ? {}
+        : { scoring_prompt: consigneNotation.trim() === '' ? null : consigneNotation.trim() }),
       sourceType: providerId,
       keywords: c.motsCles,
       ...(c.lieux.length > 0 ? { location: c.lieux.join(', ') } : {}),
@@ -440,6 +452,7 @@ export function configFormulaireDepuisStockee(
         taille: chaineOuIndefinie(c.taille),
         exclusions,
         ageMaxJours,
+        consigneNotation: chaineOuIndefinie(c.scoring_prompt),
       };
     }
     return {
@@ -449,6 +462,7 @@ export function configFormulaireDepuisStockee(
       departement: chaineOuIndefinie(c.departement),
       exclusions,
       ageMaxJours,
+      consigneNotation: chaineOuIndefinie(c.scoring_prompt),
     };
   }
   if (providerId === 'linkedin_post_engagers') {
@@ -552,6 +566,40 @@ function resoudreProviders(
   const estPrincipal = (p: 'adzuna' | 'france_travail') =>
     nomNormalise.includes(LIBELLE_PROVIDER[p].toLowerCase());
   return [...traduits.filter(estPrincipal), ...traduits.filter((p) => !estPrincipal(p))];
+}
+
+// ---------------------------------------------------------------------------
+// Consigne de notation des sources d'offres
+// ---------------------------------------------------------------------------
+
+/**
+ * Expression SQL booléenne : vraie quand la source d'alias `aliasSource` est une source d'offres
+ * (Adzuna, France Travail). Deux repères : `config.sourceType`, OU un `source_providers` réel
+ * (les sources migrées de la v1 n'ont pas de `sourceType`). Valeurs constantes du code.
+ */
+export function sqlEstSourceOffres(aliasSource: string): string {
+  return `(${aliasSource}.config->>'sourceType' = any('{adzuna,france_travail}'::text[])
+    or exists (select 1 from source_providers spo
+                where spo.source_id = ${aliasSource}.id
+                  and spo.provider_id = any('{adzuna,francetravail}'::text[])))`;
+}
+
+/**
+ * Consigne de notation la plus récente (>= `LONGUEUR_MIN_CONSIGNE_NOTATION` après trim) d'une
+ * source d'offres de l'organisation, pour pré-remplir une nouvelle source. `null` si aucune.
+ */
+export async function consigneParDefautOffres(ctx: Contexte): Promise<string | null> {
+  exiger(ctx, 'viewer');
+  const res = await ctx.ex.query<{ consigne: string }>(
+    `select trim(so.config->>'scoring_prompt') as consigne from sources so /* jr:sources_consigne_defaut */
+      where so.organization_id = $1
+        and ${sqlEstSourceOffres('so')}
+        and length(trim(so.config->>'scoring_prompt')) >= $2
+      order by so.created_at desc
+      limit 1`,
+    [ctx.organisationId, LONGUEUR_MIN_CONSIGNE_NOTATION],
+  );
+  return res.rows[0]?.consigne ?? null;
 }
 
 // ---------------------------------------------------------------------------

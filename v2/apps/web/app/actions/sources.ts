@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import {
   activerSource,
   ajouterDepuisListe,
+  consigneParDefautOffres,
   creerSource,
   lancerPassage,
   modifierSource,
@@ -128,4 +129,10 @@ export async function actionAjouterDepuisListe(
   } catch (err) {
     return resultatDErreurSource(err);
   }
+}
+
+/** Consigne de notation des offres à proposer pour une nouvelle source (`null` : aucune). */
+export async function actionConsigneParDefautOffres(): Promise<string | null> {
+  const ctx = await contexteCourant();
+  return consigneParDefautOffres(ctx);
 }
