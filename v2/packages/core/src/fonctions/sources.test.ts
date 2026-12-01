@@ -1049,7 +1049,8 @@ describe('consigne de notation des offres', () => {
     };
     const lire = (appels: Array<[string, unknown[] | undefined]>) => {
       const a = appels.find(([sql]) => /update sources\b/i.test(sql) && !/source_providers/i.test(sql));
-      const brut: unknown = JSON.parse(String(a![1]![2]));
+      expect(a).toBeDefined();
+      const brut: unknown = JSON.parse(String(a?.[1]?.[2]));
       return brut;
     };
     const un = faux(lignes);
@@ -1062,26 +1063,55 @@ describe('consigne de notation des offres', () => {
     expect(lire(deux.appels)).toMatchObject({ scoring_prompt: null });
   });
 
-  it('consigneParDefautOffres rend la consigne la plus récente et filtre sur l\'organisation, le type d\'offres et le seuil', async () => {
-    const { ctx, appels } = faux({ 'jr:sources_consigne_defaut': [{ consigne: longue }] }, 'viewer');
-    expect(await consigneParDefautOffres(ctx)).toBe(longue);
+  it('consigneParDefautOffres filtre sur l\'organisation, le type d\'offres et le seuil, et rend le nom', async () => {
+    const { ctx, appels } = faux(
+      { 'jr:sources_consigne_defaut': [{ consigne: longue, nom: 'France Travail' }] },
+      'viewer',
+    );
+    expect(await consigneParDefautOffres(ctx, { providerId: 'france_travail' })).toEqual({
+      consigne: longue,
+      sourceNom: 'France Travail',
+    });
     const [sql, valeurs] = appels[0]!;
-    expect(valeurs).toEqual(['org-1', LONGUEUR_MIN_CONSIGNE_NOTATION]);
+    expect(valeurs).toEqual(['org-1', LONGUEUR_MIN_CONSIGNE_NOTATION, 'france_travail', 'francetravail']);
     expect(sql).toContain('so.organization_id = $1');
     expect(sql).toContain(sqlEstSourceOffres('so'));
     expect(sql).toMatch(/length\(trim\(so\.config->>'scoring_prompt'\)\) >= \$2/);
-    expect(sql).toMatch(/order by so\.created_at desc\s+limit 1/);
     expect(sql).not.toMatch(/linkedin/i);
+  });
+
+  it('même type d\'abord (sourceType OU source_providers réel, donc une source v1), puis la plus récente', async () => {
+    const { ctx, appels } = faux({}, 'viewer');
+    await consigneParDefautOffres(ctx, { providerId: 'france_travail' });
+    const sql = appels[0]![0];
+    const ordre = sql.slice(sql.indexOf('order by'));
+    expect(ordre).toContain("so.config->>'sourceType' = $3");
+    expect(ordre).toContain('spm.provider_id = $4');
+    expect(ordre.indexOf('$3')).toBeLessThan(ordre.indexOf('so.created_at desc'));
+  });
+
+  it('sans providerId : paramètres nuls, la plus récente décide', async () => {
+    const { ctx, appels } = faux({}, 'viewer');
+    await consigneParDefautOffres(ctx, {});
+    expect(appels[0]![1]).toEqual(['org-1', LONGUEUR_MIN_CONSIGNE_NOTATION, null, null]);
+    expect(appels[0]![0]).toMatch(/\$3::text is not null/);
+  });
+
+  it('rejette un providerId inconnu', async () => {
+    const { ctx } = faux({}, 'viewer');
+    await expect(consigneParDefautOffres(ctx, { providerId: 'linkedin_keywords' })).rejects.toThrow(
+      ErreurEntree,
+    );
   });
 
   it('consigneParDefautOffres rend null quand aucune source n\'atteint le seuil', async () => {
     const { ctx } = faux({}, 'viewer');
-    expect(await consigneParDefautOffres(ctx)).toBeNull();
+    expect(await consigneParDefautOffres(ctx, {})).toBeNull();
   });
 
   it('refuse sans rôle', async () => {
     const { ctx } = faux({}, null);
-    await expect(consigneParDefautOffres(ctx)).rejects.toThrow(ForbiddenError);
+    await expect(consigneParDefautOffres(ctx, {})).rejects.toThrow(ForbiddenError);
   });
 
   it('sqlEstSourceOffres couvre sourceType et source_providers', () => {

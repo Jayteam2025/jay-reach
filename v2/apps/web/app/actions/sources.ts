@@ -132,7 +132,9 @@ export async function actionAjouterDepuisListe(
 }
 
 /** Consigne de notation des offres à proposer pour une nouvelle source (`null` : aucune). */
-export async function actionConsigneParDefautOffres(): Promise<string | null> {
+export async function actionConsigneParDefautOffres(
+  providerId?: 'adzuna' | 'france_travail',
+): Promise<{ consigne: string; sourceNom: string } | null> {
   const ctx = await contexteCourant();
-  return consigneParDefautOffres(ctx);
+  return consigneParDefautOffres(ctx, { providerId });
 }

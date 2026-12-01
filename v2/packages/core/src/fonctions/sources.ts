@@ -166,6 +166,9 @@ export function providerIdReel(providerId: TypeSource): string | null {
 // Schémas de `config` par type (formulaires des tiroirs)
 // ---------------------------------------------------------------------------
 
+/** Longueur minimale (après trim) d'une consigne de notation exploitable : en dessous, le worker ne note pas. */
+export const LONGUEUR_MIN_CONSIGNE_NOTATION = 200;
+
 /**
  * `.strict()` sur les six schémas de `config` (tour de correction 1, R58) :
  * aucun autre appelant dans le dépôt ne construit ces objets à la main
@@ -178,9 +181,6 @@ export function providerIdReel(providerId: TypeSource): string | null {
  * qui attend `typeContrat`) est donc désormais rejetée avec une
  * `ErreurEntree` au lieu d'être ignorée en silence.
  */
-/** Longueur minimale (après trim) d'une consigne de notation exploitable : en dessous, le worker ne note pas. */
-export const LONGUEUR_MIN_CONSIGNE_NOTATION = 200;
-
 export const configAdzuna = z
   .object({
     motsCles: z.array(z.string().min(1)).min(1),
@@ -584,22 +584,44 @@ export function sqlEstSourceOffres(aliasSource: string): string {
                   and spo.provider_id = any('{adzuna,francetravail}'::text[])))`;
 }
 
+const schemaConsigneParDefaut = z.object({
+  providerId: z.enum(['adzuna', 'france_travail']).optional(),
+});
+
 /**
- * Consigne de notation la plus récente (>= `LONGUEUR_MIN_CONSIGNE_NOTATION` après trim) d'une
- * source d'offres de l'organisation, pour pré-remplir une nouvelle source. `null` si aucune.
+ * Consigne de notation (>= `LONGUEUR_MIN_CONSIGNE_NOTATION` après trim) à proposer pour une
+ * nouvelle source d'offres : d'abord celles du MÊME type que `providerId` (par `sourceType` ou
+ * par `source_providers`), puis la plus récente. Rend aussi le nom de la source d'origine.
  */
-export async function consigneParDefautOffres(ctx: Contexte): Promise<string | null> {
+export async function consigneParDefautOffres(
+  ctx: Contexte,
+  entree: unknown,
+): Promise<{ consigne: string; sourceNom: string } | null> {
   exiger(ctx, 'viewer');
-  const res = await ctx.ex.query<{ consigne: string }>(
-    `select trim(so.config->>'scoring_prompt') as consigne from sources so /* jr:sources_consigne_defaut */
+  const { providerId } = valider(schemaConsigneParDefaut, entree ?? {});
+  const res = await ctx.ex.query<{ consigne: string; nom: string }>(
+    `select trim(so.config->>'scoring_prompt') as consigne, so.name as nom
+       from sources so /* jr:sources_consigne_defaut */
       where so.organization_id = $1
         and ${sqlEstSourceOffres('so')}
         and length(trim(so.config->>'scoring_prompt')) >= $2
-      order by so.created_at desc
+      order by (
+        $3::text is not null
+        and (so.config->>'sourceType' = $3
+             or exists (select 1 from source_providers spm
+                         where spm.source_id = so.id and spm.provider_id = $4))
+      ) desc,
+      so.created_at desc
       limit 1`,
-    [ctx.organisationId, LONGUEUR_MIN_CONSIGNE_NOTATION],
+    [
+      ctx.organisationId,
+      LONGUEUR_MIN_CONSIGNE_NOTATION,
+      providerId ?? null,
+      providerId ? PROVIDER_ID_REEL[providerId] : null,
+    ],
   );
-  return res.rows[0]?.consigne ?? null;
+  const ligne = res.rows[0];
+  return ligne ? { consigne: ligne.consigne, sourceNom: ligne.nom } : null;
 }
 
 // ---------------------------------------------------------------------------
