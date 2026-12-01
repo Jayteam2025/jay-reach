@@ -1090,6 +1090,15 @@ describe('consigne de notation des offres', () => {
     expect(ordre.indexOf('$3')).toBeLessThan(ordre.indexOf('so.created_at desc'));
   });
 
+  it('le rang de type est null-safe (NULL trie en premier sous desc)', async () => {
+    const { ctx, appels } = faux({}, 'viewer');
+    await consigneParDefautOffres(ctx, { providerId: 'france_travail' });
+    const sql = appels[0]![0];
+    expect(sql).toContain("coalesce(so.config->>'sourceType' = $3, false)");
+    expect(sql).toMatch(/order by coalesce\(/);
+    expect(sql).toMatch(/false\) desc nulls last/);
+  });
+
   it('sans providerId : paramètres nuls, la plus récente décide', async () => {
     const { ctx, appels } = faux({}, 'viewer');
     await consigneParDefautOffres(ctx, {});

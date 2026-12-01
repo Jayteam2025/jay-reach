@@ -599,18 +599,21 @@ export async function consigneParDefautOffres(
 ): Promise<{ consigne: string; sourceNom: string } | null> {
   exiger(ctx, 'viewer');
   const { providerId } = valider(schemaConsigneParDefaut, entree ?? {});
+  // Le rang doit être STRICTEMENT booléen : une source v1 sans `sourceType` donne
+  // `null = $3` = NULL, et `NULL or false` = NULL, que Postgres trie en PREMIER sous `desc`
+  // (une source d'un autre type passait alors devant). D'où les `coalesce` et `nulls last`.
   const res = await ctx.ex.query<{ consigne: string; nom: string }>(
     `select trim(so.config->>'scoring_prompt') as consigne, so.name as nom
        from sources so /* jr:sources_consigne_defaut */
       where so.organization_id = $1
         and ${sqlEstSourceOffres('so')}
         and length(trim(so.config->>'scoring_prompt')) >= $2
-      order by (
+      order by coalesce(
         $3::text is not null
-        and (so.config->>'sourceType' = $3
+        and (coalesce(so.config->>'sourceType' = $3, false)
              or exists (select 1 from source_providers spm
-                         where spm.source_id = so.id and spm.provider_id = $4))
-      ) desc,
+                         where spm.source_id = so.id and spm.provider_id = $4)),
+        false) desc nulls last,
       so.created_at desc
       limit 1`,
     [
