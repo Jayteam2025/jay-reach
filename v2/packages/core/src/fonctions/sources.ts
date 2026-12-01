@@ -28,6 +28,7 @@ import type { Contexte } from './contexte.js';
 import { exiger, valider, ErreurIntrouvable, ErreurEntree } from './contexte.js';
 import { ecrireEvenement } from '../journal.js';
 import { lireReglages } from './plafonds.js';
+import { sourcesNonScorables, type MotifNonScorable } from './scorabilite.js';
 import {
   processImport,
   type ParsedRows,
@@ -693,6 +694,8 @@ export interface SourceCarte {
    * viendra pas.
    */
   readonly campagneActive: boolean;
+  /** Pourquoi les signaux de cette source ne seront jamais notés (source active seulement), `null` si elle est notable. */
+  readonly nonScorable: MotifNonScorable | null;
 }
 
 interface LigneSourceCarte {
@@ -739,7 +742,7 @@ export async function listerSourcesCampagne(
   const ids = res.rows.map((r) => r.id);
   const fuseau = String((await lireReglages(ctx)).fuseau);
 
-  const [passages, resumes, tendances, providers, campagnesActives] = await Promise.all([
+  const [passages, resumes, tendances, providers, campagnesActives, nonScorables] = await Promise.all([
     ctx.ex.query<{
       source_id: string;
       started_at: string;
@@ -811,7 +814,9 @@ export async function listerSourcesCampagne(
         where cs.source_id = any($1::uuid[]) and c.status = 'active'`,
       [ids],
     ),
+    sourcesNonScorables(ctx, campagneId),
   ]);
+  const motifParSource = new Map(nonScorables.map((n) => [n.sourceId, n.motif]));
 
   const parPassage = new Map(passages.rows.map((r) => [r.source_id, r]));
   const parResume = new Map(resumes.rows.map((r) => [r.source_id, r]));
@@ -894,6 +899,7 @@ export async function listerSourcesCampagne(
       premierPassage: resume?.premier ?? null,
       collecteDisponible: collecteImplementee(providerId),
       campagneActive: idsAvecCampagneActive.has(row.id),
+      nonScorable: motifParSource.get(row.id) ?? null,
     };
   });
 }

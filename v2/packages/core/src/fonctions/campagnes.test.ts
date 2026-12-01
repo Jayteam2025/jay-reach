@@ -2093,6 +2093,24 @@ describe('manquesPourLancer', () => {
     ]);
   });
 
+  it('une source non scorable bloque le lancement, un manque nommé par source', async () => {
+    const ctx = faux({
+      'jr:manques_etapes': [{ position: 0, channel: 'email', template_parent_id: 'tpl-1' }],
+      'jr:manques_genres': [{ kind: 'email' }],
+      'jr:manques_cle': [{ status: 'configured' }],
+      'jr:manques_boites': [{ provider_ref: 'sblk-1', provider_state: { sending_enabled: true } }],
+      'jr:sources_non_scorables': [
+        { source_id: 's1', nom: 'Offres terrain', motif: 'consigne_source' },
+        { source_id: 's2', nom: 'Mots-clés RH', motif: 'consigne_persona' },
+      ],
+    });
+    const r = await manquesPourLancer(ctx, { campagneId });
+    expect(r).toEqual([
+      'la source « Offres terrain » n’a pas de consigne de notation : ses offres ne seront jamais jugées',
+      'le persona de la source « Mots-clés RH » n’a pas de consigne de notation : les personnes qu’elle trouve ne seront jamais jugées',
+    ]);
+  });
+
   it('signale les étapes sans message relié', async () => {
     const ctx = faux({
       'jr:manques_etapes': [

@@ -66,6 +66,7 @@ function carteDeBase(overrides: Partial<SourceCarte> = {}): SourceCarte {
     derniereCollecte: null,
     collecteDisponible: true,
     campagneActive: true,
+    nonScorable: null,
     ...overrides,
   };
 }
