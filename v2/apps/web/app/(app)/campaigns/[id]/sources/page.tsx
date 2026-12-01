@@ -12,6 +12,7 @@ import {
   marquesDe,
   sousTitreDe,
 } from '../../../../../components/sources/blocsCarteSource';
+import { actionConsigneParDefautOffres } from '../../../../../app/actions/sources';
 import { MenuAjouterSource } from '../../../../../components/sources/MenuAjouterSource';
 import { TiroirSourceOffres } from '../../../../../components/sources/TiroirSourceOffres';
 import {
@@ -98,6 +99,7 @@ export default async function CampagneSourcesPage({
         providerId={brutAjouter}
         source={null}
         persona={nomsPersonas || null}
+        consigneParDefaut={await actionConsigneParDefautOffres(brutAjouter)}
       />
     );
   } else if (brutAjouter && estLinkedIn(brutAjouter)) {
@@ -168,6 +170,7 @@ export default async function CampagneSourcesPage({
             }
             retenus7j={carte.dernierPassage ? carte.retenus7j : null}
             sansGraphe={carte.providerId.startsWith('linkedin_')}
+            nonScorable={carte.nonScorable}
           />
         ))
       )}
