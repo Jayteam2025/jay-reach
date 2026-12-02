@@ -70,7 +70,7 @@ et ne garantit rien seul ; l'aperçu lu avant non plus. L'app ne prend qu'un ver
 ```sql
 with reclamee as (
   update linkedin_action_queue set status = 'processing', processing_started_at = $2, attempts = attempts + 1, updated_at = now()
-   where id = $1 and status = 'pending'
+   where id = $1 and organization_id = $3 and status = 'pending'
    returning id, kind, linkedin_url, message_body, contact_id, origine, action_id, organization_id),
 figee as (
   update actions a set body_frozen_at = now() from reclamee r
@@ -108,8 +108,9 @@ celui du modèle. `coalesce` : un nouvel essai (`:697-703`) relit la même retou
 - Email en nouvel essai ou plantage après le gel : reste gelé (SalesBlink a peut-être reçu le corps), « trop tard » prudent.
 - Approbation : `approuverEnvoi` ne touche pas la retouche ; le rejeu des `approved` l'envoie (`traitements.ts:665`). Reporter
   (`file-du-jour.ts:91-148`) : ne touche ni retouche ni gel. Écarter, rejeter : `skipped`/`cancelled`, retouche refusée ensuite.
-- Rejeu d'un `failed` (`relancerEnvoi`) : retouche conservée, gel levé. `blocked` : non retouchable ; un email dont le CORPS du
-  modèle a une variable manquante reste bloqué (`:492-498`) même retouché, conservateur et voulu.
+- Rejeu d'un `failed` (`relancerEnvoi`) : retouche conservée, gel levé. `blocked` : non retouchable.
+- Variables manquantes : une variable manquante dans l'OBJET bloque toujours ; dans le CORPS, elle ne bloque que si aucune retouche ne remplace le
+  corps (email : lecture avant crédit, blocage conditionnel `body_override is null`, contrôle d'après gel ; LinkedIn : rejeux de `traitements.ts`).
 - Aperçu (`file-du-jour.ts:415-480`) : `corps = body_override ?? rendu`, plus `texteModifie`, `retouchable` (même prédicat,
   informatif) et `version = body_override_version`.
 - Lignes `method <> 'serveur'` (extension gelée, `apps/web/lib/linkedin/queue.ts:256`) : plus rien n'en crée, non concernées.

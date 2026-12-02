@@ -177,7 +177,7 @@ async function courseMoteurDAbord({ retouche, texte, versionVue, libelle }) {
   const B = await connexion();
   try {
     await B.c.query('begin');
-    const claimed = await B.c.query(SQL_RECLAMER_ACTION, [m.queue, new Date().toISOString()]);
+    const claimed = await B.c.query(SQL_RECLAMER_ACTION, [m.queue, new Date().toISOString(), m.org]);
     check(`${libelle}a. B a réclamé (sans commit) et lu ${retouche ? 'la retouche' : 'le texte du modèle'}`,
       claimed.rows[0]?.messageBody === (retouche ?? MODELE), JSON.stringify(claimed.rows[0]));
     const ecr = suivre(retoucher(m, m.act, texte, versionVue, {}, A.c));
@@ -233,10 +233,10 @@ async function section4() {
 
 // ------------------------------------------------------------------ email : monde et envoi
 /** Un email planifié, prêt à partir : expéditeur lié, gabarit, adresse valide, campagne active. */
-async function mondeEmail({ politique } = {}) {
+async function mondeEmail({ politique, corpsModele = MODELE, statut = 'scheduled' } = {}) {
   const m = await organisation();
   m.camp = (await q(`insert into campaigns (organization_id, name, status, approval_policy) values ($1, 'C', 'active', $2::jsonb) returning id`, [m.org, JSON.stringify(politique ?? {})])).rows[0].id;
-  m.famille = (await q(`insert into message_templates (organization_id, name, channel, locale, subject, body) values ($1, 'G', 'email', 'fr', 'Objet', $2) returning id`, [m.org, MODELE])).rows[0].id;
+  m.famille = (await q(`insert into message_templates (organization_id, name, channel, locale, subject, body) values ($1, 'G', 'email', 'fr', 'Objet', $2) returning id`, [m.org, corpsModele])).rows[0].id;
   m.etape = (await q(`insert into sequence_steps (campaign_id, position, channel, template_parent_id) values ($1, 0, 'email', $2) returning id`, [m.camp, m.famille])).rows[0].id;
   m.sender = (await q(
     `insert into senders (organization_id, kind, provider_id, identity, provider_ref, provider_state, is_active)
@@ -245,8 +245,8 @@ async function mondeEmail({ politique } = {}) {
   m.insc = (await q(`insert into enrollments (organization_id, campaign_id, contact_id, current_step, next_action_at) values ($1, $2, $3, 1, null) returning id`, [m.org, m.camp, m.contact])).rows[0].id;
   m.act = (await q(
     `insert into actions (organization_id, enrollment_id, step_id, channel, status, idempotency_key, sender_id, created_at)
-     values ($1, $2, $3, 'email', 'scheduled', $4, $5, now() - interval '10 minutes') returning id`,
-    [m.org, m.insc, m.etape, actionIdempotencyKey(m.insc, m.etape), m.sender])).rows[0].id;
+     values ($1, $2, $3, 'email', $6::action_status, $4, $5, now() - interval '10 minutes') returning id`,
+    [m.org, m.insc, m.etape, actionIdempotencyKey(m.insc, m.etape), m.sender, statut])).rows[0].id;
   return m;
 }
 const jobEmail = (m) => ({
@@ -267,14 +267,14 @@ function clientFactice({ surPousser, echec } = {}) {
   };
 }
 /** Le pool du worker, enveloppé : la requête de gel (balise `jr:geler_corps_email`) déclenche `avantGel` puis passe. */
-function poolIntercepte(avantGel) {
+function poolIntercepte(avantGel, balise = 'jr:geler_corps_email') {
   const etat = { appels: 0 };
   const proxy = new Proxy(pool, {
     get(cible, prop) {
       if (prop === 'query') {
         return async (texte, params) => {
           const sql = typeof texte === 'string' ? texte : texte?.text;
-          if (typeof sql === 'string' && sql.includes('jr:geler_corps_email')) { etat.appels += 1; await avantGel(); }
+          if (typeof sql === 'string' && sql.includes(balise)) { etat.appels += 1; await avantGel(); }
           return cible.query(texte, params);
         };
       }
@@ -389,6 +389,52 @@ async function section5bis() {
   check('5bis. avec l\'ANCIENNE version : version_perimee, rien d\'écrasé', versionPerimee(perimee) && a.body_override === 'Seconde retouche' && a.body_override_version === 2, `${perimee?.message} ${JSON.stringify(a)}`);
 }
 
+// ------------------------------------------------------------------ 8
+// Variable manquante dans le CORPS : bloque sauf si une retouche remplace le corps (note de concurrence, « Variables manquantes »).
+const CORPS_A_TROU = 'Bonjour {{company_name}}';
+const credits = async (org) => Number((await q(`select coalesce(sum(used), 0) as n from provider_daily_usage where organization_id = $1`, [org])).rows[0].n);
+async function section8() {
+  process.env.SALESBLINK_API_KEY = 'cle-de-test';
+  // 8a : retouche + approuver sur un corps à trou -> part avec la retouche.
+  const a = await mondeEmail({ corpsModele: CORPS_A_TROU, statut: 'pending_approval' });
+  const ra = await retoucher(a, a.act, 'Retouche sans trou', 0, { approuver: true });
+  const clientA = clientFactice();
+  await envoyerEmailSalesBlink({ pool }, jobEmail(a), clientA);
+  const aa = await actionDb(a.act);
+  check('8a. le client SalesBlink factice reçoit la retouche, l\x27action n\x27est pas bloquée (relu en base)',
+    ra.version === 1 && clientA.leads.length === 1 && clientA.leads[0].jr_body.includes('Retouche sans trou') && aa.status === 'dispatched', JSON.stringify({ leads: clientA.leads.length, aa }));
+
+  // 8b : même corps à trou, sans retouche -> bloqué avant le crédit.
+  const b = await mondeEmail({ corpsModele: CORPS_A_TROU });
+  const clientB = clientFactice();
+  await envoyerEmailSalesBlink({ pool }, jobEmail(b), clientB);
+  const ab = await actionDb(b.act);
+  const raison = (await q(`select block_reason from actions where id = $1`, [b.act])).rows[0].block_reason;
+  check('8b. sans retouche : blocked missing_variable, aucun appel SalesBlink, aucun crédit consommé (relu en base)',
+    ab.status === 'blocked' && raison === 'missing_variable' && clientB.leads.length === 0 && (await credits(b.org)) === 0, JSON.stringify({ ab, raison, leads: clientB.leads.length }));
+
+  // 8c : retouche retirée entre la lecture d'avant crédit et le gel -> bloqué, aucun appel SalesBlink.
+  const c = await mondeEmail({ corpsModele: CORPS_A_TROU });
+  await retoucher(c, c.act, 'Retouche à retirer', 0);
+  let retrait = null;
+  const interceptee = poolIntercepte(async () => { retrait = await erreurDe(() => retoucher(c, c.act, null, 1)); });
+  const clientC = clientFactice();
+  await envoyerEmailSalesBlink({ pool: interceptee.proxy }, jobEmail(c), clientC);
+  const ac = await actionDb(c.act);
+  check('8c. retrait accepté avant le gel, puis blocked, aucun appel SalesBlink',
+    interceptee.etat.appels === 1 && retrait === null && ac.status === 'blocked' && ac.body_override === null && clientC.leads.length === 0, JSON.stringify({ retrait: retrait?.message, ac, leads: clientC.leads.length }));
+
+  // 8d : retouche committée entre la lecture d'avant crédit et le blocage -> le blocage est refusé (0 ligne), la retouche part.
+  const d = await mondeEmail({ corpsModele: CORPS_A_TROU });
+  let posee = null;
+  const entre = poolIntercepte(async () => { posee = await erreurDe(() => retoucher(d, d.act, 'Retouche arrivée entre les deux', 0)); }, 'jr:bloquer_corps_sans_retouche');
+  const clientD = clientFactice();
+  await envoyerEmailSalesBlink({ pool: entre.proxy }, jobEmail(d), clientD);
+  const ad = await actionDb(d.act);
+  check('8d. la retouche committée entre la lecture et le blocage part : une seule fois interceptée, action dispatched, corps = retouche',
+    entre.etat.appels === 1 && posee === null && ad.status === 'dispatched' && clientD.leads.length === 1 && clientD.leads[0].jr_body.includes('Retouche arrivée entre les deux'), JSON.stringify({ posee: posee?.message, ad, leads: clientD.leads.length }));
+}
+
 // ------------------------------------------------------------------ 6
 async function section6() {
   const m = await mondeLinkedin({ enfiler: false });
@@ -472,6 +518,7 @@ async function main() {
     ['5 bis. version entre deux opérateurs', section5bis],
     ['6. contrainte en base', section6],
     ['7. enregistrer et envoyer', section7],
+    ['8. email : variable manquante du corps et retouche', section8],
   );
   console.log('\nVerdict par section :');
   for (const [nom, ok] of verdicts) console.log(`  ${ok ? 'OK  ' : 'FAIL'} ${nom}`);

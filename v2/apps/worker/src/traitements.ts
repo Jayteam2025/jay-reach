@@ -647,9 +647,10 @@ export async function rejouerActionsLinkedInEnAttente(ctx: Contexte): Promise<nu
     signal_id: string | null;
     campaign_id: string;
     linkedin_url: string;
+    body_override: string | null;
   }>(
     `select a.id as action_id, a.organization_id, e.id as enrollment_id, st.template_parent_id,
-            a.channel::text as channel, e.contact_id, e.signal_id, e.campaign_id, c.linkedin_url /* jr:linkedin_rejeu_attente */
+            a.channel::text as channel, e.contact_id, e.signal_id, e.campaign_id, c.linkedin_url, a.body_override /* jr:linkedin_rejeu_attente */
        from actions a
        join enrollments e on e.id = a.enrollment_id
        join contacts c on c.id = e.contact_id
@@ -701,7 +702,7 @@ export async function rejouerActionsLinkedInEnAttente(ctx: Contexte): Promise<nu
         const corps = await rendreCorpsDeLEtape(pool, ligne, row.template_parent_id, extraitsParOrg.get(row.organization_id));
         const raisonBlocage = corps.langueManquante
           ? 'missing_locale'
-          : corps.variablesManquantes.length > 0
+          : corps.variablesManquantes.length > 0 && row.body_override === null
             ? 'missing_variable'
             : null;
         if (raisonBlocage) {
@@ -797,11 +798,12 @@ export async function rejouerActionsLinkedInReprises(ctx: Pick<Contexte, 'pool'>
     /** Le signal de l'INSCRIPTION, celui que la garde du post juge — `q.signal_id` est celui de la file. */
     signal_inscription: string | null;
     linkedin_url: string;
+    body_override: string | null;
   }>(
     `select a.id as action_id, q.id as queue_id, e.id as enrollment_id, st.template_parent_id,
             a.organization_id, q.kind, e.contact_id, q.signal_id, e.campaign_id,
             e.signal_id as signal_inscription,
-            coalesce(c.linkedin_url, q.linkedin_url) as linkedin_url /* jr:linkedin_rejeu_reprises */
+            coalesce(c.linkedin_url, q.linkedin_url) as linkedin_url, a.body_override /* jr:linkedin_rejeu_reprises */
        from actions a
        left join sequence_steps st on st.id = a.step_id
        join enrollments e on e.id = a.enrollment_id
@@ -855,7 +857,7 @@ export async function rejouerActionsLinkedInReprises(ctx: Pick<Contexte, 'pool'>
       const corps = await rendreCorpsDeLEtape(pool, ligne, row.template_parent_id, extraitsParOrg.get(row.organization_id));
       const raisonBlocage = corps.langueManquante
         ? 'missing_locale'
-        : corps.variablesManquantes.length > 0
+        : corps.variablesManquantes.length > 0 && row.body_override === null
           ? 'missing_variable'
           : null;
       if (raisonBlocage) {

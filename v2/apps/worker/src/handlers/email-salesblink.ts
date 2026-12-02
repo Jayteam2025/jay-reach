@@ -60,6 +60,15 @@ export const SQL_GELER_CORPS_EMAIL = `update actions set body_frozen_at = coales
   where id = $1 and organization_id = $2 and status in ('scheduled', 'approved') returning body_override`;
 
 /**
+ * Blocage « variable manquante dans le corps » d'avant crédit, CONDITIONNEL en une instruction : une retouche
+ * enregistrée entre la lecture de `body_override` et ce blocage (`body_override is null` faux) l'empêche, 0 ligne.
+ */
+export const SQL_BLOQUER_CORPS_SANS_RETOUCHE = `update actions set status = 'blocked', block_reason = 'missing_variable', /* jr:bloquer_corps_sans_retouche */
+         payload = coalesce(payload, '{}'::jsonb) || $3::jsonb
+   where id = $1 and organization_id = $2 and body_override is null and body_frozen_at is null
+     and status in ('scheduled', 'approved') returning id`;
+
+/**
  * Borne supérieure d'un `int` Postgres (`daily_cap`). Sert de plafond « sans
  * limite » : `app.consume_provider_credit` refuse tout crédit quand le
  * plafond est nul ou négatif, donc un plafond réellement illimité doit rester
@@ -498,12 +507,34 @@ export async function envoyerEmailSalesBlink(
   const renduCorps = renderTemplate(resolved.body, valeurs);
   const renduObjet = renderTemplate(resolved.subject ?? resolved.name ?? '', valeurs);
   const manquantes = [...new Set([...renduCorps.missing, ...renduObjet.missing])];
-  if (manquantes.length > 0) {
+  if (renduObjet.missing.length > 0) {
     // Même motif que pour LinkedIn et le courrier (`sequence.ts`) : jamais un
-    // `{{champ}}` littéral envoyé (CLAUDE.md #2).
+    // `{{champ}}` littéral envoyé (CLAUDE.md #2). L'objet n'est jamais retouchable : il bloque toujours.
     await bloquerAction(pool, actionId, 'missing_variable', { missingVariables: manquantes });
     console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s)`);
     return;
+  }
+  // Variable manquante dans le CORPS : elle ne bloque que si aucune retouche ne remplace le corps (note de
+  // concurrence du 02/12). Lecture simple de la retouche, puis blocage CONDITIONNEL (`body_override is null`) :
+  // une retouche enregistrée entre les deux n'est jamais suivie d'un blocage pour une variable qu'elle corrige.
+  if (renduCorps.missing.length > 0) {
+    const lue = await pool.query<{ body_override: string | null }>(
+      `select body_override from actions where id = $1 and organization_id = $2`,
+      [actionId, job.organizationId],
+    );
+    if ((lue.rows[0]?.body_override ?? null) === null) {
+      const bloquee = await pool.query(SQL_BLOQUER_CORPS_SANS_RETOUCHE, [
+        actionId,
+        job.organizationId,
+        JSON.stringify({ missingVariables: manquantes }),
+      ]);
+      if (bloquee.rows.length > 0) {
+        console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s)`);
+        return;
+      }
+      // 0 ligne : une retouche est arrivée (ou l'action a changé d'état) entre la lecture et le blocage ;
+      // on continue vers le crédit et le gel, qui jugent sur ce que le gel rend (cf. contrôle d'après gel).
+    }
   }
   // La garde d'accroche, rejouée ICI et pas seulement au tick : l'email est le seul canal dont
   // le corps et l'objet sont rendus au moment de l'envoi, à partir du gabarit COURANT. Une
@@ -593,7 +624,20 @@ export async function envoyerEmailSalesBlink(
     console.warn(`[email-salesblink] action ${actionId} laissée telle quelle : plus envoyable au moment du gel du corps`);
     return;
   }
-  const texteBase = gel.rows[0]?.body_override ?? renduCorps.text;
+  const retoucheGelee = gel.rows[0]?.body_override ?? null;
+  if (retoucheGelee === null && renduCorps.missing.length > 0) {
+    // La retouche qui corrigeait la variable manquante a été retirée entre-temps (« Revenir au texte du modèle ») :
+    // le corps du modèle ne part jamais avec un trou. Crédit perdu, cas rare et accepté ; aucun appel SalesBlink.
+    await pool.query(
+      `update actions set status = 'blocked', block_reason = 'missing_variable',
+              payload = coalesce(payload, '{}'::jsonb) || $3::jsonb
+        where id = $1 and organization_id = $2`,
+      [actionId, job.organizationId, JSON.stringify({ missingVariables: manquantes })],
+    );
+    console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s) après gel (retouche retirée)`);
+    return;
+  }
+  const texteBase = retoucheGelee ?? renduCorps.text;
   const texteRendu = mention ? `${texteBase}\n\n${mention}` : texteBase;
   const corps = corpsPourSalesBlink(texteRendu);
 
