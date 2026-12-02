@@ -5,7 +5,7 @@ import type PgBoss from 'pg-boss';
 // Le rendu et le chargement de l'inscription sont isolés : seul le choix du corps mis en file est testé.
 const rendre = vi.fn();
 vi.mock('./handlers/message-values.js', async (importOriginal) => {
-  const reel = await importOriginal<typeof import('./handlers/message-values.js')>();
+  const reel = await importOriginal<Record<string, unknown>>();
   return {
     ...reel,
     chargerLigneInscription: vi.fn(async () => ({})),
@@ -16,6 +16,7 @@ vi.mock('./handlers/message-values.js', async (importOriginal) => {
 
 import { rejouerActionsLinkedInEnAttente, rejouerActionsLinkedInReprises } from './traitements.js';
 
+type Lot = { data: { linkedin: { messageBody: unknown } } }[];
 const ORG = 'org-1';
 const ACTION = 'action-1';
 
@@ -78,16 +79,16 @@ beforeEach(() => {
 describe('rejeu des envois en attente : un corps à trou ne part jamais', () => {
   it('retouche présente + variable manquante : pas de blocage, enfilé avec un corps nul', async () => {
     const p = pool([attente({ body_override: 'Texte final de l\'opérateur' })]);
-    const insert = vi.fn(async () => undefined);
+    const insert = vi.fn(async (_lot: Lot) => undefined);
     await rejouerActionsLinkedInEnAttente({ pool: p.pool, boss: { insert } as unknown as PgBoss });
     expect(p.sql.some((s) => s.includes(`status = 'blocked'`))).toBe(false);
-    const job = (insert.mock.calls[0]![0] as { data: { linkedin: { messageBody: unknown } } }[])[0]!;
+    const job = insert.mock.calls[0]![0][0]!;
     expect(job.data.linkedin.messageBody).toBeNull();
   });
 
   it('retouche nulle + variable manquante : blocage missing_variable, rien enfilé', async () => {
     const p = pool([attente()]);
-    const insert = vi.fn(async () => undefined);
+    const insert = vi.fn(async (_lot: Lot) => undefined);
     await rejouerActionsLinkedInEnAttente({ pool: p.pool, boss: { insert } as unknown as PgBoss });
     const i = p.sql.findIndex((s) => s.includes(`status = 'blocked'`));
     expect(i).toBeGreaterThanOrEqual(0);
@@ -98,18 +99,18 @@ describe('rejeu des envois en attente : un corps à trou ne part jamais', () => 
   it('retouche présente + corps complet : le corps rendu est enfilé (non-régression)', async () => {
     rendre.mockResolvedValue({ ...CORPS_A_TROU, texte: 'Bonjour Jeanne', variablesManquantes: [] });
     const p = pool([attente({ body_override: 'Texte final' })]);
-    const insert = vi.fn(async () => undefined);
+    const insert = vi.fn(async (_lot: Lot) => undefined);
     await rejouerActionsLinkedInEnAttente({ pool: p.pool, boss: { insert } as unknown as PgBoss });
-    const job = (insert.mock.calls[0]![0] as { data: { linkedin: { messageBody: unknown } } }[])[0]!;
+    const job = insert.mock.calls[0]![0][0]!;
     expect(job.data.linkedin.messageBody).toBe('Bonjour Jeanne');
   });
 
   it('invitation sans gabarit : inchangée, corps nul', async () => {
     const p = pool([attente({ template_parent_id: null, channel: 'linkedin_invite' })]);
-    const insert = vi.fn(async () => undefined);
+    const insert = vi.fn(async (_lot: Lot) => undefined);
     await rejouerActionsLinkedInEnAttente({ pool: p.pool, boss: { insert } as unknown as PgBoss });
     expect(rendre).not.toHaveBeenCalled();
-    const job = (insert.mock.calls[0]![0] as { data: { linkedin: { messageBody: unknown } } }[])[0]!;
+    const job = insert.mock.calls[0]![0][0]!;
     expect(job.data.linkedin.messageBody).toBeNull();
   });
 });
