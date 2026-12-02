@@ -26,7 +26,7 @@ Source unique : la file LinkedIn ne reçoit jamais la retouche, la réclamation 
   `releve-salesblink.ts:164,185,276`) et garderaient la clé, mais `traitements.ts:900` réécrit `messageBody` : y stocker la
   retouche la perdrait au premier rejeu. Une colonne se contraint et ne dépend pas des futurs `payload = …`.
 - `check (body_override is null or (channel in ('email','linkedin_message') and position('{{' in body_override) = 0
-  and btrim(body_override) <> '' and char_length(body_override) <= case channel when 'linkedin_message' then 8000 else 20000 end))`
+  and btrim(body_override, E' \t\r\n') <> '' and char_length(body_override) <= case channel when 'linkedin_message' then 8000 else 20000 end))`
   (relecture adverse : le canal dans la contrainte, car une retouche sur `linkedin_invite` partirait comme note et ferait
   `note_non_supportee` ; `btrim`, car un texte blanc fait `message_vide` sur LinkedIn et part VIDE par email). Le worker ne
   revérifie pas la retouche : cette contrainte est sa seule garantie, elle reste.

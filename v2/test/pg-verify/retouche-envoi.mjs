@@ -374,11 +374,8 @@ async function section6() {
   const CONTRAINTE = '23514:actions_body_override_check';
   check('6a. {{ refusé (message)', (await refus(() => ecrire(m.act, 'Bonjour {{first_name}}'))) === CONTRAINTE);
   check('6b. texte blanc (espaces) refusé (message)', (await refus(() => ecrire(m.act, '     '))) === CONTRAINTE);
-  // Constat, pas une preuve : `btrim` ne retire que les espaces, la contrainte laisse donc passer un texte fait de
-  // retours à la ligne ou de tabulations. Le garde de l'app (`trim()`) les refuse ; seule une écriture directe passe.
-  const blancMixte = await refus(() => ecrire(m.act, '\n\t '));
-  console.log(`  NOTE blanc mixte (retour à la ligne, tabulation) : ${blancMixte === null ? 'ACCEPTÉ par la base (écart avec la note, voir rapport)' : `refusé (${blancMixte})`}`);
-  await ecrire(m.act, null);
+  check('6b2. texte fait seulement d\'espaces, tabulations et retours à la ligne refusé (message et email)',
+    (await refus(() => ecrire(m.act, ' \n\t \r\n'))) === CONTRAINTE && (await refus(() => ecrire(e.act, '\t\n'))) === CONTRAINTE);
   check('6c. texte vide refusé (email)', (await refus(() => ecrire(e.act, ''))) === CONTRAINTE);
   check('6d. 8001 caractères refusés sur un message LinkedIn', (await refus(() => ecrire(m.act, 'x'.repeat(8001)))) === CONTRAINTE);
   check('6e. 20001 caractères refusés sur un email', (await refus(() => ecrire(e.act, 'x'.repeat(20001)))) === CONTRAINTE);

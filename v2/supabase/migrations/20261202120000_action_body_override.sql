@@ -15,6 +15,6 @@ alter table public.actions add constraint actions_body_override_check
   check (body_override is null or (
     channel in ('email', 'linkedin_message')
     and position('{{' in body_override) = 0
-    and btrim(body_override) <> ''
+    and btrim(body_override, E' \t\r\n') <> ''
     and char_length(body_override) <= case channel when 'linkedin_message' then 8000 else 20000 end
   ));
