@@ -532,8 +532,22 @@ export async function envoyerEmailSalesBlink(
         console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s)`);
         return;
       }
-      // 0 ligne : une retouche est arrivée (ou l'action a changé d'état) entre la lecture et le blocage ;
-      // on continue vers le crédit et le gel, qui jugent sur ce que le gel rend (cf. contrôle d'après gel).
+      // 0 ligne : une retouche est arrivée, ou l'action a changé d'état, entre la lecture et le blocage. On RELIT
+      // avant de dépenser un crédit : statut hors envoyable ou retouche toujours nulle = rien ne part, sans crédit ;
+      // sinon (retouche arrivée) on continue vers le crédit et le gel, qui jugent sur ce que le gel rend.
+      const relue = await pool.query<{ status: string; body_override: string | null }>(
+        `select status::text as status, body_override from actions where id = $1 and organization_id = $2`,
+        [actionId, job.organizationId],
+      );
+      const etat = relue.rows[0];
+      if (!etat || (etat.status !== 'scheduled' && etat.status !== 'approved')) {
+        console.warn(`[email-salesblink] action ${actionId} laissée telle quelle : plus envoyable avant le crédit`);
+        return;
+      }
+      if (etat.body_override === null) {
+        console.warn(`[email-salesblink] action ${actionId} laissée telle quelle : blocage refusé sans retouche à jour, rien n'est envoyé`);
+        return;
+      }
     }
   }
   // La garde d'accroche, rejouée ICI et pas seulement au tick : l'email est le seul canal dont
@@ -631,7 +645,7 @@ export async function envoyerEmailSalesBlink(
     await pool.query(
       `update actions set status = 'blocked', block_reason = 'missing_variable',
               payload = coalesce(payload, '{}'::jsonb) || $3::jsonb
-        where id = $1 and organization_id = $2`,
+        where id = $1 and organization_id = $2 and status in ('scheduled', 'approved')`,
       [actionId, job.organizationId, JSON.stringify({ missingVariables: manquantes })],
     );
     console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s) après gel (retouche retirée)`);
