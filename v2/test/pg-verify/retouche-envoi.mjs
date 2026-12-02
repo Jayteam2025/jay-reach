@@ -346,6 +346,32 @@ async function section5() {
   await envoyerEmailSalesBlink({ pool: interceptee.proxy }, jobEmail(n), clientN);
   const an = await actionDb(n.act);
   check('5f. gel refusé (0 ligne) : aucun appel à SalesBlink, action laissée skipped et non gelée', interceptee.etat.appels === 1 && clientN.leads.length === 0 && an.status === 'skipped' && an.body_frozen_at === null, JSON.stringify({ leads: clientN.leads.length, an }));
+
+  // 5g. Mention d'origine : premier email d'un contact NÉ d'un engageur LinkedIn (signal post_engagement, fiche créée
+  // après lui, aucun email déjà parti). Le corps poussé = la retouche + la mention (langue du contact), jamais le modèle.
+  const o = await mondeEmail();
+  const sig = (await q(
+    `insert into signals (organization_id, external_id, kind, occurred_at, title) values ($1, $2, 'post_engagement', now() - interval '1 hour', 'Engagement fictif') returning id`,
+    [o.org, `sig-${o.n}`])).rows[0].id;
+  await q(`update contacts set source_signal_id = $2, created_at = now() where id = $1`, [o.contact, sig]);
+  const okRetouche = await erreurDe(() => retoucher(o, o.act, 'Retouche avec mention', 0));
+  const clientO = clientFactice();
+  await envoyerEmailSalesBlink({ pool }, jobEmail(o), clientO);
+  const corpsO = String(clientO.leads[0]?.jr_body ?? '');
+  const aO = await actionDb(o.act);
+  check('5g. précondition : retouche acceptée, un seul lead poussé', okRetouche === null && clientO.leads.length === 1, `${okRetouche?.message} ${clientO.leads.length}`);
+  check('5g. le corps poussé porte la retouche ET la mention d\'origine en français (« Vous recevez ce message parce que »)',
+    corpsO.includes('Retouche avec mention') && corpsO.includes('Vous recevez ce message parce que') && corpsO.includes('répondez simplement à ce message'), corpsO);
+  check('5g. le texte du modèle est absent du corps poussé', !corpsO.includes(MODELE), corpsO);
+  check('5g. la retouche précède la mention', corpsO.indexOf('Retouche avec mention') < corpsO.indexOf('Vous recevez ce message parce que'), corpsO);
+  check('5g. relu en base : dispatched, gelé, le corps conservé porte la mention', aO.status === 'dispatched' && aO.body_frozen_at !== null && String(aO.payload?.body).includes('Vous recevez ce message parce que'), JSON.stringify(aO));
+  // Témoin négatif : sans signal d'engageur, la mention est absente (la condition n'est pas un « toujours »).
+  const sans = await mondeEmail();
+  await retoucher(sans, sans.act, 'Retouche sans mention', 0);
+  const clientS = clientFactice();
+  await envoyerEmailSalesBlink({ pool }, jobEmail(sans), clientS);
+  const corpsS = String(clientS.leads[0]?.jr_body ?? '');
+  check('5g. témoin : contact non né d\'un engageur, retouche seule, aucune mention', corpsS.includes('Retouche sans mention') && !corpsS.includes('Vous recevez ce message parce que'), corpsS);
 }
 
 // ------------------------------------------------------------------ 5 bis
@@ -404,6 +430,35 @@ async function section7() {
   const rec = await reclamerProchaineAction(pool, m.org, dans(120_000));
   check('7d. la réclamation rend la retouche', rec.action?.messageBody === 'Retouche et envoi', JSON.stringify(rec));
   check('7e. gelé en base', (await actionDb(m.act)).body_frozen_at !== null);
+
+  // Atomicité : un refus de la retouche n'emporte JAMAIS l'accord (relu en base, rien n'a bougé).
+  const accord = async (id) => (await q(`select status::text, approved_at, approved_by, body_override, body_override_version, body_frozen_at from actions where id = $1`, [id])).rows[0];
+  const intact = (a, version, texte) =>
+    a.status === 'pending_approval' && a.approved_at === null && a.approved_by === null && a.body_override === texte && a.body_override_version === version;
+
+  // (f) version périmée : un autre opérateur est passé (version 1), celui-ci tient encore la version 0.
+  const v = await mondeLinkedin({ enfiler: false, statut: 'pending_approval' });
+  await retoucher(v, v.act, 'Retouche de l\'autre opérateur', 0);
+  const erreurV = await erreurDe(() => retoucher(v, v.act, 'Retouche sur version périmée', 0, { approuver: true }));
+  const apresV = await accord(v.act);
+  check('7f. approuver:true avec une version périmée : version_perimee',
+    versionPerimee(erreurV), String(erreurV?.message ?? 'acceptée'));
+  check('7f. relu en base : toujours pending_approval, ni accord ni auteur d\'accord, retouche et version inchangées',
+    intact(apresV, 1, 'Retouche de l\'autre opérateur'), JSON.stringify(apresV));
+
+  // (g) envoi déjà figé : atteint par la VRAIE réclamation (qui pose body_frozen_at), puis l'action est
+  // replacée en attente d'accord (précondition posée en SQL sur le seul statut, jamais sur body_frozen_at).
+  const g = await mondeLinkedin();
+  const recG = await reclamer(g);
+  await q(`update actions set status = 'pending_approval' where id = $1`, [g.act]);
+  const avantG = await accord(g.act);
+  check('7g. précondition : figé par la réclamation réelle, en attente d\'accord, rien de retouché',
+    recG.action?.id === g.queue && avantG.body_frozen_at !== null && intact(avantG, 0, null), JSON.stringify({ rec: recG.action?.id, avantG }));
+  const erreurG = await erreurDe(() => retoucher(g, g.act, 'Retouche trop tardive', 0, { approuver: true }));
+  const apresG = await accord(g.act);
+  check('7g. approuver:true sur un envoi figé : trop_tard', tropTard(erreurG), String(erreurG?.message ?? 'acceptée'));
+  check('7g. relu en base : toujours pending_approval, ni accord ni retouche, version inchangée, gel intact',
+    intact(apresG, 0, null) && apresG.body_frozen_at !== null, JSON.stringify(apresG));
 }
 
 async function main() {
