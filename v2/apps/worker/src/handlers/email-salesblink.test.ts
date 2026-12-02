@@ -1185,6 +1185,7 @@ describe('variable manquante du corps : blocage refusé, relecture avant le cré
         { motif: RELECTURE_ETAT, repondre: () => ligne([etat]) },
         { motif: RELECTURE, repondre: () => ligne([{ body_override: null }]) },
         { motif: BLOQUER_CORPS, repondre: () => ligne([]) },
+        { motif: /jr:bloquer_corps_gele_sans_retouche/i, repondre: () => ligne([{ id: 'action-1' }]) },
         { motif: BINDING_SELECT, repondre: () => ligne([{ sequence_id: 's', list_id: 'l' }]) },
       ),
     );
@@ -1199,11 +1200,15 @@ describe('variable manquante du corps : blocage refusé, relecture avant le cré
     expect(client.pousserLeads).not.toHaveBeenCalled();
   });
 
-  it('retouche toujours nulle : sortie sans crédit ni envoi', async () => {
+  it('retouche toujours nulle (action déjà gelée) : bloquée sans la condition de gel, sans crédit ni envoi', async () => {
     const { pool, appels } = monde({ status: 'scheduled', body_override: null });
     const client = clientFactice();
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     await envoyerEmailSalesBlink({ pool }, jobEmail(), client);
+    const blocageGele = appels.filter((a) => /jr:bloquer_corps_gele_sans_retouche/i.test(a.sql));
+    expect(blocageGele).toHaveLength(1);
+    expect(blocageGele[0]?.sql).not.toMatch(/body_frozen_at is null/i);
+    expect(blocageGele[0]?.sql).toMatch(/organization_id = \$2/);
     expect(appels.some((a) => CREDIT.test(a.sql))).toBe(false);
     expect(client.pousserLeads).not.toHaveBeenCalled();
   });

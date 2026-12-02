@@ -68,6 +68,11 @@ export const SQL_BLOQUER_CORPS_SANS_RETOUCHE = `update actions set status = 'blo
    where id = $1 and organization_id = $2 and body_override is null and body_frozen_at is null
      and status in ('scheduled', 'approved') returning id`;
 
+/** Même blocage pour une action déjà gelée sans retouche : aucune retouche ne peut plus arriver, la condition de gel tombe. */
+export const SQL_BLOQUER_CORPS_GELE_SANS_RETOUCHE = `update actions set status = 'blocked', block_reason = 'missing_variable', /* jr:bloquer_corps_gele_sans_retouche */
+         payload = coalesce(payload, '{}'::jsonb) || $3::jsonb
+   where id = $1 and organization_id = $2 and body_override is null and status in ('scheduled', 'approved') returning id`;
+
 /**
  * Borne supérieure d'un `int` Postgres (`daily_cap`). Sert de plafond « sans
  * limite » : `app.consume_provider_credit` refuse tout crédit quand le
@@ -545,7 +550,16 @@ export async function envoyerEmailSalesBlink(
         return;
       }
       if (etat.body_override === null) {
-        console.warn(`[email-salesblink] action ${actionId} laissée telle quelle : blocage refusé sans retouche à jour, rien n'est envoyé`);
+        // Statut envoyable, aucune retouche, et pourtant le blocage conditionnel a rendu 0 ligne : l'action est déjà
+        // gelée (nouvel essai après un gel, gabarit modifié entre-temps). Plus aucune retouche ne peut arriver sur une
+        // action gelée : on bloque sans la condition de gel, sinon elle resterait programmée sans jamais partir.
+        // La reprise dégèle (reprendreInscription / rejeu du worker).
+        await pool.query(SQL_BLOQUER_CORPS_GELE_SANS_RETOUCHE, [
+          actionId,
+          job.organizationId,
+          JSON.stringify({ missingVariables: manquantes }),
+        ]);
+        console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s), corps déjà gelé sans retouche`);
         return;
       }
     }
