@@ -17,7 +17,7 @@ import type { Pool } from 'pg';
 import fr from '../../../../packages/i18n/src/messages/fr.json';
 import en from '../../../../packages/i18n/src/messages/en.json';
 import nl from '../../../../packages/i18n/src/messages/nl.json';
-import { SQL_MENTION_ORIGINE } from '@jay-reach/core';
+import { SQL_MENTION_ORIGINE, normaliserLangue } from '@jay-reach/core';
 
 const CATALOGUES: Readonly<Record<string, unknown>> = { fr, en, nl };
 
@@ -34,8 +34,7 @@ function lire(catalogue: unknown, chemin: string): string {
 
 /** Le texte dans la langue du contact ; le français quand elle est inconnue ou non prise en charge. */
 export function mentionOrigineEngageur(locale: string | null): string {
-  const langue = (locale ?? '').toLowerCase().split(/[-_]/)[0] ?? '';
-  return lire(CATALOGUES[langue] ?? fr, 'mentionOrigine.engageurLinkedin');
+  return lire(CATALOGUES[normaliserLangue(locale)] ?? fr, 'mentionOrigine.engageurLinkedin');
 }
 
 export interface DemandeMention {

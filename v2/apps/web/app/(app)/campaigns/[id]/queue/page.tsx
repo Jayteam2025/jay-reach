@@ -8,6 +8,7 @@ import {
   listerFileDuJour,
   type EnvoiPrevu,
   type EtatEnvoi,
+  normaliserLangue,
 } from '@jay-reach/core';
 import { contexteCourant } from '../../../../../lib/contexte';
 import { FUSEAU_PAR_DEFAUT } from '../../../../../lib/dates';
@@ -35,12 +36,6 @@ const ETATS_CONNUS: readonly EtatEnvoi[] = [
 
 /** Statuts pour lesquels le tiroir montre encore ses actions (R39, D6) : tout le reste affiche la ligne discrète. `approved` se relit et se retouche tant que le texte n'est pas figé. */
 const STATUTS_A_RELIRE = new Set<EtatEnvoi>(['scheduled', 'pending_approval', 'approved']);
-
-/** Langues du catalogue, comme le worker (`mentionOrigineEngageur`) : minuscules, partie avant `-`/`_`, repli sur le français. */
-function langueDeLaMention(locale: string | null): 'fr' | 'en' | 'nl' {
-  const langue = (locale ?? '').toLowerCase().split(/[-_]/)[0];
-  return langue === 'en' || langue === 'nl' ? langue : 'fr';
-}
 
 // F13 (décision 18/09) : compte sur l'état AFFICHÉ (`etatAffichage`, canal compris),
 // jamais le statut brut — une action LinkedIn `dispatched` est un départ réel, elle
@@ -94,7 +89,7 @@ async function construireLibellesTiroir(
 
   // Le texte réellement ajouté à l'email est dans la langue du CONTACT, pas celle de l'opérateur.
   const mentionOrigine = apercu.mentionOrigine
-    ? (await getTranslations({ locale: langueDeLaMention(apercu.mentionOrigine.locale), namespace: 'mentionOrigine' }))('engageurLinkedin')
+    ? (await getTranslations({ locale: normaliserLangue(apercu.mentionOrigine.locale), namespace: 'mentionOrigine' }))('engageurLinkedin')
     : null;
   const longueurMax =
     apercu.retouchable && (apercu.canal === 'email' || apercu.canal === 'linkedin_message') ? LONGUEUR_MAX_RETOUCHE[apercu.canal] : null;
@@ -291,6 +286,7 @@ export default async function CampagneFileDuJourPage({
 
       {tiroir && (
         <TiroirRelecture
+          key={tiroir.actionId}
           actionId={tiroir.actionId}
           contactId={tiroir.contactId}
           campagneId={id}
