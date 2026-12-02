@@ -112,6 +112,6 @@ describe('sqlAttendLaMesureDeTaille', () => {
     const sql = sqlAttendLaMesureDeTaille('sg', 'src');
     expect(sql).toContain("src.config -> 'taille'");
     expect(sql).toContain('sg.taille_resolue_le is null');
-    expect(sql).not.toMatch(/b(so|s)./);
+    expect(sql).not.toMatch(/\b(so|s)\./);
   });
 });
