@@ -233,61 +233,61 @@ export function TableContacts({
                 </Link>
               )}
               {ligne.statut === 'sans_email' && ligne.signalId ? (
-              // Un contact sans email ET sans signal (R36, inscription manuelle sans email
-              // renseigné) retombe sur la puce générique ci-dessous : rien à enrichir sans
-              // signal (pas de compte à résoudre), `enrichirMaintenant` exige un `signalId`.
-              <BoutonChercherEmail
-                organisationId={organisationId}
-                signalId={ligne.signalId}
-                libelle={libelles.chercherEmail}
-                cout={libelles.coutChercherEmail}
-                raisonIndisponible={raisonEnrichissementIndisponible}
-              />
-            ) : ligne.statut === 'a_contacter' ? (
-              ligne.contactId && campagneDeLaLigne ? (
-                <BoutonEcarterContact contactId={ligne.contactId} campagneId={campagneDeLaLigne} libelle={libelles.ecarter} />
+                // Un contact sans email ET sans signal (R36, inscription manuelle sans email
+                // renseigné) retombe sur la puce générique ci-dessous : rien à enrichir sans
+                // signal (pas de compte à résoudre), `enrichirMaintenant` exige un `signalId`.
+                <BoutonChercherEmail
+                  organisationId={organisationId}
+                  signalId={ligne.signalId}
+                  libelle={libelles.chercherEmail}
+                  cout={libelles.coutChercherEmail}
+                  raisonIndisponible={raisonEnrichissementIndisponible}
+                />
+              ) : ligne.statut === 'a_contacter' ? (
+                ligne.contactId && campagneDeLaLigne ? (
+                  <BoutonEcarterContact contactId={ligne.contactId} campagneId={campagneDeLaLigne} libelle={libelles.ecarter} />
+                ) : (
+                  <Puce ton={TON_STATUT.a_contacter} point>
+                    {libelles.statut.a_contacter}
+                  </Puce>
+                )
+              ) : ligne.statut === 'en_pause' ? (
+                // Empilé plutôt que côte à côte (tour de correction F6, point 20) : un motif de
+                // pause à côté du bouton Reprendre additionnait leurs deux largeurs et poussait la
+                // colonne Statut/Action bien au-delà de son contenu réel. Le motif s'écrit en entier
+                // sur une ou deux lignes (`jr-motif-pause`, `max-width` sans troncature, point 20 ter
+                // — la première version tronquait à l'ellipse, coupant l'information utile : « Absent,
+                // reprise le 24 s… » alors que la date EST le message). `title` repris tel quel avant
+                // ce correctif (`libelleMotifPause` : code brut du motif, seulement pour le repli
+                // générique non reconnu — jamais pour un motif su, jamais un doublon du texte visible).
+                <div className="jr-action-empilee">
+                  <Puce ton={TON_STATUT.en_pause} point>
+                    {libelles.statut.en_pause}
+                  </Puce>
+                  {ligne.motifPauseAffiche && (
+                    <div className="jr-petit jr-motif-pause" title={ligne.motifPauseAffiche.title ?? undefined}>
+                      {ligne.motifPauseAffiche.texte}
+                    </div>
+                  )}
+                  {ligne.inscriptionId && campagneDeLaLigne && (
+                    <BoutonReprendre inscriptionId={ligne.inscriptionId} campagneId={campagneDeLaLigne} libelle={libelles.reprendre} />
+                  )}
+                </div>
+              ) : ligne.statut === 'en_sequence' && ligne.prochainMessageAffiche ? (
+                // Même empilement que la ligne « en pause » ci-dessus (F11) : la date du
+                // prochain message est bornée par `jr-prochain-message` (`max-width: 220px`,
+                // `composants.css`), donc portée par cette colonne existante sans l'élargir.
+                <div className="jr-action-empilee">
+                  <Puce ton={TON_STATUT.en_sequence} point>
+                    {libelles.statut.en_sequence}
+                  </Puce>
+                  <div className="jr-petit jr-prochain-message">{ligne.prochainMessageAffiche}</div>
+                </div>
               ) : (
-                <Puce ton={TON_STATUT.a_contacter} point>
-                  {libelles.statut.a_contacter}
+                <Puce ton={TON_STATUT[ligne.statut]} point>
+                  {libelles.statut[ligne.statut]}
                 </Puce>
-              )
-            ) : ligne.statut === 'en_pause' ? (
-              // Empilé plutôt que côte à côte (tour de correction F6, point 20) : un motif de
-              // pause à côté du bouton Reprendre additionnait leurs deux largeurs et poussait la
-              // colonne Statut/Action bien au-delà de son contenu réel. Le motif s'écrit en entier
-              // sur une ou deux lignes (`jr-motif-pause`, `max-width` sans troncature, point 20 ter
-              // — la première version tronquait à l'ellipse, coupant l'information utile : « Absent,
-              // reprise le 24 s… » alors que la date EST le message). `title` repris tel quel avant
-              // ce correctif (`libelleMotifPause` : code brut du motif, seulement pour le repli
-              // générique non reconnu — jamais pour un motif su, jamais un doublon du texte visible).
-              <div className="jr-action-empilee">
-                <Puce ton={TON_STATUT.en_pause} point>
-                  {libelles.statut.en_pause}
-                </Puce>
-                {ligne.motifPauseAffiche && (
-                  <div className="jr-petit jr-motif-pause" title={ligne.motifPauseAffiche.title ?? undefined}>
-                    {ligne.motifPauseAffiche.texte}
-                  </div>
-                )}
-                {ligne.inscriptionId && campagneDeLaLigne && (
-                  <BoutonReprendre inscriptionId={ligne.inscriptionId} campagneId={campagneDeLaLigne} libelle={libelles.reprendre} />
-                )}
-              </div>
-            ) : ligne.statut === 'en_sequence' && ligne.prochainMessageAffiche ? (
-              // Même empilement que la ligne « en pause » ci-dessus (F11) : la date du
-              // prochain message est bornée par `jr-prochain-message` (`max-width: 220px`,
-              // `composants.css`), donc portée par cette colonne existante sans l'élargir.
-              <div className="jr-action-empilee">
-                <Puce ton={TON_STATUT.en_sequence} point>
-                  {libelles.statut.en_sequence}
-                </Puce>
-                <div className="jr-petit jr-prochain-message">{ligne.prochainMessageAffiche}</div>
-              </div>
-            ) : (
-              <Puce ton={TON_STATUT[ligne.statut]} point>
-                {libelles.statut[ligne.statut]}
-              </Puce>
-            )}
+              )}
             </span>
           ),
         };
