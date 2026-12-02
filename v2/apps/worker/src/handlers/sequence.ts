@@ -1011,7 +1011,8 @@ export async function reprendreAbsencesEchues(pool: Pool, now: Date = new Date()
       -- (relecturePremiersEnvoisRequise n'est pas rejouée : elle compte les envois déjà
       -- partis, hors de portée d'une mise à jour en masse.)
             set status = ${sqlEtatApresDeblocage('a', 'camp')},
-                scheduled_for = $3, error = null, block_reason = null
+                scheduled_for = $3, error = null, block_reason = null,
+                body_frozen_at = null -- dégel : l'action repart d'un état bloqué, son texte est retouchable
            from enrollments e
            join campaigns camp on camp.id = e.campaign_id
           where a.enrollment_id = e.id

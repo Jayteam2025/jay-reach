@@ -1,6 +1,7 @@
 import type { AttenteAcceptation } from '@jay-reach/core';
 import { Avatar, Carte } from '../ui';
 import { BoutonEcarterContact } from './BoutonEcarterContact';
+import { NomVersLinkedin } from './NomVersLinkedin';
 
 /** Ligne affichée : l'attente + ses textes déjà traduits et formatés dans le fuseau de l'organisation par l'appelant. */
 export interface LigneAttenteAcceptation extends AttenteAcceptation {
@@ -37,6 +38,8 @@ export interface TableAttentesAcceptationLibelles {
   colonneInvitation: string;
   colonneLimite: string;
   ecarter: string;
+  /** Libellé accessible du lien du nom vers LinkedIn (« Profil LinkedIn de X, nouvel onglet »). */
+  lienLinkedin: (nom: string) => string;
 }
 
 /**
@@ -80,7 +83,7 @@ export function TableAttentesAcceptation({
                 <div className="jr-qui">
                   <Avatar nom={a.contactNom} canal="linkedin" />
                   <span>
-                    <b>{a.contactNom}</b>
+                    <NomVersLinkedin nom={a.contactNom} linkedinUrl={a.linkedinUrl} libelleLien={libelles.lienLinkedin(a.contactNom)} />
                   </span>
                 </div>
               </td>

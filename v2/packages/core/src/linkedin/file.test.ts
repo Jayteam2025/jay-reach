@@ -11,7 +11,9 @@ import {
   reglerMessagePasEncoreRelation,
   echeanceAttenteAcceptation,
   lireAttentesAcceptation,
+  remettreActionEnAttente,
   SQL_INVITATION_ENVOYEE_LE,
+  SQL_RECLAMER_ACTION,
   type TypeActionLinkedIn,
 } from './file.js';
 
@@ -472,7 +474,7 @@ describe('lireAttentesAcceptation', () => {
   }
   const ligne = {
     queue_id: 'q-1', action_id: 'a-1', inscription_id: 'e-1', campagne_id: 'camp-1', campagne_nom: 'Directeurs',
-    contact_id: 'c-1', first_name: 'Ada', last_name: 'Lovelace', etape: 1,
+    contact_id: 'c-1', first_name: 'Ada', last_name: 'Lovelace', linkedin_url: 'https://www.linkedin.com/in/exemple-fictif', etape: 1,
     arrivee_le: '2026-09-12T08:00:00.000Z', invitation_le: '2026-09-10T08:00:00.000Z', prochaine_verification_le: '2026-09-16T00:00:00.000Z',
   };
 
@@ -481,7 +483,7 @@ describe('lireAttentesAcceptation', () => {
     const [a] = await lireAttentesAcceptation(ex, ORG, {}, NOW);
     expect(a).toEqual({
       actionId: 'a-1', queueId: 'q-1', inscriptionId: 'e-1', campagneId: 'camp-1', campagneNom: 'Directeurs',
-      contactId: 'c-1', contactNom: 'Ada Lovelace', etape: 2,
+      contactId: 'c-1', contactNom: 'Ada Lovelace', linkedinUrl: 'https://www.linkedin.com/in/exemple-fictif', etape: 2,
       invitationEnvoyeeLe: '2026-09-10T08:00:00.000Z', depuisLe: '2026-09-10T08:00:00.000Z', jours: 7,
       limiteLe: '2026-09-17T08:00:00.000Z', prochaineVerificationLe: '2026-09-16T00:00:00.000Z',
     });
@@ -509,5 +511,90 @@ describe('lireAttentesAcceptation', () => {
     const { ex, appels } = faux([]);
     await lireAttentesAcceptation(ex, ORG, {}, NOW);
     expect(appels.find((x) => /jr:linkedin_attentes_acceptation/.test(x.sql))?.sql).toContain(SQL_INVITATION_ENVOYEE_LE);
+  });
+});
+
+describe('reclamation : le texte est fige et la retouche lue (logique TypeScript ; le SQL est prouve sur Postgres)', () => {
+  it('reclame avec l instruction a deux CTE, file puis action, et la rend telle quelle', async () => {
+    const { ex, appels } = creerExecuteur({ kindDeLaLigne: 'message' });
+    const r = await reclamerProchaineAction(ex, ORG, NOW);
+    expect(r.action?.id).toBe('file-1');
+    const claim = appels.find((a) => /set status = 'processing'/i.test(a.sql));
+    expect(claim?.sql).toBe(SQL_RECLAMER_ACTION);
+    expect(claim?.values).toEqual(['file-1', NOW.toISOString(), ORG]);
+    // Un seul verrou de file puis un seul d'action, dans cet ordre, dans la meme instruction.
+    expect(SQL_RECLAMER_ACTION.indexOf('update linkedin_action_queue')).toBeLessThan(SQL_RECLAMER_ACTION.indexOf('update actions a'));
+    expect(SQL_RECLAMER_ACTION).toMatch(/a\.organization_id = r\.organization_id/);
+  });
+
+  it('la retouche ne vaut que pour un message : une invitation garde message_body', () => {
+    expect(SQL_RECLAMER_ACTION).toMatch(
+      /case when r\.kind = 'message' then coalesce\(f\.body_override, r\.message_body\) else r\.message_body end as "messageBody"/,
+    );
+    expect(SQL_RECLAMER_ACTION).toMatch(/set body_frozen_at = now\(\)/);
+  });
+
+  it('le texte rendu par la reclamation est celui que l appelant recoit', async () => {
+    const { ex } = creerExecuteur({ kindDeLaLigne: 'message' });
+    const original = ex.query.bind(ex);
+    const surcharge: Executeur = {
+      async query(sql: string, values?: unknown[]) {
+        if (sql === SQL_RECLAMER_ACTION) {
+          return { rows: [{ id: 'file-1', kind: 'message', linkedinUrl: 'https://linkedin.com/in/x', messageBody: 'Texte retouché', contactId: null, origine: 'sequence' }], rowCount: 1 } as never;
+        }
+        return original(sql, values);
+      },
+    };
+    const r = await reclamerProchaineAction(surcharge, ORG, NOW);
+    expect(r.action?.messageBody).toBe('Texte retouché');
+  });
+});
+
+describe('degel du texte quand rien n est parti', () => {
+  it('remettreActionEnAttente leve le gel de l action, filtre par organisation, file puis action', async () => {
+    const appels: Array<{ sql: string; values: unknown[] }> = [];
+    const ex: Executeur = {
+      async query(sql: string, values?: unknown[]) {
+        appels.push({ sql, values: values ?? [] });
+        return { rows: [{ status: 'pending' }], rowCount: 1 } as never;
+      },
+    };
+    expect(await remettreActionEnAttente(ex, ORG, 'q-1', { comptee: false })).toBe('pending');
+    expect(appels).toHaveLength(1);
+    const sql = appels[0]!.sql;
+    expect(sql).toMatch(/set body_frozen_at = null/);
+    expect(sql).toMatch(/a\.organization_id = \$2/);
+    expect(sql).toMatch(/a\.status in \('scheduled', 'approved'\)/);
+    expect(sql.indexOf('update linkedin_action_queue')).toBeLessThan(sql.indexOf('update actions a'));
+    expect(appels[0]!.values[0]).toBe('q-1');
+    expect(appels[0]!.values[1]).toBe(ORG);
+  });
+
+  it('l attente d acceptation (message replanifie) leve aussi le gel, sur l action de la ligne', async () => {
+    const ecritures: Array<{ sql: string; values: unknown[] }> = [];
+    const ex: Executeur = {
+      async query(sql: string, values?: unknown[]) {
+        if (/from organization_settings/i.test(sql)) return { rows: [{ value: 7 }], rowCount: 1 } as never;
+        if (/jr:linkedin_attente_lecture/.test(sql)) {
+          return { rows: [{ action_id: 'a-1', contact_id: 'c-1', arrivee_le: NOW.toISOString(), invitation_le: null }], rowCount: 1 } as never;
+        }
+        ecritures.push({ sql, values: values ?? [] });
+        return { rows: [], rowCount: 0 } as never;
+      },
+    };
+    const r = await reglerMessagePasEncoreRelation(ex, {
+      organizationId: ORG,
+      queueId: 'q-1',
+      maintenant: NOW,
+      prochaineVerification: new Date(NOW.getTime() + 86_400_000),
+    });
+    expect(r.issue).toBe('en_attente');
+    const degel = ecritures.find((e) => /jr:linkedin_attente_degeler/.test(e.sql));
+    expect(degel?.sql).toMatch(/set body_frozen_at = null/);
+    expect(degel?.sql).toMatch(/organization_id = \$2/);
+    expect(degel?.values).toEqual(['a-1', ORG]);
+    const iFile = ecritures.findIndex((e) => /jr:linkedin_attente_replanifier/.test(e.sql));
+    expect(iFile).toBeGreaterThanOrEqual(0);
+    expect(iFile).toBeLessThan(ecritures.findIndex((e) => /jr:linkedin_attente_degeler/.test(e.sql)));
   });
 });

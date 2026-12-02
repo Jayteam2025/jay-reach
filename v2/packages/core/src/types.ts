@@ -63,6 +63,23 @@ export function sqlEstSignalDePersonne(alias: string): string {
   return `${alias}.kind = any('{${KINDS_PERSONNE.join(',')}}'::signal_kind[])`;
 }
 
+/**
+ * Condition de la mention d'origine des données pour une inscription (`$1` organisation, `$2` inscription) :
+ * `premier_email` (aucun email déjà parti pour ce contact) et `ne_de_l_engageur` (fiche née d'un engageur).
+ * UNE seule définition, lue par le worker (`mentionOrigineDuMessage`) et par l'aperçu (`apercuEnvoi`).
+ */
+export const SQL_MENTION_ORIGINE = `select c.locale,
+            (${sqlEstSignalDePersonne('s')} and c.created_at >= s.occurred_at) as ne_de_l_engageur,
+            not exists (
+              select 1 from actions a join enrollments e2 on e2.id = a.enrollment_id
+               where e2.organization_id = c.organization_id and e2.contact_id = c.id
+                 and a.channel = 'email' and a.status in ('dispatched', 'delivered')
+            ) as premier_email
+       from enrollments en
+       join contacts c on c.id = en.contact_id and c.organization_id = en.organization_id
+       left join signals s on s.id = c.source_signal_id and s.organization_id = c.organization_id
+      where en.id = $2 and en.organization_id = $1`;
+
 export interface RawSignal {
   readonly externalId: string;
   readonly raw: unknown;

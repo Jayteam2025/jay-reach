@@ -2,7 +2,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Pool } from 'pg';
 import { echeanceEtapeSuivante } from '@jay-reach/core';
 import { ErreurSalesBlink } from '@jay-reach/providers/outreach';
-import { envoyerEmailSalesBlink, assurerObjetsEtape, heuresEnvoiSalesBlink, type ClientSalesBlink } from './email-salesblink.js';
+import {
+  envoyerEmailSalesBlink,
+  assurerObjetsEtape,
+  heuresEnvoiSalesBlink,
+  SQL_GELER_CORPS_EMAIL,
+  type ClientSalesBlink,
+} from './email-salesblink.js';
 import type { DispatchJob } from './dispatch.js';
 
 const ORG_ID = 'org-1';
@@ -145,6 +151,8 @@ const DOMAIN_PATTERNS = /from domain_patterns/i;
 // Mention d'origine (tâche 11) : vide par défaut, le contact ne vient pas d'un engageur.
 const MENTION_ORIGINE = /as premier_email/i;
 const MARK_DISPATCHED = /mark_action_dispatched/i;
+// Gel du corps juste avant l'appel SalesBlink : rend la retouche (null par défaut, aucune).
+const GEL_CORPS = /set body_frozen_at = coalesce/i;
 const UPDATE_SUCCES = /update actions set provider_ref/i;
 const UPDATE_BLOQUE = /status = 'blocked'/i;
 const UPDATE_ECHEC = /status = 'failed'/i;
@@ -216,6 +224,7 @@ function gestionnairesBase(): Gestionnaire[] {
     { motif: ENVOIS_ANTERIEURS, repondre: () => ligne([]) },
     { motif: MODE_FORCE, repondre: () => ligne([{ mode_force: null }]) },
     { motif: GABARIT_NEUTRE_LOOKUP, repondre: () => ligne([]) },
+    { motif: GEL_CORPS, repondre: () => ligne([{ body_override: null }]) },
     { motif: MARK_DISPATCHED, repondre: () => ligne([{}]) },
     // `current_step` vaut 1 dans la fixture et l'etape qui part est la 0 : cas normal.
     { motif: RANG_ETAPE_ACTION, repondre: () => ligne([{ rang: 0 }]) },
@@ -1066,6 +1075,62 @@ describe('mention d origine des engageurs LinkedIn', () => {
   });
 });
 
+describe('retouche d un envoi : le corps est gele puis lu', () => {
+  const leadsEnvoyes = (client: ClientSalesBlink) =>
+    (client.pousserLeads as ReturnType<typeof vi.fn>).mock.calls[0] as [string, Array<{ jr_body: string }>];
+
+  it('le gel porte l action et l organisation, et vise les statuts qui peuvent encore partir', async () => {
+    expect(SQL_GELER_CORPS_EMAIL).toMatch(/where id = \$1 and organization_id = \$2/);
+    expect(SQL_GELER_CORPS_EMAIL).toMatch(/status in \('scheduled', ?'approved'\)/);
+    const { pool, appels } = creerPoolFactice(avecBase({ motif: BINDING_SELECT, repondre: () => ligne([{ sequence_id: 's', list_id: 'l' }]) }));
+    await envoyerEmailSalesBlink({ pool }, jobEmail(), clientFactice());
+    const gel = appels.find((a) => GEL_CORPS.test(a.sql));
+    expect(gel?.values).toEqual([ACTION_ID, ORG_ID]);
+  });
+
+  it('la retouche remplace le corps rendu, et le fil garde le texte parti', async () => {
+    const { pool, appels } = creerPoolFactice(
+      avecBase(
+        { motif: GEL_CORPS, repondre: () => ligne([{ body_override: 'Texte retouché par un opérateur' }]) },
+        { motif: BINDING_SELECT, repondre: () => ligne([{ sequence_id: 's', list_id: 'l' }]) },
+      ),
+    );
+    const client = clientFactice();
+    await envoyerEmailSalesBlink({ pool }, jobEmail(), client);
+    expect(leadsEnvoyes(client)[1][0]!.jr_body).toBe('<p>Texte retouché par un opérateur</p>');
+    const fil = appels.find((a) => THREAD_MESSAGE_INSERT.test(a.sql));
+    expect(fil!.values[1]).toBe('Texte retouché par un opérateur');
+  });
+
+  it('la mention d origine reste ajoutée sous la retouche', async () => {
+    const { pool } = creerPoolFactice(
+      avecBase(
+        { motif: GEL_CORPS, repondre: () => ligne([{ body_override: 'Texte retouché' }]) },
+        { motif: MENTION_ORIGINE, repondre: () => ligne([{ premier_email: true, ne_de_l_engageur: true }]) },
+        { motif: INSCRIPTION, repondre: () => ligne([ligneInscription({ locale: 'en' })]) },
+        { motif: BINDING_SELECT, repondre: () => ligne([{ sequence_id: 's', list_id: 'l' }]) },
+      ),
+    );
+    const client = clientFactice();
+    await envoyerEmailSalesBlink({ pool }, jobEmail({ locale: 'en' }), client);
+    const corps = leadsEnvoyes(client)[1][0]!.jr_body;
+    expect(corps.startsWith('<p>Texte retouché</p>')).toBe(true);
+    expect(corps).toContain('You are receiving this message');
+  });
+
+  it('gel a 0 ligne : aucun appel SalesBlink, l action n est pas touchée', async () => {
+    const { pool, appels } = creerPoolFactice(avecBase({ motif: GEL_CORPS, repondre: () => ligne([]) }));
+    const client = clientFactice();
+    const avertir = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await envoyerEmailSalesBlink({ pool }, jobEmail(), client);
+    expect(client.pousserLeads).not.toHaveBeenCalled();
+    expect(client.repondreDansLeFil).not.toHaveBeenCalled();
+    expect(client.creerListe).not.toHaveBeenCalled();
+    expect(appels.some((a) => MARK_DISPATCHED.test(a.sql) || UPDATE_ECHEC.test(a.sql) || UPDATE_BLOQUE.test(a.sql))).toBe(false);
+    expect(avertir).toHaveBeenCalled();
+  });
+});
+
 describe('heuresEnvoiSalesBlink', () => {
   it('valeur nulle : lundi-vendredi 9h-18h', () => {
     expect(heuresEnvoiSalesBlink(null)).toEqual([
@@ -1102,5 +1167,84 @@ describe('heuresEnvoiSalesBlink', () => {
     const lundi = heures.find((h) => h.name === 'Monday');
     expect(lundi?.fromTime).toBe('09:00');
     expect(lundi?.toTime).toBe('18:00');
+  });
+});
+
+describe('variable manquante du corps : blocage refusé, relecture avant le crédit', () => {
+  const BLOQUER_CORPS = /jr:bloquer_corps_sans_retouche/i;
+  const RELECTURE = /select body_override from actions where id/i;
+  const RELECTURE_ETAT = /select status::text as status, body_override from actions/i;
+  const corpsATrou: Gestionnaire = {
+    motif: TEMPLATE,
+    repondre: () => ligne([{ id: 'gabarit-1', body: 'Bonjour {{champ_inconnu}}', subject: 'Objet fixe', name: 'Gabarit' }]),
+  };
+  const monde = (etat: { status: string; body_override: string | null }) =>
+    creerPoolFactice(
+      avecBase(
+        corpsATrou,
+        { motif: RELECTURE_ETAT, repondre: () => ligne([etat]) },
+        { motif: RELECTURE, repondre: () => ligne([{ body_override: null }]) },
+        { motif: BLOQUER_CORPS, repondre: () => ligne([]) },
+        { motif: /jr:bloquer_corps_gele_sans_retouche/i, repondre: () => ligne([{ id: 'action-1' }]) },
+        { motif: BINDING_SELECT, repondre: () => ligne([{ sequence_id: 's', list_id: 'l' }]) },
+      ),
+    );
+
+  it('statut hors scheduled/approved : sortie sans crédit ni envoi', async () => {
+    const { pool, appels } = monde({ status: 'rejected', body_override: null });
+    const client = clientFactice();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await envoyerEmailSalesBlink({ pool }, jobEmail(), client);
+    expect(appels.some((a) => CREDIT.test(a.sql))).toBe(false);
+    expect(appels.some((a) => GEL_CORPS.test(a.sql))).toBe(false);
+    expect(client.pousserLeads).not.toHaveBeenCalled();
+  });
+
+  it('retouche toujours nulle (action déjà gelée) : bloquée sans la condition de gel, sans crédit ni envoi', async () => {
+    const { pool, appels } = monde({ status: 'scheduled', body_override: null });
+    const client = clientFactice();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await envoyerEmailSalesBlink({ pool }, jobEmail(), client);
+    const blocageGele = appels.filter((a) => /jr:bloquer_corps_gele_sans_retouche/i.test(a.sql));
+    expect(blocageGele).toHaveLength(1);
+    expect(blocageGele[0]?.sql).not.toMatch(/body_frozen_at is null/i);
+    expect(blocageGele[0]?.sql).toMatch(/organization_id = \$2/);
+    expect(appels.some((a) => CREDIT.test(a.sql))).toBe(false);
+    expect(client.pousserLeads).not.toHaveBeenCalled();
+  });
+
+  it('retouche arrivée entre les deux : on continue vers le crédit et le gel', async () => {
+    const { pool, appels } = creerPoolFactice(
+      avecBase(
+        corpsATrou,
+        { motif: RELECTURE_ETAT, repondre: () => ligne([{ status: 'scheduled', body_override: 'Retouche arrivée' }]) },
+        { motif: RELECTURE, repondre: () => ligne([{ body_override: null }]) },
+        { motif: BLOQUER_CORPS, repondre: () => ligne([]) },
+        { motif: GEL_CORPS, repondre: () => ligne([{ body_override: 'Retouche arrivée' }]) },
+        { motif: BINDING_SELECT, repondre: () => ligne([{ sequence_id: 's', list_id: 'l' }]) },
+      ),
+    );
+    // Le gel rend la retouche : rien ne bloque après lui.
+    await envoyerEmailSalesBlink({ pool }, jobEmail(), clientFactice());
+    expect(appels.some((a) => CREDIT.test(a.sql))).toBe(true);
+    expect(appels.some((a) => GEL_CORPS.test(a.sql))).toBe(true);
+  });
+
+  it('le blocage d après gel est gardé par le statut', async () => {
+    const { pool, appels } = creerPoolFactice(
+      avecBase(
+        corpsATrou,
+        { motif: RELECTURE, repondre: () => ligne([{ body_override: 'Retouche' }]) },
+        { motif: UPDATE_BLOQUE, repondre: () => ligne([]) },
+        { motif: GEL_CORPS, repondre: () => ligne([{ body_override: null }]) },
+        { motif: BINDING_SELECT, repondre: () => ligne([{ sequence_id: 's', list_id: 'l' }]) },
+      ),
+    );
+    const client = clientFactice();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await envoyerEmailSalesBlink({ pool }, jobEmail(), client);
+    const blocage = appels.find((a) => UPDATE_BLOQUE.test(a.sql));
+    expect(blocage?.sql).toMatch(/status in \('scheduled', 'approved'\)/);
+    expect(client.pousserLeads).not.toHaveBeenCalled();
   });
 });

@@ -353,6 +353,9 @@
     }
   },
   "campagne": {
+    "common": {
+      "linkedinProfile": "Profil LinkedIn de {nom}, nouvel onglet"
+    },
     "list": {
       "title": "Campagnes",
       "description": "Une campagne = un persona, ses sources, sa séquence et ses boîtes d'envoi. Le moteur fait le reste.",
@@ -510,7 +513,8 @@
         "enrichCost": "1 crédit",
         "enrichPaused": "Enrichissement en pause (plafond à 0) — à relever dans Fournisseurs.",
         "discard": "Écarter",
-        "resume": "Reprendre"
+        "resume": "Reprendre",
+        "openRecord": "Fiche"
       },
       "nextMessage": "Prochain message le {date}",
       "empty": "Aucun contact pour l'instant : cette campagne n'a encore identifié personne.",
@@ -579,6 +583,7 @@
       }
     },
     "file": {
+      "textEdited": "Texte modifié",
       "title": "{nature, select, email {{n, plural, one {# email prévu aujourd'hui} other {# emails prévus aujourd'hui}}} linkedin {{n, plural, one {# action LinkedIn prévue aujourd'hui} other {# actions LinkedIn prévues aujourd'hui}}} other {{n, plural, one {# envoi prévu aujourd'hui} other {# envois prévus aujourd'hui}}}}",
       "description": "{nature, select, email {Répartis par SalesBlink sur les heures et boîtes d'envoi réglées pour cette campagne. Rien n'attend votre accord, sauf les envois marqués « à relire ».} linkedin {Envoyées depuis la session LinkedIn de votre compte, aux heures et dans les plafonds réglés pour LinkedIn. Rien n'attend votre accord, sauf les envois marqués « à relire ».} other {Les emails sont répartis par SalesBlink sur les heures et boîtes d'envoi réglées pour cette campagne, les actions LinkedIn partent de la session de votre compte, aux heures et dans les plafonds réglés pour LinkedIn. Rien n'attend votre accord, sauf les envois marqués « à relire ».}}",
       "filters": {
@@ -639,11 +644,27 @@
         "missingVariables": "Variables sans valeur : {liste}. L'envoi sera bloqué tant qu'elles manquent.",
         "hint": "Texte rendu par Jay Reach à partir de l'étape {n} et de la fiche de {prenom}. Le modifier ici ne change que cet envoi.",
         "editText": "Modifier le texte",
-        "soon": "Bientôt",
+        "editFor": "Modifié pour {prenom} seulement",
+        "charCount": "{n, plural, one {# caractère} other {# caractères}}",
+        "textLabel": "Texte du message",
+        "save": "Enregistrer",
+        "saveAndSend": "Enregistrer et envoyer",
+        "cancel": "Annuler",
+        "revert": "Revenir au texte du modèle",
+        "saved": "Texte enregistré : c'est lui qui partira.",
+        "tooLate": "Trop tard : ce message part déjà.",
+        "notEditable": "Cet envoi n'est plus modifiable.",
+        "staleVersion": "Ce texte a été modifié entre-temps. Rouvrez le tiroir.",
+        "invalidText": {
+          "variable": "Le texte contient encore une variable entre accolades doubles : remplacez-la par sa valeur.",
+          "tooLong": "Le texte dépasse la longueur maximale de ce canal.",
+          "empty": "Le texte est vide.",
+          "channel": "Ce canal n'accepte pas de texte retouché.",
+          "invalid": "Le texte n'est pas valide."
+        },
         "sendAsIs": "Envoyer tel quel",
         "alreadyProcessed": "Cet envoi est {statut} : plus rien à relire.",
         "notReviewable": {
-          "approved": "déjà validé",
           "dispatched": "déjà remis",
           "delivered": "parti",
           "failed": "échoué",
@@ -2055,12 +2076,14 @@
       "verified": "Vérifié",
       "toFind": "À trouver"
     },
+    "linkedinProfile": "Profil LinkedIn de {nom}, nouvel onglet",
     "actions": {
       "enrich": "Chercher l'email",
       "enrichCost": "1 crédit",
       "enrichPaused": "Enrichissement en pause (plafond à 0) — à relever dans Fournisseurs.",
       "discard": "Écarter",
-      "resume": "Reprendre"
+      "resume": "Reprendre",
+      "openRecord": "Fiche"
     },
     "nextMessage": "Prochain message le {date}",
     "empty": "Aucun contact pour ce filtre.",

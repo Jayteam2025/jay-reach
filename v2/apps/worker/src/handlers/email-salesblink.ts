@@ -52,6 +52,28 @@ import type { DispatchJob } from './dispatch.js';
 export const SALESBLINK_PROVIDER = 'salesblink';
 
 /**
+ * Gèle le corps de l'action et rend sa retouche éventuelle, en une instruction (le moteur et l'app se
+ * sérialisent sur le verrou de ligne). `coalesce` : un nouvel essai relit la même retouche, déjà gelée.
+ * Prouvée sur Postgres (pg-verify), pas par les tests à pool factice.
+ */
+export const SQL_GELER_CORPS_EMAIL = `update actions set body_frozen_at = coalesce(body_frozen_at, now()) /* jr:geler_corps_email */
+  where id = $1 and organization_id = $2 and status in ('scheduled', 'approved') returning body_override`;
+
+/**
+ * Blocage « variable manquante dans le corps » d'avant crédit, CONDITIONNEL en une instruction : une retouche
+ * enregistrée entre la lecture de `body_override` et ce blocage (`body_override is null` faux) l'empêche, 0 ligne.
+ */
+export const SQL_BLOQUER_CORPS_SANS_RETOUCHE = `update actions set status = 'blocked', block_reason = 'missing_variable', /* jr:bloquer_corps_sans_retouche */
+         payload = coalesce(payload, '{}'::jsonb) || $3::jsonb
+   where id = $1 and organization_id = $2 and body_override is null and body_frozen_at is null
+     and status in ('scheduled', 'approved') returning id`;
+
+/** Même blocage pour une action déjà gelée sans retouche : aucune retouche ne peut plus arriver, la condition de gel tombe. */
+export const SQL_BLOQUER_CORPS_GELE_SANS_RETOUCHE = `update actions set status = 'blocked', block_reason = 'missing_variable', /* jr:bloquer_corps_gele_sans_retouche */
+         payload = coalesce(payload, '{}'::jsonb) || $3::jsonb
+   where id = $1 and organization_id = $2 and body_override is null and status in ('scheduled', 'approved') returning id`;
+
+/**
  * Borne supérieure d'un `int` Postgres (`daily_cap`). Sert de plafond « sans
  * limite » : `app.consume_provider_credit` refuse tout crédit quand le
  * plafond est nul ou négatif, donc un plafond réellement illimité doit rester
@@ -490,12 +512,57 @@ export async function envoyerEmailSalesBlink(
   const renduCorps = renderTemplate(resolved.body, valeurs);
   const renduObjet = renderTemplate(resolved.subject ?? resolved.name ?? '', valeurs);
   const manquantes = [...new Set([...renduCorps.missing, ...renduObjet.missing])];
-  if (manquantes.length > 0) {
+  if (renduObjet.missing.length > 0) {
     // Même motif que pour LinkedIn et le courrier (`sequence.ts`) : jamais un
-    // `{{champ}}` littéral envoyé (CLAUDE.md #2).
+    // `{{champ}}` littéral envoyé (CLAUDE.md #2). L'objet n'est jamais retouchable : il bloque toujours.
     await bloquerAction(pool, actionId, 'missing_variable', { missingVariables: manquantes });
     console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s)`);
     return;
+  }
+  // Variable manquante dans le CORPS : elle ne bloque que si aucune retouche ne remplace le corps (note de
+  // concurrence du 02/12). Lecture simple de la retouche, puis blocage CONDITIONNEL (`body_override is null`) :
+  // une retouche enregistrée entre les deux n'est jamais suivie d'un blocage pour une variable qu'elle corrige.
+  if (renduCorps.missing.length > 0) {
+    const lue = await pool.query<{ body_override: string | null }>(
+      `select body_override from actions where id = $1 and organization_id = $2`,
+      [actionId, job.organizationId],
+    );
+    if ((lue.rows[0]?.body_override ?? null) === null) {
+      const bloquee = await pool.query(SQL_BLOQUER_CORPS_SANS_RETOUCHE, [
+        actionId,
+        job.organizationId,
+        JSON.stringify({ missingVariables: manquantes }),
+      ]);
+      if (bloquee.rows.length > 0) {
+        console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s)`);
+        return;
+      }
+      // 0 ligne : une retouche est arrivée, ou l'action a changé d'état, entre la lecture et le blocage. On RELIT
+      // avant de dépenser un crédit : statut hors envoyable ou retouche toujours nulle = rien ne part, sans crédit ;
+      // sinon (retouche arrivée) on continue vers le crédit et le gel, qui jugent sur ce que le gel rend.
+      const relue = await pool.query<{ status: string; body_override: string | null }>(
+        `select status::text as status, body_override from actions where id = $1 and organization_id = $2`,
+        [actionId, job.organizationId],
+      );
+      const etat = relue.rows[0];
+      if (!etat || (etat.status !== 'scheduled' && etat.status !== 'approved')) {
+        console.warn(`[email-salesblink] action ${actionId} laissée telle quelle : plus envoyable avant le crédit`);
+        return;
+      }
+      if (etat.body_override === null) {
+        // Statut envoyable, aucune retouche, et pourtant le blocage conditionnel a rendu 0 ligne : l'action est déjà
+        // gelée (nouvel essai après un gel, gabarit modifié entre-temps). Plus aucune retouche ne peut arriver sur une
+        // action gelée : on bloque sans la condition de gel, sinon elle resterait programmée sans jamais partir.
+        // La reprise dégèle (reprendreInscription / rejeu du worker).
+        await pool.query(SQL_BLOQUER_CORPS_GELE_SANS_RETOUCHE, [
+          actionId,
+          job.organizationId,
+          JSON.stringify({ missingVariables: manquantes }),
+        ]);
+        console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s), corps déjà gelé sans retouche`);
+        return;
+      }
+    }
   }
   // La garde d'accroche, rejouée ICI et pas seulement au tick : l'email est le seul canal dont
   // le corps et l'objet sont rendus au moment de l'envoi, à partir du gabarit COURANT. Une
@@ -515,8 +582,6 @@ export async function envoyerEmailSalesBlink(
     enrollmentId: email.enrollmentId,
     locale: email.locale ?? ligne.locale,
   });
-  const texteRendu = mention ? `${renduCorps.text}\n\n${mention}` : renduCorps.text;
-  const corps = corpsPourSalesBlink(texteRendu);
   const objet = objetPourSalesBlink(renduObjet.text);
 
   // 4. Mode d'envoi.
@@ -576,6 +641,33 @@ export async function envoyerEmailSalesBlink(
     console.warn(`[email-salesblink] action ${actionId} en attente : plafond SalesBlink atteint (${plafond}/jour)`);
     return;
   }
+
+  // 5 bis. Gel du texte (note de concurrence du 02/12) : juste avant l'appel réseau, en UNE instruction qui pose
+  // `body_frozen_at` et lit la retouche. Une retouche de l'app arrivée avant est lue ici ; arrivée après, elle
+  // est refusée (« trop tard »). 0 ligne : l'action a changé d'état (écartée, rejetée...), rien ne part ; elle
+  // n'est pas touchée, c'est l'option la plus prudente. Le crédit déjà pris n'est pas rendu (cas rare, hors
+  // périmètre, cf. note, décision 7). La composition du corps vient APRÈS le gel, avec ce que le gel a rendu.
+  const gel = await pool.query<{ body_override: string | null }>(SQL_GELER_CORPS_EMAIL, [actionId, job.organizationId]);
+  if (gel.rows.length === 0) {
+    console.warn(`[email-salesblink] action ${actionId} laissée telle quelle : plus envoyable au moment du gel du corps`);
+    return;
+  }
+  const retoucheGelee = gel.rows[0]?.body_override ?? null;
+  if (retoucheGelee === null && renduCorps.missing.length > 0) {
+    // La retouche qui corrigeait la variable manquante a été retirée entre-temps (« Revenir au texte du modèle ») :
+    // le corps du modèle ne part jamais avec un trou. Crédit perdu, cas rare et accepté ; aucun appel SalesBlink.
+    await pool.query(
+      `update actions set status = 'blocked', block_reason = 'missing_variable',
+              payload = coalesce(payload, '{}'::jsonb) || $3::jsonb
+        where id = $1 and organization_id = $2 and status in ('scheduled', 'approved')`,
+      [actionId, job.organizationId, JSON.stringify({ missingVariables: manquantes })],
+    );
+    console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s) après gel (retouche retirée)`);
+    return;
+  }
+  const texteBase = retoucheGelee ?? renduCorps.text;
+  const texteRendu = mention ? `${texteBase}\n\n${mention}` : texteBase;
+  const corps = corpsPourSalesBlink(texteRendu);
 
   try {
     let payloadSucces: Record<string, unknown>;

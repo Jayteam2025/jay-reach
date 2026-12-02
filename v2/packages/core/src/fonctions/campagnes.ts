@@ -640,6 +640,8 @@ export interface ContactCampagne {
   readonly poste: string | null;
   readonly entreprise: string | null;
   readonly email: string | null;
+  /** `contacts.linkedin_url` : le nom de la ligne ouvre ce profil. `null` quand la personne n'en a pas. */
+  readonly linkedinUrl: string | null;
   readonly statut: StatutContactCampagne;
   readonly etape: number | null;
   /** `signals.score` du signal d'origine (R33) — `null` sans signal. */
@@ -1102,6 +1104,7 @@ interface LigneEnvoi {
   channel: string;
   first_name: string | null;
   last_name: string | null;
+  linkedin_url: string | null;
   campagne_nom: string | null;
   etape: number | null;
   expediteur: string | null;
@@ -1114,6 +1117,7 @@ interface LigneEnvoi {
   contact_id: string | null;
   sender_id: string | null;
   signal_id: string | null;
+  texte_modifie: boolean;
   /**
    * Objet du gabarit de l'étape, pour un envoi pas encore parti — `objet`
    * (`a.payload ->> 'subject'`) ne se pose qu'à l'envoi réussi
@@ -1187,6 +1191,7 @@ function versEnvoiPrevu(r: LigneEnvoi, fuseau: string, extraits: ReadonlyMap<str
     envoye: r.dispatched_at !== null,
     livre: estReellementParti(r.channel, r.dispatched_at, r.delivered_at),
     contactNom: nomComplet(r.first_name, r.last_name),
+    linkedinUrl: r.linkedin_url ?? null,
     // `r.etape` est un RANG 0-based (`sqlRangEtape`) — +1 pour l'affichage, jamais `position + 1`.
     etape: r.etape !== null ? r.etape + 1 : null,
     campagneNom: r.campagne_nom,
@@ -1198,6 +1203,8 @@ function versEnvoiPrevu(r: LigneEnvoi, fuseau: string, extraits: ReadonlyMap<str
     expediteurId: r.sender_id,
     signalId: r.signal_id,
     raisonEchec: r.block_reason ?? r.error,
+    texteModifie: r.texte_modifie,
+    canalReel: r.channel,
   };
 }
 
@@ -1305,7 +1312,8 @@ async function lireEnvoisDuJour(
     ctx.ex.query<LigneEnvoi>(
       `select a.id, a.status, a.dispatched_at, a.delivered_at, a.scheduled_for, a.dispatch_after, a.channel,
               a.block_reason, a.error, a.payload ->> 'subject' as objet, a.sender_id,
-              c.first_name, c.last_name, c.job_title, c.source_signal_id as signal_id,
+              (a.body_override is not null) as texte_modifie,
+              c.first_name, c.last_name, c.linkedin_url, c.job_title, c.source_signal_id as signal_id,
               camp.name as campagne_nom, ${sqlRangEtape('st')} as etape, s.identity as expediteur,
               e.contact_id, lm.raw_row,
               -- L'objet d'un email se replie sur le NOM du gabarit, à l'envoi
@@ -1444,6 +1452,7 @@ interface LigneContactCampagne {
   last_name: string | null;
   job_title: string | null;
   email: string | null;
+  linkedin_url: string | null;
   entreprise: string | null;
   current_step: number | null;
   statut: StatutContactCampagne;
@@ -1547,13 +1556,13 @@ export async function listerContactsCampagne(
 
   const motif = motifRecherche(recherche);
   const lignesRes = await ctx.ex.query<LigneContactCampagne>(
-    `select signal_id, contact_id, first_name, last_name, job_title, email, entreprise, current_step, statut, score, pourquoi, explication,
+    `select signal_id, contact_id, first_name, last_name, job_title, email, linkedin_url, entreprise, current_step, statut, score, pourquoi, explication,
             enrollment_id, e_status, stop_reason, resume_at, next_action_at, intitule_poste_liste
        from (
          select
            s.id as signal_id,
            c.id as contact_id,
-           c.first_name, c.last_name, c.job_title, c.email,
+           c.first_name, c.last_name, c.job_title, c.email, c.linkedin_url,
            coalesce(ac.name, s.company_hint) as entreprise,
            e.current_step,
            s.score,
@@ -1595,6 +1604,7 @@ export async function listerContactsCampagne(
     poste: r.job_title,
     entreprise: r.entreprise,
     email: r.email,
+    linkedinUrl: r.linkedin_url ?? null,
     statut: r.statut,
     etape: etapeAffichee(r.current_step, totalEtapes),
     score: r.score,

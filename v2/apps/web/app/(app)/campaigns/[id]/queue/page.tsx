@@ -1,6 +1,15 @@
 import { notFound } from 'next/navigation';
 import { getLocale, getTranslations } from 'next-intl/server';
-import { apercuEnvoi, ErreurIntrouvable, lireReglages, listerFileDuJour, type EnvoiPrevu, type EtatEnvoi } from '@jay-reach/core';
+import {
+  apercuEnvoi,
+  ErreurIntrouvable,
+  LONGUEUR_MAX_RETOUCHE,
+  lireReglages,
+  listerFileDuJour,
+  type EnvoiPrevu,
+  type EtatEnvoi,
+  normaliserLangue,
+} from '@jay-reach/core';
 import { contexteCourant } from '../../../../../lib/contexte';
 import { FUSEAU_PAR_DEFAUT } from '../../../../../lib/dates';
 import { etatAffichage } from '../../../../../lib/file-du-jour';
@@ -25,8 +34,8 @@ const ETATS_CONNUS: readonly EtatEnvoi[] = [
   'skipped',
 ];
 
-/** Statuts pour lesquels le tiroir montre encore les trois actions (R39, D6) — tout le reste affiche la ligne discrète. */
-const STATUTS_A_RELIRE = new Set<EtatEnvoi>(['scheduled', 'pending_approval']);
+/** Statuts pour lesquels le tiroir montre encore ses actions (R39, D6) : tout le reste affiche la ligne discrète. `approved` se relit et se retouche tant que le texte n'est pas figé. */
+const STATUTS_A_RELIRE = new Set<EtatEnvoi>(['scheduled', 'pending_approval', 'approved']);
 
 // F13 (décision 18/09) : compte sur l'état AFFICHÉ (`etatAffichage`, canal compris),
 // jamais le statut brut — une action LinkedIn `dispatched` est un départ réel, elle
@@ -47,11 +56,11 @@ function compter(envois: readonly EnvoiPrevu[], etats: readonly EtatEnvoi[]): nu
  * MÊME action. Repli sur le statut brut seulement si la ligne est introuvable
  * (lien vers une action hors de la file d'aujourd'hui).
  */
-function construireLibellesTiroir(
+async function construireLibellesTiroir(
   t: Awaited<ReturnType<typeof getTranslations>>,
   apercu: Awaited<ReturnType<typeof apercuEnvoi>>,
   ligneDuJour: EnvoiPrevu | undefined,
-): TiroirRelectureLibelles {
+): Promise<TiroirRelectureLibelles> {
   const etatEffectif: EtatEnvoi = ligneDuJour ? etatAffichage(ligneDuJour) : apercu.statut;
   const heureLibelle =
     ligneDuJour?.heure ??
@@ -78,6 +87,13 @@ function construireLibellesTiroir(
 
   const premierPrenom = apercu.contactNom.split(' ')[0] ?? apercu.contactNom;
 
+  // Le texte réellement ajouté à l'email est dans la langue du CONTACT, pas celle de l'opérateur.
+  const mentionOrigine = apercu.mentionOrigine
+    ? (await getTranslations({ locale: normaliserLangue(apercu.mentionOrigine.locale), namespace: 'mentionOrigine' }))('engageurLinkedin')
+    : null;
+  const longueurMax =
+    apercu.retouchable && (apercu.canal === 'email' || apercu.canal === 'linkedin_message') ? LONGUEUR_MAX_RETOUCHE[apercu.canal] : null;
+
   return {
     titre: t('file.drawer.title'),
     fermer: t('file.drawer.close'),
@@ -97,8 +113,17 @@ function construireLibellesTiroir(
     aide: t('file.drawer.hint', { n: apercu.etapePosition, prenom: premierPrenom }),
     ecarter: t('file.actions.discard'),
     modifierLeTexte: t('file.drawer.editText'),
-    bientot: t('file.drawer.soon'),
     envoyerTelQuel: t('file.drawer.sendAsIs'),
+    modifiePour: t('file.drawer.editFor', { prenom: premierPrenom }),
+    mentionOrigine,
+    longueurMax,
+    libelleTexte: t('file.drawer.textLabel'),
+    annuler: t('file.drawer.cancel'),
+    enregistrer: t('file.drawer.save'),
+    enregistrerEtEnvoyer: t('file.drawer.saveAndSend'),
+    revenirAuModele: t('file.drawer.revert'),
+    texteEnregistre: t('file.drawer.saved'),
+    texteModifie: t('file.textEdited'),
     dejaTraite: STATUTS_A_RELIRE.has(etatEffectif)
       ? null
       : t('file.drawer.alreadyProcessed', { statut: t(`file.drawer.notReviewable.${etatEffectif}`) }),
@@ -178,7 +203,7 @@ export default async function CampagneFileDuJourPage({
         actionId: brutRelire,
         contactId: envoi?.contactId ?? null,
         apercu,
-        libelles: construireLibellesTiroir(t, apercu, envoi),
+        libelles: await construireLibellesTiroir(t, apercu, envoi),
       };
     } catch (err) {
       if (!(err instanceof ErreurIntrouvable)) throw err;
@@ -228,12 +253,14 @@ export default async function CampagneFileDuJourPage({
               etat: etatLibelles,
               livraisonEnAttente: t('file.pendingDelivery'),
               relire: t('file.actions.review'),
+              texteModifie: t('file.textEdited'),
               reporter: t('file.actions.postpone'),
               ecarter: t('file.actions.discard'),
               reessayer: t('file.actions.retry'),
               chercherEmail: t('file.actions.findEmail'),
               postARelire: t('file.blockedPostToReview'),
               relirePost: t('file.actions.reviewPost'),
+              lienLinkedin: (nom: string) => t('common.linkedinProfile', { nom }),
               coutChercherEmail: t('contacts.actions.enrichCost'),
               aucunePlaceholder: '—',
             }}
@@ -253,11 +280,13 @@ export default async function CampagneFileDuJourPage({
           colonneInvitation: t('file.awaitingAcceptance.columns.invitation'),
           colonneLimite: t('file.awaitingAcceptance.columns.deadline'),
           ecarter: t('file.actions.discard'),
+          lienLinkedin: (nom: string) => t('common.linkedinProfile', { nom }),
         }}
       />
 
       {tiroir && (
         <TiroirRelecture
+          key={tiroir.actionId}
           actionId={tiroir.actionId}
           contactId={tiroir.contactId}
           campagneId={id}

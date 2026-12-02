@@ -17,7 +17,7 @@ import type { Pool } from 'pg';
 import fr from '../../../../packages/i18n/src/messages/fr.json';
 import en from '../../../../packages/i18n/src/messages/en.json';
 import nl from '../../../../packages/i18n/src/messages/nl.json';
-import { sqlEstSignalDePersonne } from '@jay-reach/core';
+import { SQL_MENTION_ORIGINE, normaliserLangue } from '@jay-reach/core';
 
 const CATALOGUES: Readonly<Record<string, unknown>> = { fr, en, nl };
 
@@ -34,8 +34,7 @@ function lire(catalogue: unknown, chemin: string): string {
 
 /** Le texte dans la langue du contact ; le français quand elle est inconnue ou non prise en charge. */
 export function mentionOrigineEngageur(locale: string | null): string {
-  const langue = (locale ?? '').toLowerCase().split(/[-_]/)[0] ?? '';
-  return lire(CATALOGUES[langue] ?? fr, 'mentionOrigine.engageurLinkedin');
+  return lire(CATALOGUES[normaliserLangue(locale)] ?? fr, 'mentionOrigine.engageurLinkedin');
 }
 
 export interface DemandeMention {
@@ -48,17 +47,7 @@ export interface DemandeMention {
 /** La mention à poser en pied de ce message, ou `null` s'il n'en faut pas. */
 export async function mentionOrigineDuMessage(pool: Pool, d: DemandeMention): Promise<string | null> {
   const res = await pool.query<{ premier_email: boolean; ne_de_l_engageur: boolean; locale: string | null }>(
-    `select c.locale,
-            (${sqlEstSignalDePersonne('s')} and c.created_at >= s.occurred_at) as ne_de_l_engageur,
-            not exists (
-              select 1 from actions a join enrollments e2 on e2.id = a.enrollment_id
-               where e2.organization_id = c.organization_id and e2.contact_id = c.id
-                 and a.channel = 'email' and a.status in ('dispatched', 'delivered')
-            ) as premier_email
-       from enrollments en
-       join contacts c on c.id = en.contact_id and c.organization_id = en.organization_id
-       left join signals s on s.id = c.source_signal_id and s.organization_id = c.organization_id
-      where en.id = $2 and en.organization_id = $1`,
+    SQL_MENTION_ORIGINE,
     [d.organizationId, d.enrollmentId],
   );
   const ligne = res.rows[0];

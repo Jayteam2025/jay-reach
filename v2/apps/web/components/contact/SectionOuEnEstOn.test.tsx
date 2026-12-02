@@ -46,6 +46,7 @@ function attente(overrides: Partial<AttenteAcceptation> = {}): AttenteAcceptatio
     campagneNom: 'Directeur commercial',
     contactId: 'ct-1',
     contactNom: 'Camille Martin',
+    linkedinUrl: null,
     etape: 2,
     invitationEnvoyeeLe: '2026-10-20T08:00:00.000Z',
     depuisLe: '2026-10-20T08:00:00.000Z',

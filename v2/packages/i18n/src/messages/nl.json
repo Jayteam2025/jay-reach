@@ -353,6 +353,9 @@
     }
   },
   "campagne": {
+    "common": {
+      "linkedinProfile": "LinkedIn-profiel van {nom}, nieuw tabblad"
+    },
     "list": {
       "title": "Campagnes",
       "description": "Een campagne = een persona, zijn bronnen, zijn sequentie en zijn verzendmailboxes. De motor doet de rest.",
@@ -510,7 +513,8 @@
         "enrichCost": "1 credit",
         "enrichPaused": "Verrijking gepauzeerd (limiet op 0) — verhoog dit bij Providers.",
         "discard": "Afwijzen",
-        "resume": "Hervatten"
+        "resume": "Hervatten",
+        "openRecord": "Dossier"
       },
       "nextMessage": "Volgend bericht op {date}",
       "empty": "Nog geen contact: deze campagne heeft nog niemand geïdentificeerd.",
@@ -579,6 +583,7 @@
       }
     },
     "file": {
+      "textEdited": "Tekst aangepast",
       "title": "{nature, select, email {{n, plural, one {# e-mail gepland voor vandaag} other {# e-mails gepland voor vandaag}}} linkedin {{n, plural, one {# LinkedIn-actie gepland voor vandaag} other {# LinkedIn-acties gepland voor vandaag}}} other {{n, plural, one {# verzending gepland voor vandaag} other {# verzendingen gepland voor vandaag}}}}",
       "description": "{nature, select, email {Verdeeld door SalesBlink over de verzenduren en mailboxes die voor deze campagne zijn ingesteld. Niets wacht op je goedkeuring, behalve verzendingen gemarkeerd als \"te herzien\".} linkedin {Verstuurd vanuit de LinkedIn-sessie van je account, binnen de uren en limieten die voor LinkedIn zijn ingesteld. Niets wacht op je goedkeuring, behalve verzendingen gemarkeerd als \"te herzien\".} other {E-mails worden door SalesBlink verdeeld over de verzenduren en mailboxes die voor deze campagne zijn ingesteld, LinkedIn-acties vertrekken vanuit de sessie van je account, binnen de uren en limieten die voor LinkedIn zijn ingesteld. Niets wacht op je goedkeuring, behalve verzendingen gemarkeerd als \"te herzien\".}}",
       "filters": {
@@ -639,11 +644,27 @@
         "missingVariables": "Variabelen zonder waarde: {liste}. De verzending blijft geblokkeerd tot ze zijn ingevuld.",
         "hint": "Tekst gegenereerd door Jay Reach op basis van stap {n} en het dossier van {prenom}. Wijzigen hier verandert alleen deze verzending.",
         "editText": "Tekst bewerken",
-        "soon": "Binnenkort",
+        "editFor": "Alleen aangepast voor {prenom}",
+        "charCount": "{n, plural, one {# teken} other {# tekens}}",
+        "textLabel": "Berichttekst",
+        "save": "Opslaan",
+        "saveAndSend": "Opslaan en verzenden",
+        "cancel": "Annuleren",
+        "revert": "Terug naar de tekst van het sjabloon",
+        "saved": "Tekst opgeslagen: deze wordt verzonden.",
+        "tooLate": "Te laat: dit bericht wordt al verzonden.",
+        "notEditable": "Dit bericht kan niet meer worden gewijzigd.",
+        "staleVersion": "Deze tekst is intussen gewijzigd. Open de lade opnieuw.",
+        "invalidText": {
+          "variable": "De tekst bevat nog een variabele tussen dubbele accolades: vervang die door de waarde.",
+          "tooLong": "De tekst overschrijdt de maximale lengte van dit kanaal.",
+          "empty": "De tekst is leeg.",
+          "channel": "Dit kanaal accepteert geen aangepaste tekst.",
+          "invalid": "De tekst is niet geldig."
+        },
         "sendAsIs": "Ongewijzigd verzenden",
         "alreadyProcessed": "Deze verzending is {statut}: niets meer te herzien.",
         "notReviewable": {
-          "approved": "al goedgekeurd",
           "dispatched": "al doorgegeven",
           "delivered": "verstuurd",
           "failed": "mislukt",
@@ -2055,12 +2076,14 @@
       "verified": "Geverifieerd",
       "toFind": "Nog te vinden"
     },
+    "linkedinProfile": "LinkedIn-profiel van {nom}, nieuw tabblad",
     "actions": {
       "enrich": "E-mail zoeken",
       "enrichCost": "1 credit",
       "enrichPaused": "Verrijking gepauzeerd (limiet op 0) — verhoog dit bij Providers.",
       "discard": "Afwijzen",
-      "resume": "Hervatten"
+      "resume": "Hervatten",
+      "openRecord": "Dossier"
     },
     "nextMessage": "Volgend bericht op {date}",
     "empty": "Geen contact voor dit filter.",

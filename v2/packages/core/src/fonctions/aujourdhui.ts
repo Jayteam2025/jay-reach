@@ -101,8 +101,14 @@ export interface EnvoiPrevu {
   expediteurId?: string | null;
   /** Signal d'origine du contact — sert au bouton « Chercher l'email » d'un envoi bloqué faute d'adresse. */
   signalId?: string | null;
+  /** `contacts.linkedin_url` : le nom de la ligne ouvre ce profil (File du jour d'une campagne). `null` sans URL ; absent de `lireAujourdhui`, qui ne la lit pas. */
+  linkedinUrl?: string | null;
   /** `block_reason` ou `error` de l'action, selon celui qui est renseigné. */
   raisonEchec?: string | null;
+  /** `actions.body_override is not null` : l'opérateur a retouché le texte de cet envoi (File du jour d'une campagne) ; absent de `lireAujourdhui`. */
+  texteModifie?: boolean;
+  /** `actions.channel` tel que stocké (`email`, `linkedin_message`, `linkedin_invite`…) : `canal` fusionne les deux canaux LinkedIn, or seul un message porte un texte à relire. */
+  canalReel?: string;
 }
 
 export interface CampagneResume {

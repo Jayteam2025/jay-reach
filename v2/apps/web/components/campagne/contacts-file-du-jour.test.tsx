@@ -36,6 +36,8 @@ const LIBELLES: TableContactsLibelles = {
   coutChercherEmail: '1 crédit',
   ecarter: 'Écarter',
   reprendre: 'Reprendre',
+  ouvrirFiche: 'Fiche',
+  lienLinkedin: (nom) => `Profil LinkedIn de ${nom}, nouvel onglet`,
   vide: 'Aucun contact pour ce filtre.',
 };
 
@@ -60,6 +62,7 @@ function ligne(overrides: Partial<LigneTableContacts> = {}): LigneTableContacts 
     intitulePosteListe: null,
     motifPauseAffiche: null,
     prochainMessageAffiche: null,
+    linkedinUrl: null,
     ...overrides,
   };
 }
@@ -295,6 +298,40 @@ describe('TableContacts', () => {
     expect(html).toContain('href="?contact=contact-42"');
   });
 
+  it('un contact avec une URL LinkedIn : le nom ouvre le profil, la fiche passe par le bouton Fiche', () => {
+    const html = renderToStaticMarkup(
+      <TableContacts
+        lignes={[ligne({ contactId: 'contact-7', linkedinUrl: 'https://www.linkedin.com/in/exemple-fictif' })]}
+        colonnes="campagne"
+        organisationId="org-1"
+        campagneId="camp-1"
+        libelles={LIBELLES}
+      />,
+    );
+    expect(html).toContain('href="https://www.linkedin.com/in/exemple-fictif"');
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain('jr-ico-li');
+    expect(html).toContain('Profil LinkedIn de Julien Fabre, nouvel onglet');
+    expect(html).toContain('href="?contact=contact-7"');
+    expect(html).toContain('>Fiche<');
+  });
+
+  it('un contact sans URL LinkedIn : aucun lien externe, le nom est affiché', () => {
+    const html = renderToStaticMarkup(
+      <TableContacts
+        lignes={[ligne({ linkedinUrl: null })]}
+        colonnes="campagne"
+        organisationId="org-1"
+        campagneId="camp-1"
+        libelles={LIBELLES}
+      />,
+    );
+    expect(html).not.toContain('linkedin.com');
+    expect(html).not.toContain('href="null"');
+    expect(html).toContain('Julien Fabre');
+  });
+
   it('affiche pourquoi et le score, tiret si absents (R33, R36)', () => {
     const html = renderToStaticMarkup(
       <TableContacts
@@ -484,6 +521,7 @@ function envoi(overrides: Partial<LigneTableFileDuJour> = {}): LigneTableFileDuJ
     expediteur: 'm.rousseau@exemple.fr',
     canal: 'email',
     etapeTexte: 'Étape 1',
+    linkedinUrl: null,
     ...overrides,
   };
 }
@@ -510,6 +548,7 @@ const FILE_LIBELLES: TableFileDuJourLibelles = {
   etat: ETAT_LIBELLES,
   livraisonEnAttente: 'livraison en attente',
   relire: 'Relire',
+  texteModifie: 'Texte modifié',
   reporter: 'Reporter',
   ecarter: 'Écarter',
   reessayer: 'Réessayer',
@@ -518,6 +557,7 @@ const FILE_LIBELLES: TableFileDuJourLibelles = {
   aucunePlaceholder: '—',
   postARelire: 'Ce message nomme un post que personne n’a relu.',
   relirePost: 'Relire le post',
+  lienLinkedin: (nom) => `Profil LinkedIn de ${nom}, nouvel onglet`,
 };
 
 describe('TableFileDuJour', () => {
@@ -576,6 +616,26 @@ describe('TableFileDuJour', () => {
   });
 });
 
+describe('TableFileDuJour : nom vers LinkedIn', () => {
+  const rendre = (e: LigneTableFileDuJour) =>
+    renderToStaticMarkup(<TableFileDuJour envois={[e]} organisationId="org-1" campagneId="camp-1" libelles={FILE_LIBELLES} />);
+
+  it('avec une URL : le nom ouvre le profil dans un nouvel onglet', () => {
+    const html = rendre(envoi({ linkedinUrl: 'https://www.linkedin.com/in/exemple-fictif' }));
+    expect(html).toContain('href="https://www.linkedin.com/in/exemple-fictif"');
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain('jr-ico-li');
+  });
+
+  it('sans URL : aucun lien LinkedIn, le nom reste', () => {
+    const html = rendre(envoi({ linkedinUrl: null }));
+    expect(html).not.toContain('linkedin.com');
+    expect(html).not.toContain('href="null"');
+    expect(html).toContain('Claire Moreau');
+  });
+});
+
 describe('grouperParHeure', () => {
   it('regroupe des envois consécutifs de la même heure', () => {
     const groupes = grouperParHeure([
@@ -607,5 +667,48 @@ describe('intituleTrancheHoraire', () => {
   });
   it('boucle correctement à minuit', () => {
     expect(intituleTrancheHoraire('23')).toBe('23:00 à 00:00');
+  });
+});
+
+describe('TableFileDuJour : relire et retoucher', () => {
+  const rendre = (e: LigneTableFileDuJour) =>
+    renderToStaticMarkup(<TableFileDuJour envois={[e]} organisationId="org-1" campagneId="camp-1" libelles={FILE_LIBELLES} />);
+  const avenir = { envoye: false, livre: false } as const;
+
+  it('un email planifié se relit : le lien ?relire= est présent', () => {
+    expect(rendre(envoi({ id: 'a9', canalReel: 'email', etatDetaille: 'scheduled', ...avenir }))).toContain('href="?relire=a9"');
+  });
+
+  it('un message LinkedIn accordé se relit aussi', () => {
+    expect(rendre(envoi({ id: 'a8', canal: 'linkedin', canalReel: 'linkedin_message', etatDetaille: 'approved', ...avenir }))).toContain('?relire=a8');
+  });
+
+  it('une invitation LinkedIn ne se relit pas : aucun texte à relire', () => {
+    expect(rendre(envoi({ id: 'a7', canal: 'linkedin', canalReel: 'linkedin_invite', etatDetaille: 'scheduled', ...avenir }))).not.toContain('?relire=');
+  });
+
+  // Table de vérité de « Relire » : seule entrée vers l'approbation (TiroirRelecture) pour tout pending_approval,
+  // quel que soit le canal ; sinon seulement email / message LinkedIn à venir.
+  const CANAUX = [
+    ['email', 'email'],
+    ['linkedin', 'linkedin_message'],
+    ['linkedin', 'linkedin_invite'],
+    [undefined, 'letter'],
+  ] as const;
+  const ETATS = ['scheduled', 'pending_approval', 'approved', 'dispatched', 'blocked', 'failed', 'skipped', 'cancelled'] as const;
+  for (const [canal, canalReel] of CANAUX) {
+    for (const etat of ETATS) {
+      const relisible = canalReel === 'email' || canalReel === 'linkedin_message';
+      const attendu = etat === 'pending_approval' || (relisible && (etat === 'scheduled' || etat === 'approved'));
+      it(`Relire ${attendu ? 'présent' : 'absent'} : ${canalReel} / ${etat}`, () => {
+        const html = rendre(envoi({ id: 'tv', canal, canalReel, etatDetaille: etat, ...avenir }));
+        expect(html.includes('?relire=tv')).toBe(attendu);
+      });
+    }
+  }
+
+  it('un texte retouché porte la puce « Texte modifié », un texte du modèle non', () => {
+    expect(rendre(envoi({ canalReel: 'email', etatDetaille: 'scheduled', ...avenir, texteModifie: true }))).toContain('Texte modifié');
+    expect(rendre(envoi({ canalReel: 'email', etatDetaille: 'scheduled', ...avenir, texteModifie: false }))).not.toContain('Texte modifié');
   });
 });
