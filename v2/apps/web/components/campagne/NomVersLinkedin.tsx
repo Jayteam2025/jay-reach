@@ -14,7 +14,8 @@ export function NomVersLinkedin({
   linkedinUrl: string | null;
   libelleLien: string;
 }) {
-  if (!linkedinUrl) return <b>{nom}</b>;
+  // Seulement un lien web : une valeur `javascript:` ou sans schéma reste un texte.
+  if (!linkedinUrl || !/^https?:\/\//i.test(linkedinUrl)) return <b>{nom}</b>;
   return (
     <a className="lien-li" href={linkedinUrl} target="_blank" rel="noopener noreferrer" aria-label={libelleLien}>
       <b>{nom}</b>

@@ -27,6 +27,12 @@ Versionnement sémantique.
   À traiter ; marquer un fil intéressé pose un drapeau qui le garde visible sous Intéressés sans l'y enfermer.
 
 ### Ajouté
+- **Le nom d'une personne ouvre son profil LinkedIn dans les tableaux de campagne, et un message d'email ou de LinkedIn se
+  retouche avant son départ.** Depuis le tiroir « Relire avant envoi », l'opérateur modifie le texte d'un seul envoi,
+  l'enregistre ou l'enregistre et l'envoie d'un geste, ou revient au texte du modèle ; l'aperçu marque un texte modifié. Une
+  retouche enregistrée avec succès part telle quelle, même quand le modèle avait une variable sans valeur dans son corps (une
+  variable manquante dans l'objet bloque toujours), et une retouche arrivée trop tard, une fois le texte figé, est refusée.
+### Ajouté
 - **Toute lecture et toute action affichées à l'écran passent désormais par une fonction de `packages/core/src/fonctions`**
   (un module par domaine : campagnes, sources, contacts, sequence, expediteurs, plafonds, reception, moteur, fournisseurs,
   personas, messages, aujourdhui), avec un contrôle d'accès posé dans la fonction plutôt que dans l'écran. Chaque écran de ce
