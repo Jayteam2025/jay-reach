@@ -135,6 +135,10 @@ harnais ne tournent pas en CI, la preuve se lance à la main et se cite dans la 
 Les courses 2 et 3 rejouent la constante SQL EXPORTÉE par `file-du-jour.ts`, jamais une copie dans le test.
 6. Contrainte : écriture directe refusée pour `{{`, texte blanc, longueur par canal, canal `linkedin_invite`.
 7. « Enregistrer et envoyer » : `approved` + retouche, le rejeu enfile, la réclamation rend la retouche.
+8. Email, variable manquante dans le corps : retouche + approuver part avec la retouche ; sans retouche, bloqué avant le crédit ;
+   retouche retirée entre la lecture et le gel, bloqué sans appel SalesBlink ; retouche committée entre la lecture et le blocage, elle part.
+9. LinkedIn, variable manquante dans le gabarit et retouche posée : le rejeu réel enfile un corps nul ; la réclamation rend la
+   retouche, ou un corps vide si l'opérateur est revenu au modèle (l'envoi le refuse en `message_vide`) ; sans retouche, blocage.
 Preuve par retrait, chacune contre SON correctif : 1-3 et 7 tombent sans le CTE `figee` ; 5 sans le gel email ou sans la
 composition déplacée après lui ; 4 et 4 bis sans le dégel correspondant ; 5 bis avec une version par horodatage ; 6 sans la contrainte.
 

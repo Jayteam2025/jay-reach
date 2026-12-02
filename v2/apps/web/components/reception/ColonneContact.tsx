@@ -3,6 +3,7 @@ import type { getTranslations } from 'next-intl/server';
 import type { Fiche } from '@jay-reach/core';
 import { Avatar, Puce, TuileLogo, type TuileLogoMarque } from '../ui';
 import { IconeLinkedin } from '../ui/IconeLinkedin';
+import { estUrlWeb } from '../campagne/NomVersLinkedin';
 import { marqueSource } from '../../lib/marque-source';
 
 export interface ColonneContactProps {
@@ -133,7 +134,7 @@ export function ColonneContact({ t, fiche, canal, campagneId, pourquoiQuandAffic
       ) : (
         <p className="jr-secondaire">{t('colonne.emailAbsent')}</p>
       )}
-      {fiche.contact.linkedinUrl && (
+      {estUrlWeb(fiche.contact.linkedinUrl) && (
         <p style={{ marginTop: 4 }}>
           <IconeLinkedin className="jr-ico-li" />{' '}
           <a className="jr-lien" href={fiche.contact.linkedinUrl} target="_blank" rel="noreferrer">
