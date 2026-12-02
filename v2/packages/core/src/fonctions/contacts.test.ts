@@ -17,6 +17,7 @@ import {
   listerEntreprises,
   nePlusContacter,
   tailleDeFiche,
+  urlLinkedinSure,
 } from './contacts.js';
 
 /** Même convention que `campagnes.test.ts`/`file-du-jour.test.ts` : un motif (tag `/* jr:nom *\/` ou fragment unique) associé aux lignes à renvoyer. */
@@ -1182,5 +1183,23 @@ describe('lireFiche : taille', () => {
     expect(sql).toMatch(/left join accounts ac on ac\.id = c\.account_id and ac\.organization_id = c\.organization_id/);
     expect(sql).toMatch(/c\.organization_id = \$2/);
     expect(appelsDe(ctx)[0]?.params).toEqual([contactId, 'org-1']);
+  });
+});
+
+describe('urlLinkedinSure', () => {
+  it('garde une adresse https linkedin.com ou sous-domaine', () => {
+    expect(urlLinkedinSure('https://www.linkedin.com/company/exemple')).toBe('https://www.linkedin.com/company/exemple');
+    expect(urlLinkedinSure('https://linkedin.com/company/exemple')).toBe('https://linkedin.com/company/exemple');
+  });
+  it('refuse javascript:, http, un autre hôte, un hôte imitant, du texte et null', () => {
+    for (const u of ['javascript:alert(1)', 'http://www.linkedin.com/company/x', 'https://evil.example/linkedin.com', 'https://notlinkedin.com/x', 'https://linkedin.com.evil.example/x', 'pas une url', '']) {
+      expect(urlLinkedinSure(u)).toBeNull();
+    }
+    expect(urlLinkedinSure(null)).toBeNull();
+  });
+  it('tailleDeFiche neutralise une adresse de compte dangereuse', () => {
+    const ligne = { id: contactId, first_name: null, last_name: null, job_title: null, email: null, email_status: 'unknown' as const, linkedin_url: null, photo_url: null, account_id: accountId, source_signal_id: null, status: 'active' as const, entreprise: 'X', ville: null, compte_linkedin_url: 'javascript:alert(1)', compte_taille_statut: 'mesuree', compte_taille_motif: null, compte_taille_min: 11, compte_taille_max: 50, compte_commerciaux: 0, compte_taille_mesuree_le: null, contact_taille_statut: null, contact_taille_motif: null };
+    expect(tailleDeFiche(ligne)?.entreprise).toEqual({ nom: 'X', urlLinkedIn: null });
+    expect(tailleDeFiche(ligne)?.commerciaux).toBe(0);
   });
 });

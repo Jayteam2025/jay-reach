@@ -48,6 +48,18 @@ describe('SectionEntreprise', () => {
     expect(html).not.toMatch(/>0<|null/);
   });
 
+  it('commerciaux mesuré à 0 : ligne « 0 en Ventes » affichée', () => {
+    expect(rendre({ ...mesuree, commerciaux: 0 })).toContain('company.salesValue:n=0');
+  });
+
+  it('adresse dangereuse ou non LinkedIn : nom en texte simple, aucun lien', () => {
+    for (const u of ['javascript:alert(1)', 'http://evil.example']) {
+      const html = rendre({ ...mesuree, entreprise: { nom: 'Atelier Exemple', urlLinkedIn: u } });
+      expect(html).toContain('Atelier Exemple');
+      expect(html).not.toContain('<a ');
+    }
+  });
+
   it('max nul : libellé « et plus »', () => {
     const html = rendre({ ...mesuree, tranche: { min: 10001, max: null }, categorie: 'grand_compte' });
     expect(html).toContain('company.rangeOpen:min=10001');

@@ -271,6 +271,19 @@ function scoreDeSignal(signal: LigneSignalBrut | null): FicheScore | null {
   return { valeur: signal.score, explication: signal.score_reason ?? null };
 }
 
+/** Adresse affichable en lien : https et hôte linkedin.com (ou sous-domaine), sinon `null` (le nom s'affiche alors en texte simple). */
+export function urlLinkedinSure(url: string | null): string | null {
+  if (url === null) return null;
+  try {
+    const u = new URL(url.trim());
+    const hote = u.hostname.toLowerCase();
+    if (u.protocol !== 'https:' || (hote !== 'linkedin.com' && !hote.endsWith('.linkedin.com'))) return null;
+    return u.href;
+  } catch {
+    return null;
+  }
+}
+
 function statutTaille(v: string | null): 'mesuree' | 'inconnue' | null {
   return v === 'mesuree' || v === 'inconnue' ? v : null;
 }
@@ -287,7 +300,7 @@ function isoOuNull(v: string | Date | null): string | null {
 export function tailleDeFiche(ligne: LigneContactBrut): FicheTaille | null {
   const statutCompte = statutTaille(ligne.compte_taille_statut);
   if (statutCompte !== null && ligne.entreprise !== null) {
-    const entreprise = { nom: ligne.entreprise, urlLinkedIn: ligne.compte_linkedin_url };
+    const entreprise = { nom: ligne.entreprise, urlLinkedIn: urlLinkedinSure(ligne.compte_linkedin_url) };
     const mesureeLe = isoOuNull(ligne.compte_taille_mesuree_le);
     if (statutCompte === 'inconnue') {
       return { entreprise, statut: 'inconnue', categorie: null, tranche: null, commerciaux: null, mesureeLe, motif: ligne.compte_taille_motif };
@@ -306,7 +319,7 @@ export function tailleDeFiche(ligne: LigneContactBrut): FicheTaille | null {
   const statutContact = statutTaille(ligne.contact_taille_statut);
   if (statutContact === null) return null;
   return {
-    entreprise: ligne.entreprise === null ? null : { nom: ligne.entreprise, urlLinkedIn: ligne.compte_linkedin_url },
+    entreprise: ligne.entreprise === null ? null : { nom: ligne.entreprise, urlLinkedIn: urlLinkedinSure(ligne.compte_linkedin_url) },
     statut: statutContact,
     categorie: null,
     tranche: null,

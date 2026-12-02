@@ -11,6 +11,8 @@ export interface SectionEntrepriseProps {
   fuseau: string;
 }
 
+const STYLE_NOTE = { margin: '8px 0 0', fontSize: 13.5 } as const;
+
 /** Bloc Entreprise : aucune ligne pour une donnée nulle (jamais « 0 » ni « null »). Rien du tout sans statut de taille. */
 export function SectionEntreprise({ taille, fuseau }: SectionEntrepriseProps) {
   const t = useTranslations('campagne.fiche.company');
@@ -18,7 +20,7 @@ export function SectionEntreprise({ taille, fuseau }: SectionEntrepriseProps) {
   if (!taille) return null;
   const d = decrireTaille(taille);
   const nom = taille.entreprise?.nom ?? null;
-  const url = taille.entreprise?.urlLinkedIn ?? null;
+  const url = d.urlEntreprise;
   const jour = d.mesureeLe
     ? new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: fuseau }).format(d.mesureeLe)
     : null;
@@ -43,7 +45,7 @@ export function SectionEntreprise({ taille, fuseau }: SectionEntrepriseProps) {
       {d.inconnue ? (
         <>
           <CleValeur libelle={t('size')} valeur={t('unknown')} />
-          {d.motif && <p className="jr-secondaire" style={{ margin: '8px 0 0', fontSize: 13.5 }}>{t(`reason.${d.motif}`)}</p>}
+          {d.motif && <p className="jr-secondaire" style={STYLE_NOTE}>{t(`reason.${d.motif}`)}</p>}
         </>
       ) : (
         <>
@@ -55,8 +57,8 @@ export function SectionEntreprise({ taille, fuseau }: SectionEntrepriseProps) {
             />
           )}
           {d.commerciaux !== null && <CleValeur libelle={t('sales')} valeur={t('salesValue', { n: d.commerciaux })} />}
-          {d.commerciauxNonMesures && <p className="jr-secondaire" style={{ margin: '8px 0 0', fontSize: 13.5 }}>{t('reason.comptage_illisible')}</p>}
-          {jour && <p className="jr-secondaire" style={{ margin: '8px 0 0', fontSize: 13.5 }}>{t('measuredOn', { date: jour })}</p>}
+          {d.commerciauxNonMesures && <p className="jr-secondaire" style={STYLE_NOTE}>{t('reason.comptage_illisible')}</p>}
+          {jour && <p className="jr-secondaire" style={STYLE_NOTE}>{t('measuredOn', { date: jour })}</p>}
         </>
       )}
     </>

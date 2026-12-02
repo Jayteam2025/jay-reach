@@ -19,6 +19,17 @@ describe('decrireTaille', () => {
     expect(d.mesureeLe?.toISOString()).toBe('2026-12-02T10:00:00.000Z');
   });
 
+  it('commerciaux mesuré à 0 : gardé (0 est une mesure, pas une absence)', () => {
+    expect(decrireTaille({ ...mesuree, commerciaux: 0 }).commerciaux).toBe(0);
+  });
+
+  it('adresse d’entreprise dangereuse : pas de lien', () => {
+    const avec = (urlLinkedIn: string) => decrireTaille({ ...mesuree, entreprise: { nom: 'X', urlLinkedIn } }).urlEntreprise;
+    expect(avec('javascript:alert(1)')).toBeNull();
+    expect(avec('http://evil.example')).toBeNull();
+    expect(avec('https://www.linkedin.com/company/exemple')).toBe('https://www.linkedin.com/company/exemple');
+  });
+
   it('commerciaux nul : pas de ligne Ventes, jamais 0', () => {
     expect(decrireTaille({ ...mesuree, commerciaux: null }).commerciaux).toBeNull();
   });

@@ -1,4 +1,4 @@
-import type { FicheTaille } from '@jay-reach/core';
+import { urlLinkedinSure, type FicheTaille } from '@jay-reach/core';
 
 /** Motifs que la mesure sait poser (`taille_motif`) ; tout autre texte n'est jamais affiché tel quel. */
 export const MOTIFS_TAILLE = ['sans_poste_en_cours', 'entreprise_sans_page', 'mesure_impossible', 'comptage_illisible'] as const;
@@ -10,6 +10,8 @@ export function motifTailleConnu(motif: string | null): MotifTaille | null {
 
 export interface TailleAffichee {
   readonly inconnue: boolean;
+  /** Adresse LinkedIn revalidée (https, linkedin.com) : `null` = nom en texte simple. */
+  readonly urlEntreprise: string | null;
   readonly categorie: FicheTaille['categorie'];
   /** `ouverte` : « et plus » (borne haute nulle). `null` : aucune ligne de tranche. */
   readonly tranche: { readonly min: number; readonly max: number | null; readonly ouverte: boolean } | null;
@@ -28,6 +30,7 @@ export function decrireTaille(taille: FicheTaille): TailleAffichee {
   const date = taille.mesureeLe ? new Date(taille.mesureeLe) : null;
   return {
     inconnue,
+    urlEntreprise: urlLinkedinSure(taille.entreprise?.urlLinkedIn ?? null),
     categorie: inconnue ? null : taille.categorie,
     tranche,
     commerciaux: inconnue ? null : taille.commerciaux,
