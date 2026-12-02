@@ -4,7 +4,6 @@ import { z } from 'zod';
 export const CATEGORIES_TAILLE = ['tpe', 'pme', 'eti', 'grand_compte'] as const;
 export type CategorieTaille = (typeof CATEGORIES_TAILLE)[number];
 
-
 /** Réglage par source : au moins un critère pour être actif. `minCommerciaux` compte les commerciaux de l'entreprise. */
 export const reglageTaille = z
   .object({
@@ -24,12 +23,11 @@ export interface TrancheTaille {
   readonly max: number | null;
 }
 
-/** Catégorie d'après le plafond de la tranche : <= 10 TPE, <= 200 PME, <= 5000 ETI, au-delà grand compte. */
+/** Catégorie d'après la BORNE BASSE de la tranche : min <= 10 TPE, <= 200 PME, <= 5000 ETI, au-delà grand compte. */
 export function categorieDeTranche(t: TrancheTaille): CategorieTaille {
-  if (t.max === null) return 'grand_compte';
-  if (t.max <= 10) return 'tpe';
-  if (t.max <= 200) return 'pme';
-  if (t.max <= 5000) return 'eti';
+  if (t.min <= 10) return 'tpe';
+  if (t.min <= 200) return 'pme';
+  if (t.min <= 5000) return 'eti';
   return 'grand_compte';
 }
 

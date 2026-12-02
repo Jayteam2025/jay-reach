@@ -17,6 +17,7 @@ import {
 describe('categorieDeTranche', () => {
   it.each([
     [1, 10, 'tpe'],
+    [5, 20, 'tpe'],
     [2, 10, 'tpe'],
     [11, 50, 'pme'],
     [51, 200, 'pme'],
@@ -58,6 +59,7 @@ describe('deciderTaille', () => {
     expect(deciderTaille({ minCommerciaux: 5 }, mesure(null, null))).toEqual({ garder: true });
   });
 
+it('réglage vide : garde', () => {    expect(deciderTaille({}, mesure({ min: 1, max: 10 }, 0))).toEqual({ garder: true });  });  it('les deux échouent : la catégorie prime', () => {    expect(deciderTaille({ categories: ['pme'], minCommerciaux: 5 }, mesure({ min: 201, max: 500 }, 2))).toEqual({      garder: false,      critere: 'categorie',    });  });  it('catégorie exclue avec commerciaux inconnus', () => {    expect(deciderTaille({ categories: ['pme'], minCommerciaux: 5 }, mesure({ min: 201, max: 500 }, null))).toEqual({      garder: false,      critere: 'categorie',    });  });
   it('les deux critères : commerciaux trop bas est signalé', () => {
     expect(deciderTaille({ categories: ['pme'], minCommerciaux: 5 }, mesure({ min: 51, max: 200 }, 2))).toEqual({
       garder: false,
