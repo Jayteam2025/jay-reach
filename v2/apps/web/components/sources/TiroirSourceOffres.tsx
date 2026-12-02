@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { configFormulaireDepuisStockee } from '@jay-reach/core';
 import { Bouton, Champ, Puce, Tiroir, TuileLogo } from '../ui';
+import { ChampConsigneOffres } from './ChampConsigneOffres';
+import { consigneInitiale } from './consigne-initiale';
 import { FUSEAU_PAR_DEFAUT } from '../../lib/dates';
 import {
   actionCreerSource,
@@ -37,6 +39,12 @@ export interface TiroirSourceOffresProps {
   readonly source: SourceOffresExistante | null;
   /** Noms des personas ciblés par la campagne, pour le sous-titre D1 — `null` quand elle n'en vise aucun. */
   readonly persona: string | null;
+  /**
+   * Consigne à proposer (lue côté serveur par la page, sans `useEffect`) : `null` sans source à
+   * recopier. Utilisée en création et pour une source existante sans consigne ; ignorée si la
+   * source en porte déjà une.
+   */
+  readonly consigneParDefaut?: { readonly consigne: string; readonly sourceNom: string } | null;
 }
 
 function listeVersTexte(v: unknown): string {
@@ -59,6 +67,7 @@ type ConfigOffresAffichee = {
   departement?: string;
   exclusions: string[];
   ageMaxJours?: number;
+  consigneNotation?: string;
 };
 
 /**
@@ -73,6 +82,7 @@ export function TiroirSourceOffres({
   providerId,
   source,
   persona,
+  consigneParDefaut = null,
 }: TiroirSourceOffresProps) {
   const t = useTranslations('campagne.sources');
   const router = useRouter();
@@ -99,6 +109,13 @@ export function TiroirSourceOffres({
     typeof config?.ageMaxJours === 'number' ? String(config.ageMaxJours) : '',
   );
   const [schedule, setSchedule] = useState(source?.schedule ?? 'every 6h');
+  // Création, ou source sans consigne : le champ démarre sur la consigne d'une autre source (valeur
+  // initiale, donc jamais écrasée par un rendu ultérieur). Sinon : celle de la source.
+  const initiale = consigneInitiale(
+    source ? { consigneStockee: config?.consigneNotation } : null,
+    consigneParDefaut,
+  );
+  const [consigne, setConsigne] = useState(initiale.consigne);
 
   function fermer() {
     router.push('?', { scroll: false });
@@ -109,6 +126,8 @@ export function TiroirSourceOffres({
       motsCles: texteVersListe(motsCles),
       lieux: texteVersListe(lieux),
       exclusions: texteVersListe(exclusions),
+      // Toujours envoyée, vide comprise : le champ est affiché, donc le vider efface la consigne.
+      consigneNotation: consigne,
       ...(ageMaxJours.trim() ? { ageMaxJours: Number(ageMaxJours) } : {}),
     };
     if (providerId === 'adzuna') {
@@ -285,6 +304,12 @@ export function TiroirSourceOffres({
             </select>
           </Champ>
         </div>
+        <ChampConsigneOffres
+          valeur={consigne}
+          onChange={setConsigne}
+          disabled={pending}
+          copieeDe={consigne === initiale.consigne ? initiale.copieeDe : undefined}
+        />
         {erreur && (
           <div className="jr-notification erreur" role="alert">
             {erreur}

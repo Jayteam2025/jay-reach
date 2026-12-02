@@ -155,6 +155,14 @@ describe('construireConfigOffre (R58 — mapping contrat/typeContrat par fournis
     expect(configAdzuna.parse(config).contrat).toBe('tous');
   });
 
+  it('la consigne de notation part dans la config, chaîne vide comprise, pour les deux fournisseurs', () => {
+    const adzuna = construireConfigOffre('adzuna', ['ceo'], [], 'tous', 'Cherche une PME qui recrute.');
+    expect(configAdzuna.parse(adzuna).consigneNotation).toBe('Cherche une PME qui recrute.');
+    const ft = construireConfigOffre('france_travail', ['ceo'], [], 'tous', '');
+    expect(ft).toHaveProperty('consigneNotation', '');
+    expect(configFranceTravail.parse(ft).consigneNotation).toBe('');
+  });
+
   it('un `contrat` envoyé à France Travail est désormais rejeté par le schéma (`.strict()`), plus jamais ignoré en silence', () => {
     expect(() => configFranceTravail.parse({ motsCles: ['x'], lieux: [], exclusions: [], contrat: 'cdi' })).toThrow();
   });

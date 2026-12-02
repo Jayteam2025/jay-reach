@@ -1,7 +1,9 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Bouton, Carte, Champ, EtatVide, Menu, Puce, TuileLogo } from '../../ui';
+import { ChampConsigneOffres } from '../../sources/ChampConsigneOffres';
+import { actionConsigneParDefautOffres } from '../../../app/actions/sources';
 import { collecteServeurDisponible } from '../../sources/collecte-maintenant';
 import type { GroupeMenu } from '../../ui';
 import {
@@ -145,8 +147,15 @@ export function construireConfigOffre(
   motsCles: string[],
   lieux: string[],
   contrat: 'cdi' | 'tous',
+  consigneNotation?: string,
 ): ConfigSourceAssistant {
-  const commun = { motsCles, lieux, exclusions: [] as string[] };
+  const commun = {
+    motsCles,
+    lieux,
+    exclusions: [] as string[],
+    // Envoyée quand le formulaire la montre, vide comprise ; `undefined` : on n'y touche pas.
+    ...(consigneNotation === undefined ? {} : { consigneNotation }),
+  };
   return providerId === 'france_travail' ? { ...commun, typeContrat: contrat } : { ...commun, contrat };
 }
 
@@ -313,6 +322,11 @@ export function EtapeSources({ sources, onAjouter, onRetirer, disabled, libelles
   const [motsCles, setMotsCles] = useState('');
   const [lieux, setLieux] = useState('');
   const [contrat, setContrat] = useState<'cdi' | 'tous'>('tous');
+  const [consigne, setConsigne] = useState('');
+  const [consigneCopieeDe, setConsigneCopieeDe] = useState<string | null>(null);
+  // Numéro de l'ouverture en cours : une réponse tardive d'un formulaire déjà fermé ou remplacé est ignorée.
+  const ouverture = useRef(0);
+  const consigneSaisie = useRef(false);
   const [erreur, setErreur] = useState(false);
   const [etatLinkedin, setEtatLinkedin] = useState<EtatChampsLinkedIn>(() => etatChampsLinkedInDepuisConfig());
   const [erreurLinkedin, setErreurLinkedin] = useState(false);
@@ -324,12 +338,27 @@ export function EtapeSources({ sources, onAjouter, onRetirer, disabled, libelles
     setMotsCles('');
     setLieux('');
     setContrat('tous');
+    setConsigne('');
+    setConsigneCopieeDe(null);
+    consigneSaisie.current = false;
     setErreur(false);
     setEtatLinkedin(etatChampsLinkedInDepuisConfig());
     setErreurLinkedin(false);
+    const numero = ++ouverture.current;
+    // Pré-remplissage déclenché par l'ouverture (pas de `useEffect`), sans écraser une saisie déjà commencée.
+    if (providerId === 'adzuna' || providerId === 'france_travail') {
+      void actionConsigneParDefautOffres(providerId).then((proposee) => {
+        if (!proposee || ouverture.current !== numero || consigneSaisie.current) return;
+        setConsigne(proposee.consigne);
+        setConsigneCopieeDe(proposee.sourceNom);
+      }).catch(() => {
+        // Proposition indisponible : le champ reste tel quel (vide ou déjà saisi).
+      });
+    }
   }
 
   function annulerFormulaire() {
+    ouverture.current++;
     setAjoutEnCours(null);
     setErreur(false);
     setErreurLinkedin(false);
@@ -341,7 +370,7 @@ export function EtapeSources({ sources, onAjouter, onRetirer, disabled, libelles
       setErreur(true);
       return;
     }
-    const config = construireConfigOffre(providerId, mots, texteVersListe(lieux), contrat);
+    const config = construireConfigOffre(providerId, mots, texteVersListe(lieux), contrat, consigne);
     onAjouter({
       cle: `${providerId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       providerId,
@@ -498,6 +527,16 @@ export function EtapeSources({ sources, onAjouter, onRetirer, disabled, libelles
               <option value="cdi">{libelles.formContratCdi}</option>
             </select>
           </Champ>
+          <ChampConsigneOffres
+            valeur={consigne}
+            onChange={(v) => {
+              consigneSaisie.current = true;
+              setConsigne(v);
+              setConsigneCopieeDe(null);
+            }}
+            disabled={disabled}
+            copieeDe={consigneCopieeDe ?? undefined}
+          />
           <div className="jr-actions">
             <Bouton onClick={annulerFormulaire} disabled={disabled}>
               {libelles.formAnnuler}

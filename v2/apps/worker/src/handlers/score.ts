@@ -19,7 +19,7 @@ import {
   meetsScoreThreshold,
   passesRules,
   type Score,
-  type ScoringProspect, estSignalDePersonne, sqlEstSignalDePersonne} from '@jay-reach/core';
+  type ScoringProspect, estSignalDePersonne, sqlEstSignalDePersonne, LONGUEUR_MIN_CONSIGNE_NOTATION} from '@jay-reach/core';
 import { loadRecruitmentBlacklist, learnRecruitmentAgency } from '../blacklist.js';
 import { ecarterSignalDePersonne, sqlAdresseResolvable, sqlSourceSansEmail, type FragmentSql } from './post-engagement.js';
 
@@ -37,7 +37,7 @@ export type SignalScorer = (
 // signal-scoring-core : en-dessous, la source est considérée non configurée).
 // Exportée : `compterSignauxScorables` doit appliquer exactement la même
 // condition pour ne créditer que ce que `runScore` scorera réellement.
-export const MIN_SCORING_PROMPT_LENGTH = 200;
+export const MIN_SCORING_PROMPT_LENGTH = LONGUEUR_MIN_CONSIGNE_NOTATION;
 const DEFAULT_MIN_SCORE = 60;
 const DEFAULT_FRESHNESS_DAYS = 30;
 export const DEFAULT_BATCH = 50;

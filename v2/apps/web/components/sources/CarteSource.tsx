@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
+import type { SourceCarte } from '@jay-reach/core';
 import { Carte, Interrupteur, Puce, Tendance, TuileLogo } from '../ui';
 import type { TuileLogoMarque } from '../ui';
 import { actionActiverSourceCampagne } from '../../app/actions/sources';
@@ -30,6 +31,8 @@ export interface CarteSourceProps {
   readonly retenus7j: number[] | null;
   /** Le nombre seul, sans mini-graphe : une source qui ne tourne qu'à la demande n'a pas sept jours de courbe à montrer. */
   readonly sansGraphe?: boolean;
+  /** Motif pour lequel rien de cette source ne sera jamais noté ; `null` (ou absent) : la source est notable. */
+  readonly nonScorable?: SourceCarte['nonScorable'];
 }
 
 /**
@@ -50,6 +53,7 @@ export function CarteSource({
   blocs,
   retenus7j,
   sansGraphe = false,
+  nonScorable = null,
 }: CarteSourceProps) {
   const t = useTranslations('campagne.sources.card');
   const [pending, startTransition] = useTransition();
@@ -105,6 +109,13 @@ export function CarteSource({
           </Link>
         </div>
       </div>
+      {nonScorable && (
+        <div className="jr-corps">
+          <div className="jr-bandeau attention">
+            {nonScorable === 'consigne_source' ? t('nonScorableSource') : t('nonScorablePersona')}
+          </div>
+        </div>
+      )}
       <div className="jr-corps jr-blocs">
         {blocs.map((bloc, index) => (
           <div key={index} className={bloc.pleineLargeur ? 'jr-bloc-large' : undefined}>

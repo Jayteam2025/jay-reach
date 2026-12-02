@@ -1,6 +1,12 @@
 import type { ReactNode } from 'react';
 import { getTranslations } from 'next-intl/server';
-import { listerListesOrganisation, listerPersonasCampagne, listerSourcesCampagne, type ListeResume } from '@jay-reach/core';
+import {
+  configFormulaireDepuisStockee,
+  listerListesOrganisation,
+  listerPersonasCampagne,
+  listerSourcesCampagne,
+  type ListeResume,
+} from '@jay-reach/core';
 import { contexteCourant } from '../../../../../lib/contexte';
 import { lireVueDEnsembleCourante } from '../../../../../lib/campagne';
 import { EtatVide, TuileLogo } from '../../../../../components/ui';
@@ -12,7 +18,9 @@ import {
   marquesDe,
   sousTitreDe,
 } from '../../../../../components/sources/blocsCarteSource';
+import { actionConsigneParDefautOffres } from '../../../../../app/actions/sources';
 import { MenuAjouterSource } from '../../../../../components/sources/MenuAjouterSource';
+import { consigneAProposer, consigneStockeeDe } from '../../../../../components/sources/consigne-initiale';
 import { TiroirSourceOffres } from '../../../../../components/sources/TiroirSourceOffres';
 import {
   TiroirSourceLinkedIn,
@@ -80,6 +88,13 @@ export default async function CampagneSourcesPage({
             providerId={carte.providerId}
             source={source}
             persona={nomsPersonas || null}
+            consigneParDefaut={
+              consigneAProposer({
+                consigneStockee: consigneStockeeDe(configFormulaireDepuisStockee(carte.providerId, carte.config)),
+              })
+                ? await actionConsigneParDefautOffres(carte.providerId).catch(() => null)
+                : null
+            }
           />
         ) : (
           <TiroirSourceLinkedIn
@@ -98,6 +113,7 @@ export default async function CampagneSourcesPage({
         providerId={brutAjouter}
         source={null}
         persona={nomsPersonas || null}
+        consigneParDefaut={await actionConsigneParDefautOffres(brutAjouter).catch(() => null)}
       />
     );
   } else if (brutAjouter && estLinkedIn(brutAjouter)) {
@@ -168,6 +184,7 @@ export default async function CampagneSourcesPage({
             }
             retenus7j={carte.dernierPassage ? carte.retenus7j : null}
             sansGraphe={carte.providerId.startsWith('linkedin_')}
+            nonScorable={carte.nonScorable}
           />
         ))
       )}

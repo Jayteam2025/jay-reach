@@ -9,6 +9,9 @@ import {
   activerSource,
   collecteImplementee,
   configFormulaireDepuisStockee,
+  consigneParDefautOffres,
+  LONGUEUR_MIN_CONSIGNE_NOTATION,
+  sqlEstSourceOffres,
   configLinkedInChangementPoste,
   configLinkedInCreateur,
   configLinkedInMotsCles,
@@ -998,5 +1001,134 @@ describe('source « changement de poste »', () => {
   it('est enregistrée comme type de veille et collectée par le serveur', () => {
     expect(TYPES_VEILLE).toContain('linkedin_job_change');
     expect(TYPES_LINKEDIN_COLLECTES).toContain('linkedin_job_change');
+  });
+});
+
+describe('consigne de notation des offres', () => {
+  const longue = 'X'.repeat(250);
+  const base = { motsCles: ['VRP'], lieux: [], exclusions: [] };
+
+  it('le seuil est de 200 caractères', () => {
+    expect(LONGUEUR_MIN_CONSIGNE_NOTATION).toBe(200);
+  });
+
+  it('construireConfigStocke pose scoring_prompt trimée et retire consigneNotation', () => {
+    const r = construireConfigStocke('france_travail', {
+      ...base,
+      typeContrat: 'tous',
+      consigneNotation: `  ${longue}  `,
+    });
+    expect(r.scoring_prompt).toBe(longue);
+    expect('consigneNotation' in r).toBe(false);
+  });
+
+  it('une consigne blanche efface scoring_prompt', () => {
+    const r = construireConfigStocke('adzuna', { ...base, contrat: 'tous', consigneNotation: '   ' });
+    expect(r.scoring_prompt).toBeNull();
+    expect('consigneNotation' in r).toBe(false);
+  });
+
+  it('sans consigneNotation, aucune clé scoring_prompt', () => {
+    const r = construireConfigStocke('adzuna', { ...base, contrat: 'tous' });
+    expect('scoring_prompt' in r).toBe(false);
+  });
+
+  it('configFormulaireDepuisStockee relit scoring_prompt', () => {
+    const avec = configFormulaireDepuisStockee('france_travail', { keywords: ['VRP'], scoring_prompt: 'P' });
+    expect(avec).toMatchObject({ consigneNotation: 'P' });
+    const sans = configFormulaireDepuisStockee('france_travail', { keywords: ['VRP'] });
+    expect('consigneNotation' in sans ? sans.consigneNotation : 'absent').toBeUndefined();
+    const adz = configFormulaireDepuisStockee('adzuna', { keywords: ['VRP'], scoring_prompt: 'Q' });
+    expect(adz).toMatchObject({ consigneNotation: 'Q' });
+  });
+
+  it('modifierSource sans consigneNotation conserve scoring_prompt ; une consigne blanche l\'efface', async () => {
+    const lignes = {
+      'jr:sources_lire_pour_modifier': [{ config: { sourceType: 'adzuna', scoring_prompt: longue } }],
+      'jr:sources_modifier': [{}],
+    };
+    const lire = (appels: Array<[string, unknown[] | undefined]>) => {
+      const a = appels.find(([sql]) => /update sources\b/i.test(sql) && !/source_providers/i.test(sql));
+      expect(a).toBeDefined();
+      const brut: unknown = JSON.parse(String(a?.[1]?.[2]));
+      return brut;
+    };
+    const un = faux(lignes);
+    await modifierSource(un.ctx, { sourceId: SOURCE_ID, nom: 'A', config: { motsCles: ['x'] }, schedule: 'daily' });
+    expect(lire(un.appels)).toMatchObject({ scoring_prompt: longue });
+    const deux = faux(lignes);
+    await modifierSource(deux.ctx, {
+      sourceId: SOURCE_ID, nom: 'A', config: { motsCles: ['x'], consigneNotation: '  ' }, schedule: 'daily',
+    });
+    expect(lire(deux.appels)).toMatchObject({ scoring_prompt: null });
+  });
+
+  it('consigneParDefautOffres filtre sur l\'organisation, le type d\'offres et le seuil, et rend le nom', async () => {
+    const { ctx, appels } = faux(
+      { 'jr:sources_consigne_defaut': [{ consigne: longue, nom: 'France Travail' }] },
+      'viewer',
+    );
+    expect(await consigneParDefautOffres(ctx, { providerId: 'france_travail' })).toEqual({
+      consigne: longue,
+      sourceNom: 'France Travail',
+    });
+    const [sql, valeurs] = appels[0]!;
+    expect(valeurs).toEqual(['org-1', LONGUEUR_MIN_CONSIGNE_NOTATION, 'france_travail', 'francetravail']);
+    expect(sql).toContain('so.organization_id = $1');
+    expect(sql).toContain(sqlEstSourceOffres('so'));
+    expect(sql).toMatch(/length\(trim\(so\.config->>'scoring_prompt'\)\) >= \$2/);
+    expect(sql).not.toMatch(/linkedin/i);
+  });
+
+  it('même type d\'abord (sourceType OU source_providers réel, donc une source v1), puis la plus récente', async () => {
+    const { ctx, appels } = faux({}, 'viewer');
+    await consigneParDefautOffres(ctx, { providerId: 'france_travail' });
+    const sql = appels[0]![0];
+    const ordre = sql.slice(sql.indexOf('order by'));
+    expect(ordre).toContain("so.config->>'sourceType' = $3");
+    expect(ordre).toContain('spm.provider_id = $4');
+    expect(ordre.indexOf('$3')).toBeLessThan(ordre.indexOf('so.created_at desc'));
+  });
+
+  it('le rang de type est null-safe (NULL trie en premier sous desc)', async () => {
+    const { ctx, appels } = faux({}, 'viewer');
+    await consigneParDefautOffres(ctx, { providerId: 'france_travail' });
+    const sql = appels[0]![0];
+    expect(sql).toContain("coalesce(so.config->>'sourceType' = $3, false)");
+    expect(sql).toMatch(/order by coalesce\(/);
+    expect(sql).toMatch(/false\) desc nulls last/);
+  });
+
+  it('sans providerId : paramètres nuls, la plus récente décide', async () => {
+    const { ctx, appels } = faux({}, 'viewer');
+    await consigneParDefautOffres(ctx, {});
+    expect(appels[0]![1]).toEqual(['org-1', LONGUEUR_MIN_CONSIGNE_NOTATION, null, null]);
+    expect(appels[0]![0]).toMatch(/\$3::text is not null/);
+  });
+
+  it('rejette un providerId inconnu', async () => {
+    const { ctx } = faux({}, 'viewer');
+    await expect(consigneParDefautOffres(ctx, { providerId: 'linkedin_keywords' })).rejects.toThrow(
+      ErreurEntree,
+    );
+  });
+
+  it('consigneParDefautOffres rend null quand aucune source n\'atteint le seuil', async () => {
+    const { ctx } = faux({}, 'viewer');
+    expect(await consigneParDefautOffres(ctx, {})).toBeNull();
+  });
+
+  it('refuse sans rôle', async () => {
+    const { ctx } = faux({}, null);
+    await expect(consigneParDefautOffres(ctx, {})).rejects.toThrow(ForbiddenError);
+  });
+
+  it('sqlEstSourceOffres couvre sourceType et source_providers', () => {
+    const sql = sqlEstSourceOffres('so');
+    expect(sql).toContain("so.config->>'sourceType'");
+    expect(sql).toContain('adzuna,france_travail');
+    expect(sql).toContain('source_providers');
+    expect(sql).toContain('adzuna,francetravail');
+    expect(sql).not.toMatch(/linkedin/i);
   });
 });

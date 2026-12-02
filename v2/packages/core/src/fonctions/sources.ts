@@ -28,6 +28,10 @@ import type { Contexte } from './contexte.js';
 import { exiger, valider, ErreurIntrouvable, ErreurEntree } from './contexte.js';
 import { ecrireEvenement } from '../journal.js';
 import { lireReglages } from './plafonds.js';
+import { sourcesNonScorables, type MotifNonScorable } from './scorabilite.js';
+import { LONGUEUR_MIN_CONSIGNE_NOTATION, sqlEstSourceOffres, TYPES_LINKEDIN_COLLECTES } from './sources-offres.js';
+
+export { LONGUEUR_MIN_CONSIGNE_NOTATION, sqlEstSourceOffres, TYPES_LINKEDIN_COLLECTES };
 import {
   processImport,
   type ParsedRows,
@@ -124,23 +128,6 @@ export function collecteImplementee(providerId: string): boolean {
 }
 
 /**
- * Les types LinkedIn que le serveur sait collecter. **Une seule liste, partout.**
- *
- * Elle était recopiée à quatre endroits — le producteur, le handler, l'écran de création d'une
- * source et ici. Brancher un type de plus en oubliant une seule copie donne un défaut pénible à
- * diagnostiquer : le producteur enfile un passage, le handler ne reconnaît pas la source, et
- * l'opérateur lit « cette source n'est reliée à aucune campagne active » devant une campagne
- * parfaitement active.
- */
-export const TYPES_LINKEDIN_COLLECTES: readonly string[] = [
-  'linkedin_post_engagers',
-  'linkedin_competitor_posts',
-  'linkedin_creator_posts',
-  'linkedin_keywords',
-  'linkedin_job_change',
-];
-
-/**
  * Types de source dont les signaux portent une fiche de post (`signals.linkedin_post_id`) : les
  * trois qui partent d'un post. Seule la boucle des posts de `collecte-linkedin.ts` capture une
  * fiche et la passe à `enregistrerEngageur`. Les personnes d'une recherche par mots-clés sont
@@ -187,6 +174,8 @@ export const configAdzuna = z
     exclusions: z.array(z.string()).default([]),
     /** Repli : réglage de l'organisation (`AGE_MAX_SIGNAL_JOURS_PAR_DEFAUT`, `apps/worker/src/producer.ts` = 14 jours). */
     ageMaxJours: z.number().int().positive().max(365).optional(),
+    /** Stockée dans `config.scoring_prompt`. Absente : la consigne stockée n'est pas touchée ; blanche : effacée. */
+    consigneNotation: z.string().max(10000).optional(),
   })
   .strict();
 export type ConfigAdzuna = z.infer<typeof configAdzuna>;
@@ -199,6 +188,7 @@ export const configFranceTravail = z
     departement: z.string().max(60).optional(),
     exclusions: z.array(z.string()).default([]),
     ageMaxJours: z.number().int().positive().max(365).optional(),
+    consigneNotation: z.string().max(10000).optional(),
   })
   .strict();
 export type ConfigFranceTravail = z.infer<typeof configFranceTravail>;
@@ -366,9 +356,15 @@ export function construireConfigStocke(
   config: Record<string, unknown>,
 ): Record<string, unknown> {
   if (providerId === 'adzuna' || providerId === 'france_travail') {
+    const { consigneNotation, ...reste } = config as Record<string, unknown> & {
+      consigneNotation?: string;
+    };
     const c = config as ConfigAdzuna | ConfigFranceTravail;
     return {
-      ...config,
+      ...reste,
+      ...(consigneNotation === undefined
+        ? {}
+        : { scoring_prompt: consigneNotation.trim() === '' ? null : consigneNotation.trim() }),
       sourceType: providerId,
       keywords: c.motsCles,
       ...(c.lieux.length > 0 ? { location: c.lieux.join(', ') } : {}),
@@ -440,6 +436,7 @@ export function configFormulaireDepuisStockee(
         taille: chaineOuIndefinie(c.taille),
         exclusions,
         ageMaxJours,
+        consigneNotation: chaineOuIndefinie(c.scoring_prompt),
       };
     }
     return {
@@ -449,6 +446,7 @@ export function configFormulaireDepuisStockee(
       departement: chaineOuIndefinie(c.departement),
       exclusions,
       ageMaxJours,
+      consigneNotation: chaineOuIndefinie(c.scoring_prompt),
     };
   }
   if (providerId === 'linkedin_post_engagers') {
@@ -555,6 +553,53 @@ function resoudreProviders(
 }
 
 // ---------------------------------------------------------------------------
+// Consigne de notation des sources d'offres
+// ---------------------------------------------------------------------------
+
+const schemaConsigneParDefaut = z.object({
+  providerId: z.enum(['adzuna', 'france_travail']).optional(),
+});
+
+/**
+ * Consigne de notation (>= `LONGUEUR_MIN_CONSIGNE_NOTATION` après trim) à proposer pour une
+ * nouvelle source d'offres : d'abord celles du MÊME type que `providerId` (par `sourceType` ou
+ * par `source_providers`), puis la plus récente. Rend aussi le nom de la source d'origine.
+ */
+export async function consigneParDefautOffres(
+  ctx: Contexte,
+  entree: unknown,
+): Promise<{ consigne: string; sourceNom: string } | null> {
+  exiger(ctx, 'viewer');
+  const { providerId } = valider(schemaConsigneParDefaut, entree ?? {});
+  // Le rang doit être STRICTEMENT booléen : une source v1 sans `sourceType` donne
+  // `null = $3` = NULL, et `NULL or false` = NULL, que Postgres trie en PREMIER sous `desc`
+  // (une source d'un autre type passait alors devant). D'où les `coalesce` et `nulls last`.
+  const res = await ctx.ex.query<{ consigne: string; nom: string }>(
+    `select trim(so.config->>'scoring_prompt') as consigne, so.name as nom
+       from sources so /* jr:sources_consigne_defaut */
+      where so.organization_id = $1
+        and ${sqlEstSourceOffres('so')}
+        and length(trim(so.config->>'scoring_prompt')) >= $2
+      order by coalesce(
+        $3::text is not null
+        and (coalesce(so.config->>'sourceType' = $3, false)
+             or exists (select 1 from source_providers spm
+                         where spm.source_id = so.id and spm.provider_id = $4)),
+        false) desc nulls last,
+      so.created_at desc
+      limit 1`,
+    [
+      ctx.organisationId,
+      LONGUEUR_MIN_CONSIGNE_NOTATION,
+      providerId ?? null,
+      providerId ? PROVIDER_ID_REEL[providerId] : null,
+    ],
+  );
+  const ligne = res.rows[0];
+  return ligne ? { consigne: ligne.consigne, sourceNom: ligne.nom } : null;
+}
+
+// ---------------------------------------------------------------------------
 // listerSourcesCampagne
 // ---------------------------------------------------------------------------
 
@@ -620,6 +665,8 @@ export interface SourceCarte {
    * viendra pas.
    */
   readonly campagneActive: boolean;
+  /** Pourquoi les signaux de cette source ne seront jamais notés (source active seulement), `null` si elle est notable. */
+  readonly nonScorable: MotifNonScorable | null;
 }
 
 interface LigneSourceCarte {
@@ -666,7 +713,7 @@ export async function listerSourcesCampagne(
   const ids = res.rows.map((r) => r.id);
   const fuseau = String((await lireReglages(ctx)).fuseau);
 
-  const [passages, resumes, tendances, providers, campagnesActives] = await Promise.all([
+  const [passages, resumes, tendances, providers, campagnesActives, nonScorables] = await Promise.all([
     ctx.ex.query<{
       source_id: string;
       started_at: string;
@@ -738,7 +785,9 @@ export async function listerSourcesCampagne(
         where cs.source_id = any($1::uuid[]) and c.status = 'active'`,
       [ids],
     ),
+    sourcesNonScorables(ctx, campagneId),
   ]);
+  const motifParSource = new Map(nonScorables.map((n) => [n.sourceId, n.motif]));
 
   const parPassage = new Map(passages.rows.map((r) => [r.source_id, r]));
   const parResume = new Map(resumes.rows.map((r) => [r.source_id, r]));
@@ -821,6 +870,7 @@ export async function listerSourcesCampagne(
       premierPassage: resume?.premier ?? null,
       collecteDisponible: collecteImplementee(providerId),
       campagneActive: idsAvecCampagneActive.has(row.id),
+      nonScorable: motifParSource.get(row.id) ?? null,
     };
   });
 }
