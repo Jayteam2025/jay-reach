@@ -1213,7 +1213,7 @@ export async function reprendreInscription(ctx: Contexte, entree: unknown): Prom
       -- (relecturePremiersEnvoisRequise n'est pas rejouée : elle compte les envois déjà
       -- partis, hors de portée d'une mise à jour en masse.)
           set status = ${sqlEtatApresDeblocage('a', 'camp')},
-              scheduled_for = $3, error = null, block_reason = null
+              scheduled_for = $3, error = null, block_reason = null, body_frozen_at = null
          from enrollments e
          join campaigns camp on camp.id = e.campaign_id
         where a.enrollment_id = e.id

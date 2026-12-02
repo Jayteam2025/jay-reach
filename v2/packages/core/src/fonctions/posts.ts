@@ -492,7 +492,7 @@ async function relacherLesRetenuesDuPost(ctx: Contexte, postId: string): Promise
       -- (relecturePremiersEnvoisRequise n'est pas rejouée : elle compte les envois déjà
       -- partis, hors de portée d'une mise à jour en masse.)
         set status = ${sqlEtatApresDeblocage('a', 'camp')},
-            block_reason = null
+            block_reason = null, body_frozen_at = null
        from enrollments e
        join campaigns camp on camp.id = e.campaign_id
        join signals s on s.id = e.signal_id and s.organization_id = e.organization_id

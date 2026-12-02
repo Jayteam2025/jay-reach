@@ -36,6 +36,8 @@ export type ActionJournal =
   | 'action_rejected'
   // Relance d'un envoi échoué (R34, tour de correction 1).
   | 'action_retried'
+  // Retouche du texte d'un envoi par l'opérateur (`fonctions/retouche-envoi.ts`).
+  | 'action_body_overridden'
   // Actions d'opérateur sur une source (tâche 11, `fonctions/sources.ts`) :
   // création, modification, activation/désactivation et demande de passage
   // immédiat. Même limite que `action_rescheduled` et consorts ci-dessus :
