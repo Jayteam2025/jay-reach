@@ -28,12 +28,13 @@ function ligneSession(o: Partial<Ligne> = {}): Ligne {
 }
 
 /** Contexte factice : `session` repond a la lecture, tout le reste reussit et est consigne. */
-function ctxFaux(session: Ligne | null): { ctx: Contexte; appels: Appel[] } {
+function ctxFaux(session: Ligne | null, requetesFaites = 0): { ctx: Contexte; appels: Appel[] } {
   const appels: Appel[] = [];
   const query = vi.fn(async (sql: string, params: unknown[] = []) => {
     appels.push({ sql, params });
     if (/linkedin_session_lire/.test(sql))
       return { rows: session ? [session] : [], rowCount: session ? 1 : 0 };
+    if (/linkedin_requetes_compter/.test(sql)) return { rows: [{ n: requetesFaites }], rowCount: 1 };
     return { rows: [{}], rowCount: 1 };
   });
   return {
@@ -85,6 +86,7 @@ function dependances(o: {
   ipServeur?: string;
   demander?: (i: string) => Promise<string>;
   demanderMasque?: (i: string) => Promise<string>;
+  requetesFaites?: number;
 }): {
   d: Dependances;
   sortie: string[];
@@ -92,7 +94,7 @@ function dependances(o: {
   ouvrir: ReturnType<typeof vi.fn>;
   contexte: ReturnType<typeof vi.fn>;
 } {
-  const { ctx, appels } = ctxFaux(o.session ?? null);
+  const { ctx, appels } = ctxFaux(o.session ?? null, o.requetesFaites ?? 0);
   const sortie: string[] = [];
   const ouvrir = vi.fn(async () => {
     if (!o.pilote) throw new Error('navigateur non prevu');
@@ -968,6 +970,16 @@ describe('la commande taille', () => {
     const { d, sortie } = dependances({ env: ACTIF, session: ligneSession(), pilote: p });
     expect(await executerCommande(['taille', 'jean-dupont'], d)).toBe(1);
     expect(sortie.join('\n')).toContain('reponse_non_comprise');
+  });
+
+  it('plafond horaire atteint : message clair, code non nul, aucune requete LinkedIn', async () => {
+    const { p, requetes } = piloteTaille();
+    const { d, sortie } = dependances({ env: ACTIF, session: ligneSession(), pilote: p, requetesFaites: 100000 });
+    expect(await executerCommande(['taille', 'jean-dupont'], d)).toBe(1);
+    expect(requetes).toHaveLength(0);
+    const texte = sortie.join(' ');
+    expect(texte).toMatch(/Plafond horaire atteint, réessayer plus tard/);
+    expect(texte).not.toContain('reponse_non_comprise');
   });
 
   it('session non active : refuse sans ouvrir le navigateur', async () => {

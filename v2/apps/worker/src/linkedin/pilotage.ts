@@ -487,6 +487,8 @@ function identifiantSaisi(saisie: string): string | null {
  * trace des requêtes (même budget horaire que la collecte). Mêmes garde-fous que `connecter` : session
  * active, sortie conforme, verrou de session.
  */
+class PlafondHoraireAtteint extends Error {}
+
 async function taille(ctx: Contexte, d: Dependances, saisie: string): Promise<number> {
   const identifiant = identifiantSaisi(saisie);
   if (identifiant === null) {
@@ -519,7 +521,7 @@ async function taille(ctx: Contexte, d: Dependances, saisie: string): Promise<nu
         lirePlafondLinkedIn(ctx, 'linkedin_requetes_par_heure'),
         compterRequetesLinkedIn(ctx, new Date(Date.now() - UNE_HEURE_MS)),
       ]);
-      if (plafond - faites <= 0) throw new ErreurTaille('reponse_non_comprise', 'Plafond de requêtes de l’heure atteint.');
+      if (plafond - faites <= 0) throw new PlafondHoraireAtteint();
       if (!premiere) await d.pause(PAUSE_TAILLE_MS);
       premiere = false;
       await trace();
@@ -558,7 +560,8 @@ async function taille(ctx: Contexte, d: Dependances, saisie: string): Promise<nu
     }
     return 0;
   } catch (e) {
-    if (e instanceof ErreurTaille) d.ecrire(`Mesure impossible : ${e.motif}`);
+    if (e instanceof PlafondHoraireAtteint) d.ecrire('Plafond horaire atteint, réessayer plus tard.');
+    else if (e instanceof ErreurTaille) d.ecrire(`Mesure impossible : ${e.motif}`);
     else if (e instanceof ErreurCollecte) d.ecrire(`Échec LinkedIn (${e.friction?.type ?? e.name}).`);
     else throw e;
     return 1;
