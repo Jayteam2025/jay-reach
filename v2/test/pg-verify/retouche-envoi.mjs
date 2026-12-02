@@ -55,6 +55,7 @@ async function erreurDe(fn) {
   try { await fn(); return null; } catch (e) { return e; }
 }
 const tropTard = (e) => e instanceof ErreurConflit && e.message === 'trop_tard';
+const plusModifiable = (e) => e instanceof ErreurConflit && e.message === 'plus_modifiable';
 const versionPerimee = (e) => e instanceof ErreurConflit && e.message === 'version_perimee';
 /** Code de violation d'une contrainte, ou null si la base a accepté. */
 async function refus(fn) {
@@ -295,7 +296,7 @@ async function section4bis() {
   await envoyerEmailSalesBlink({ pool }, jobEmail(a), refusDefinitif());
   const apres = await actionDb(a.act);
   check('4c. précondition : l\'email est passé failed, GELÉ (SalesBlink a peut-être reçu le corps)', apres.status === 'failed' && apres.body_frozen_at !== null, JSON.stringify(apres));
-  check('4c. précondition : une retouche est refusée (trop_tard)', tropTard(await erreurDe(() => retoucher(a, a.act, 'Pendant l\'échec', 0))));
+  check('4c. précondition : une retouche est refusée (plus_modifiable : un envoi failed n\'est plus dans la liste, jamais trop_tard)', plusModifiable(await erreurDe(() => retoucher(a, a.act, 'Pendant l\'échec', 0))));
   await relancerEnvoi(ctxOp(a), { actionId: a.act });
   const relance = await actionDb(a.act);
   check('4c. relancerEnvoi : scheduled et dégelé', relance.status === 'scheduled' && relance.body_frozen_at === null, JSON.stringify(relance));
