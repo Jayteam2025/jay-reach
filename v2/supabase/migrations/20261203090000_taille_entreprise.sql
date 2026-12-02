@@ -13,11 +13,11 @@
 --    l'employeur soit connu) affiche « Taille inconnue » + motif : sans compte, rien ailleurs.
 -- 3. `signals` : file de mesure. `taille_resolue_le` nul = pas encore traité ; `taille_tentatives`
 --    borne les reprises.
--- 4. `linkedin_requetes.kind` : AUCUNE contrainte sur `kind` (cf. 20261014140000), donc la valeur
---    'taille' n'exige rien. `linkedin_requetes_une_origine` (20261016100000) n'exempte que
---    'messagerie' et 'resolution_profil' (au plus une origine) ; tout autre kind, 'taille' compris,
---    tombe dans la branche « exactement une origine » : une requête de taille tracée avec un
---    `source_run_id` la satisfait, sans changement.
+-- 4. `linkedin_requetes` : AUCUNE contrainte sur `kind` (cf. 20261014140000). La contrainte
+--    `linkedin_requetes_une_origine` (20261016100000) est REDÉFINIE : 'taille' rejoint 'messagerie'
+--    et 'resolution_profil' (au plus une origine). Le passage de collecte trace toujours sous son
+--    `source_run_id` ; une vérification manuelle (`jay-reach linkedin taille`) n'a aucun passage et
+--    trace sans origine. Tout autre kind garde « exactement une origine ».
 -- 5. `notifications.event` est du texte libre (pas d'enum ni de check) : l'événement
 --    `linkedin_comptage_illisible` n'exige rien.
 
@@ -29,6 +29,16 @@ alter table public.accounts
   add column if not exists taille_statut text,
   add column if not exists taille_motif text,
   add column if not exists taille_mesuree_le timestamptz;
+
+alter table public.linkedin_requetes drop constraint if exists linkedin_requetes_une_origine;
+alter table public.linkedin_requetes
+  add constraint linkedin_requetes_une_origine
+  check (
+    case
+      when kind in ('messagerie', 'resolution_profil', 'taille') then num_nonnulls(source_run_id, action_queue_id, post_id) <= 1
+      else num_nonnulls(source_run_id, action_queue_id, post_id) = 1
+    end
+  );
 
 do $$
 begin
@@ -111,6 +121,14 @@ begin
        and indexdef like '%(organization_id)%' and indexdef like '%taille_resolue_le IS NULL%'
   ) then
     raise exception 'index signals_taille_a_traiter_idx manquant ou de forme inattendue';
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+     where conrelid = 'public.linkedin_requetes'::regclass and conname = 'linkedin_requetes_une_origine'
+       and pg_get_constraintdef(oid) like '%''taille''%' and pg_get_constraintdef(oid) like '%''resolution_profil''%'
+       and pg_get_constraintdef(oid) like '%<= 1%'
+  ) then
+    raise exception 'linkedin_requetes_une_origine absente ou sans l''exemption taille';
   end if;
   if (select count(*) from pg_constraint where conname in
         ('accounts_commerciaux_linkedin_check', 'accounts_taille_statut_check', 'contacts_taille_statut_check')) <> 3 then

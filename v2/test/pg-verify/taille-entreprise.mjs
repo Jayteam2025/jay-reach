@@ -133,7 +133,15 @@ async function kindEtNotifications() {
   const e = await refuse(() => q(`insert into linkedin_requetes (organization_id, kind, source_run_id) values ($1,'taille',$2)`, [A, run]));
   check('requete kind=taille avec source_run_id : acceptee', e === null, e?.message);
   const e2 = await refuse(() => q(`insert into linkedin_requetes (organization_id, kind) values ($1,'taille')`, [A]));
-  check('requete kind=taille sans origine : refusee (une origine exigee)', e2?.code === '23514', e2?.code);
+  check('requete kind=taille sans origine (verification manuelle) : acceptee', e2 === null, e2?.message);
+  const e3 = await refuse(() =>
+    q(`insert into linkedin_requetes (organization_id, kind, source_run_id, post_id) values ($1,'taille',$2,gen_random_uuid())`, [A, run]),
+  );
+  check('requete kind=taille avec DEUX origines : refusee', e3?.code === '23514', e3?.code);
+  const e4 = await refuse(() => q(`insert into linkedin_requetes (organization_id, kind) values ($1,'profil')`, [A]));
+  check('requete kind=profil sans origine : toujours refusee (non-regression)', e4?.code === '23514', e4?.code);
+  const e5 = await refuse(() => q(`insert into linkedin_requetes (organization_id, source_run_id) values ($1,$2)`, [A, run]));
+  check('requete de collecte (kind nul) avec une origine : toujours acceptee', e5 === null, e5?.message);
 }
 
 await jouer(indexPartiel, onConflictPremierPassage, contraintes, signaux, kindEtNotifications);

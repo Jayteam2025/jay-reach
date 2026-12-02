@@ -23,6 +23,7 @@ import {
   lireFuseauLinkedIn,
   lirePlafondLinkedIn,
   tracerRequeteLinkedIn,
+  tracerTailleManuelle,
   tracerRequeteMessagerie,
   tracerResolutionProfil,
   lireReglages,
@@ -473,6 +474,16 @@ describe('plafonds LinkedIn', () => {
     expect(sql).toMatch(/insert into linkedin_requetes/);
     expect(sql).not.toMatch(/source_run_id|action_queue_id|post_id/);
     expect(params).toEqual(['org-1', 'resolution_profil']);
+  });
+
+  it('tracerTailleManuelle trace une mesure de taille sans origine, hors plafond de visites', async () => {
+    const ctx = faux({});
+    await tracerTailleManuelle(ctx);
+    const [sql, params] = (ctx.ex.query as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [string, unknown[]];
+    expect(sql).toMatch(/insert into linkedin_requetes/);
+    expect(sql).not.toMatch(/source_run_id|action_queue_id|post_id/);
+    expect(params).toEqual(['org-1']);
+    expect(sql).toMatch(/'taille'/);
   });
 
   it('compterVisitesProfilLinkedIn compte les visites de la collecte ET les resolutions de la releve', async () => {

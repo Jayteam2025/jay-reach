@@ -851,6 +851,20 @@ export async function tracerResolutionProfil(ctx: Pick<Contexte, 'ex' | 'organis
 }
 
 /**
+ * Consigne UNE requête de mesure de taille d'entreprise lancée à la main (`jay-reach linkedin taille`),
+ * qui n'a aucun passage de collecte : `kind = 'taille'` sans origine (la contrainte l'admet).
+ * Comptée dans le budget horaire, dans aucun plafond de visites. Le job de mesure, lui, trace sous
+ * son passage avec `tracerRequeteLinkedIn`.
+ */
+export async function tracerTailleManuelle(ctx: Pick<Contexte, 'ex' | 'organisationId'>): Promise<void> {
+  await ctx.ex.query(
+    `insert into linkedin_requetes (organization_id, kind) /* jr:linkedin_taille_manuelle_tracer */
+     values ($1, 'taille')`,
+    [ctx.organisationId],
+  );
+}
+
+/**
  * Consigne UNE requête d'ENVOI émise vers LinkedIn, au moment où elle part : même table, même
  * fenêtre horaire que la collecte (le compte est le même). L'action doit appartenir à
  * l'organisation, pour la même raison que `tracerRequeteLinkedIn` : le worker écrit avec la clé
