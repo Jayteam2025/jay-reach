@@ -20,6 +20,7 @@ export type CanalRetouchable = keyof typeof LONGUEUR_MAX_RETOUCHE;
 /** Codes portés par `ErreurConflit.message` : l'écran les traduit, le cœur ne produit aucune chaîne visible. */
 export const CODE_TROP_TARD = 'trop_tard';
 export const CODE_VERSION_PERIMEE = 'version_perimee';
+export const CODE_PLUS_MODIFIABLE = 'plus_modifiable';
 
 const STATUTS_RETOUCHABLES: readonly EtatEnvoi[] = ['scheduled', 'pending_approval', 'approved'];
 
@@ -126,18 +127,20 @@ export async function retoucherEnvoi(ctx: Contexte, entree: unknown): Promise<{ 
     const etat = await lireEtat(ctx, actionId);
     if (!etat) throw new ErreurIntrouvable('Envoi');
     if (!estCanalRetouchable(etat.channel)) throw new ErreurEntree({ texte: 'canal' });
-    const gele = !STATUTS_RETOUCHABLES.includes(etat.status) || etat.body_frozen_at !== null || etat.file_prise;
-    if (gele) throw new ErreurConflit(CODE_TROP_TARD);
+    // `trop_tard` est réservé au texte figé (gel posé ou file prise) ; un autre statut (blocked, skipped,
+    // cancelled, dispatched...) n'est simplement plus modifiable.
+    if (!STATUTS_RETOUCHABLES.includes(etat.status)) throw new ErreurConflit(CODE_PLUS_MODIFIABLE);
+    if (etat.body_frozen_at !== null || etat.file_prise) throw new ErreurConflit(CODE_TROP_TARD);
     if (approuver && etat.status !== 'pending_approval') throw new ErreurIntrouvable('Envoi en attente d’approbation');
     if (etat.body_override_version !== version) throw new ErreurConflit(CODE_VERSION_PERIMEE);
     throw new ErreurConflit(CODE_TROP_TARD);
   }
 
-  await ecrireEvenementRetouche(ctx, actionId, texte === null ? 'reverted' : approuver ? 'edited_and_approved' : 'edited');
+  await ecrireEvenementsRetouche(ctx, actionId, texte === null ? 'reverted' : approuver ? 'edited_and_approved' : 'edited', approuver === true);
   return { version: version + 1 };
 }
 
-async function ecrireEvenementRetouche(ctx: Contexte, actionId: string, nature: string): Promise<void> {
+async function ecrireEvenementsRetouche(ctx: Contexte, actionId: string, nature: string, approuve: boolean): Promise<void> {
   try {
     const c = await ctx.ex.query<{ contact_id: string | null }>(
       `select e.contact_id from actions a /* jr:retoucher_contact */
@@ -153,6 +156,17 @@ async function ecrireEvenementRetouche(ctx: Contexte, actionId: string, nature: 
       diff: { libelle: 'Message retouché par l’opérateur.', actionId, nature },
       actorId: ctx.utilisateurId,
     });
+    // « Enregistrer et envoyer » : même événement que `approuverEnvoi`, pour que le journal garde l'accord.
+    if (approuve) {
+      await ecrireEvenement(ctx.ex, {
+        organisationId: ctx.organisationId,
+        entityType: 'contact',
+        entityId: c.rows[0]?.contact_id ?? null,
+        action: 'action_approved',
+        diff: { libelle: 'Envoi validé par l’opérateur.' },
+        actorId: ctx.utilisateurId,
+      });
+    }
   } catch (err) {
     console.warn('[journal] action_body_overridden', err);
   }

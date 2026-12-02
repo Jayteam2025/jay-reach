@@ -80,14 +80,16 @@ export async function actionRelancerEnvoi(actionId: string, campagneId: string):
 export type ResultatRetouche = { ok: true; version: number } | { ok: false; error: string };
 
 /** Le motif de refus du texte (`ErreurEntree({ texte: motif })`), en clair dans la langue de l'opérateur. */
-async function messageDeRefusDeTexte(err: ErreurEntree): Promise<string | null> {
+async function messageDeRefusDeTexte(err: ErreurEntree): Promise<string> {
   const details = err.details;
   const motif = typeof details === 'object' && details !== null && 'texte' in details ? details.texte : null;
   const t = await getTranslations('campagne.file.drawer.invalidText');
   if (motif === 'variable') return t('variable');
   if (motif === 'vide') return t('empty');
   if (motif === 'trop_long') return t('tooLong');
-  return null;
+  if (motif === 'canal') return t('channel');
+  // Échec de validation Zod ou motif inconnu : jamais un `err.message` brut à l'écran.
+  return t('invalid');
 }
 
 /**
@@ -114,10 +116,10 @@ export async function actionRetoucherEnvoi(
       const t = await getTranslations('campagne.file.drawer');
       if (err.message === 'trop_tard') return { ok: false, error: t('tooLate') };
       if (err.message === 'version_perimee') return { ok: false, error: t('staleVersion') };
+      if (err.message === 'plus_modifiable') return { ok: false, error: t('notEditable') };
     }
     if (err instanceof ErreurEntree) {
-      const message = await messageDeRefusDeTexte(err);
-      if (message) return { ok: false, error: message };
+      return { ok: false, error: await messageDeRefusDeTexte(err) };
     }
     return { ok: false, error: messageDErreur(err) };
   }

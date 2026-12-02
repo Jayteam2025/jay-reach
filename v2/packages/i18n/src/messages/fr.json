@@ -653,16 +653,18 @@
         "revert": "Revenir au texte du modèle",
         "saved": "Texte enregistré : c'est lui qui partira.",
         "tooLate": "Trop tard : ce message part déjà.",
+        "notEditable": "Cet envoi n'est plus modifiable.",
         "staleVersion": "Ce texte a été modifié entre-temps. Rouvrez le tiroir.",
         "invalidText": {
           "variable": "Le texte contient encore une variable entre accolades doubles : remplacez-la par sa valeur.",
           "tooLong": "Le texte dépasse la longueur maximale de ce canal.",
-          "empty": "Le texte est vide."
+          "empty": "Le texte est vide.",
+          "channel": "Ce canal n'accepte pas de texte retouché.",
+          "invalid": "Le texte n'est pas valide."
         },
         "sendAsIs": "Envoyer tel quel",
         "alreadyProcessed": "Cet envoi est {statut} : plus rien à relire.",
         "notReviewable": {
-          "approved": "déjà validé",
           "dispatched": "déjà remis",
           "delivered": "parti",
           "failed": "échoué",

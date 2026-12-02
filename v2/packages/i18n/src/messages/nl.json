@@ -653,16 +653,18 @@
         "revert": "Terug naar de tekst van het sjabloon",
         "saved": "Tekst opgeslagen: deze wordt verzonden.",
         "tooLate": "Te laat: dit bericht wordt al verzonden.",
+        "notEditable": "Dit bericht kan niet meer worden gewijzigd.",
         "staleVersion": "Deze tekst is intussen gewijzigd. Open de lade opnieuw.",
         "invalidText": {
           "variable": "De tekst bevat nog een variabele tussen dubbele accolades: vervang die door de waarde.",
           "tooLong": "De tekst overschrijdt de maximale lengte van dit kanaal.",
-          "empty": "De tekst is leeg."
+          "empty": "De tekst is leeg.",
+          "channel": "Dit kanaal accepteert geen aangepaste tekst.",
+          "invalid": "De tekst is niet geldig."
         },
         "sendAsIs": "Ongewijzigd verzenden",
         "alreadyProcessed": "Deze verzending is {statut}: niets meer te herzien.",
         "notReviewable": {
-          "approved": "al goedgekeurd",
           "dispatched": "al doorgegeven",
           "delivered": "verstuurd",
           "failed": "mislukt",

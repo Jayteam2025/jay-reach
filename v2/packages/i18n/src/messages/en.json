@@ -653,16 +653,18 @@
         "revert": "Revert to the template text",
         "saved": "Text saved: this is the one that will go out.",
         "tooLate": "Too late: this message is already going out.",
+        "notEditable": "This message can no longer be edited.",
         "staleVersion": "This text was changed in the meantime. Reopen the drawer.",
         "invalidText": {
           "variable": "The text still contains a variable in double braces: replace it with its value.",
           "tooLong": "The text exceeds the maximum length for this channel.",
-          "empty": "The text is empty."
+          "empty": "The text is empty.",
+          "channel": "This channel does not accept an edited text.",
+          "invalid": "The text is not valid."
         },
         "sendAsIs": "Send as is",
         "alreadyProcessed": "This send is {statut}: nothing left to review.",
         "notReviewable": {
-          "approved": "already approved",
           "dispatched": "already dispatched",
           "delivered": "sent",
           "failed": "failed",

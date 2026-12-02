@@ -171,6 +171,29 @@ describe('retoucherEnvoi (aiguillage et erreurs, SQL non prouvé ici)', () => {
     expect((err as ErreurConflit).message).toBe('trop_tard');
   });
 
+  for (const statut of ['blocked', 'skipped', 'cancelled', 'dispatched']) {
+    it(`0 ligne + statut ${statut} : plus_modifiable, jamais trop_tard`, async () => {
+      const ctx = faux({ 'jr:retoucher_relire': [{ ...ligneEmail, status: statut }] });
+      const err = await retoucherEnvoi(ctx, { actionId, texte: null, version: 0 }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ErreurConflit);
+      expect((err as ErreurConflit).message).toBe('plus_modifiable');
+    });
+  }
+
+  it('approuver: true écrit aussi l’événement action_approved, en plus de action_body_overridden', async () => {
+    const ctx = faux({ 'jr:retoucher_relire': [ligneEmail], 'jr:retoucher_et_approuver': [{ id: actionId }] });
+    await retoucherEnvoi(ctx, { actionId, texte: 'Bonjour', version: 0, approuver: true });
+    const vus = JSON.stringify(appelsDe(ctx));
+    expect(vus).toContain('action_body_overridden');
+    expect(vus).toContain('action_approved');
+  });
+
+  it('sans approuver : aucun événement action_approved', async () => {
+    const ctx = faux({ 'jr:retoucher_relire': [ligneEmail], 'jr:retoucher_envoi': [{ id: actionId }] });
+    await retoucherEnvoi(ctx, { actionId, texte: 'Bonjour', version: 0 });
+    expect(JSON.stringify(appelsDe(ctx))).not.toContain('action_approved');
+  });
+
   it('0 ligne + action absente : introuvable', async () => {
     const ctx = faux({});
     await expect(retoucherEnvoi(ctx, { actionId, texte: null, version: 0 })).rejects.toThrow(ErreurIntrouvable);
