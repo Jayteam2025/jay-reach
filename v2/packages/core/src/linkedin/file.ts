@@ -524,7 +524,7 @@ export async function reclamerProchaineAction(
   }
 
   // 7. Claim atomique. Le texte est figé ici (cf. `SQL_RECLAMER_ACTION`).
-  const claimed = await ex.query<ActionReclamee>(SQL_RECLAMER_ACTION, [id, now.toISOString()]);
+  const claimed = await ex.query<ActionReclamee>(SQL_RECLAMER_ACTION, [id, now.toISOString(), orgId]);
   const row = claimed.rows[0];
   if (!row) {
     return { action: null, motif: 'race_retry' };
@@ -552,7 +552,7 @@ export async function reclamerProchaineAction(
  */
 export const SQL_RECLAMER_ACTION = `with reclamee as (
   update linkedin_action_queue set status = 'processing', processing_started_at = $2, attempts = attempts + 1, updated_at = now()
-   where id = $1 and status = 'pending'
+   where id = $1 and organization_id = $3 and status = 'pending'
    returning id, kind, linkedin_url, message_body, contact_id, origine, action_id, organization_id),
 figee as (
   update actions a set body_frozen_at = now() from reclamee r

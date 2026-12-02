@@ -521,7 +521,7 @@ describe('reclamation : le texte est fige et la retouche lue (logique TypeScript
     expect(r.action?.id).toBe('file-1');
     const claim = appels.find((a) => /set status = 'processing'/i.test(a.sql));
     expect(claim?.sql).toBe(SQL_RECLAMER_ACTION);
-    expect(claim?.values).toEqual(['file-1', NOW.toISOString()]);
+    expect(claim?.values).toEqual(['file-1', NOW.toISOString(), ORG]);
     // Un seul verrou de file puis un seul d'action, dans cet ordre, dans la meme instruction.
     expect(SQL_RECLAMER_ACTION.indexOf('update linkedin_action_queue')).toBeLessThan(SQL_RECLAMER_ACTION.indexOf('update actions a'));
     expect(SQL_RECLAMER_ACTION).toMatch(/a\.organization_id = r\.organization_id/);
