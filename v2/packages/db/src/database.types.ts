@@ -102,6 +102,11 @@ export type Database = {
           approved_at: string | null
           approved_by: string | null
           block_reason: string | null
+          body_frozen_at: string | null
+          body_override: string | null
+          body_override_at: string | null
+          body_override_by: string | null
+          body_override_version: number
           call_callback_at: string | null
           call_notes: string | null
           call_outcome: Database["public"]["Enums"]["call_outcome"] | null
@@ -127,6 +132,11 @@ export type Database = {
           approved_at?: string | null
           approved_by?: string | null
           block_reason?: string | null
+          body_frozen_at?: string | null
+          body_override?: string | null
+          body_override_at?: string | null
+          body_override_by?: string | null
+          body_override_version?: number
           call_callback_at?: string | null
           call_notes?: string | null
           call_outcome?: Database["public"]["Enums"]["call_outcome"] | null
@@ -152,6 +162,11 @@ export type Database = {
           approved_at?: string | null
           approved_by?: string | null
           block_reason?: string | null
+          body_frozen_at?: string | null
+          body_override?: string | null
+          body_override_at?: string | null
+          body_override_by?: string | null
+          body_override_version?: number
           call_callback_at?: string | null
           call_notes?: string | null
           call_outcome?: Database["public"]["Enums"]["call_outcome"] | null
