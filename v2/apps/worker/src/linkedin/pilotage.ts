@@ -25,6 +25,11 @@ import {
   lireSessionLinkedIn,
   prendreVerrouLinkedIn,
   rejouerClassement,
+  categorieDeTranche,
+  compterRequetesLinkedIn,
+  lirePlafondLinkedIn,
+  tracerResolutionProfil,
+  tracerTailleManuelle,
   type Contexte,
   type Sortie,
   type Titulaire,
@@ -34,6 +39,9 @@ import type { createPool } from '../db.js';
 import { controlerSortie } from './controle-sortie.js';
 import { ipDuProcessus } from './ip.js';
 import { lireCompteConnecte } from './envoi.js';
+import { ErreurCollecte } from './engageurs.js';
+import { identifiantDeProfil, resoudreNomPublic } from './profils.js';
+import { compterVentes, ErreurTaille, releverEmployeur } from './taille-entreprise.js';
 // Type seul : effacé à la compilation. L'import réel du navigateur est dynamique (voir `dependancesReelles`).
 import type { Pilote } from './navigateur.js';
 
@@ -76,6 +84,8 @@ const USAGE = [
   '  ip [--confirmer] relève l’IP de sortie du navigateur ; --confirmer la pose comme IP attendue',
   '  reclasser [--appliquer]  rejoue le classement des réponses dont le corps est arrivé après coup ;',
   '                   sans option, à blanc : compte sans rien écrire ; --appliquer exclut et annule pour de bon',
+  '  taille <url-ou-nom-public>  mesure l’employeur d’un profil (tranche, catégorie estimée, commerciaux en Ventes) ;',
+  '                   n’écrit que la trace des requêtes, rien dans comptes, contacts ou signaux',
 ];
 
 const URL_CONNEXION = 'https://www.linkedin.com/login';
@@ -461,13 +471,110 @@ async function reclasser(ctx: Contexte, d: Dependances, appliquer: boolean): Pro
   return r.echecs > 0 ? 1 : 0;
 }
 
+const PAUSE_TAILLE_MS = 4_000;
+const DUREE_VERROU_TAILLE_MS = 5 * 60_000;
+const UNE_HEURE_MS = 3_600_000;
+
+/** Nom public d'une saisie : URL de profil, URL à URN seul ou nom nu. Null si illisible. */
+function identifiantSaisi(saisie: string): string | null {
+  const s = saisie.trim();
+  if (/^https?:\/\//i.test(s) || /linkedin\.com\//i.test(s)) return identifiantDeProfil(s);
+  return /^[^\s/?#]+$/.test(s) ? decodeURIComponent(s) : null;
+}
+
+/**
+ * Mesure UN profil à la main, pour la recette : employeur, tranche, nombre en Ventes. N'écrit que la
+ * trace des requêtes (même budget horaire que la collecte). Mêmes garde-fous que `connecter` : session
+ * active, sortie conforme, verrou de session.
+ */
+async function taille(ctx: Contexte, d: Dependances, saisie: string): Promise<number> {
+  const identifiant = identifiantSaisi(saisie);
+  if (identifiant === null) {
+    d.ecrire('Profil illisible : donner une adresse https://www.linkedin.com/in/<nom>/ ou un nom public.');
+    return 2;
+  }
+  const session = await lireSessionLinkedIn(ctx);
+  if (!session || session.etat !== 'active') {
+    d.ecrire('Session LinkedIn absente ou bloquée : « jay-reach linkedin statut », puis « connecter ».');
+    return 1;
+  }
+  const proprietaire = `cli-${process.pid}`;
+  const pilote = await d.ouvrirNavigateur();
+  let verrouPris = false;
+  let premiere = true;
+  try {
+    const { ok, sortie } = await controlerSortie(ctx, session.ipAttendue, () => d.releverSortie(pilote));
+    if (!ok) {
+      d.ecrire(`Sortie inattendue (${sortie.ip}) : rien n’a été interrogé.`);
+      return 1;
+    }
+    verrouPris = await prendreVerrouLinkedIn(ctx, proprietaire, DUREE_VERROU_TAILLE_MS);
+    if (!verrouPris) {
+      d.ecrire('Un autre processus conduit déjà le navigateur LinkedIn : réessayer plus tard.');
+      return 1;
+    }
+    /** Plafond de l'heure, pause entre deux requêtes, puis trace au moment où la requête part. */
+    const avantRequete = async (trace: () => Promise<void>): Promise<void> => {
+      const [plafond, faites] = await Promise.all([
+        lirePlafondLinkedIn(ctx, 'linkedin_requetes_par_heure'),
+        compterRequetesLinkedIn(ctx, new Date(Date.now() - UNE_HEURE_MS)),
+      ]);
+      if (plafond - faites <= 0) throw new ErreurTaille('reponse_non_comprise', 'Plafond de requêtes de l’heure atteint.');
+      if (!premiere) await d.pause(PAUSE_TAILLE_MS);
+      premiere = false;
+      await trace();
+    };
+
+    let nomPublic = identifiant;
+    if (/^ACoA/i.test(identifiant)) {
+      // La trace part dans `surRequete`, juste avant la navigation.
+      await avantRequete(async () => undefined);
+      nomPublic = await resoudreNomPublic(pilote, saisie, () => tracerResolutionProfil(ctx));
+    }
+    await avantRequete(() => tracerTailleManuelle(ctx));
+    const employeur = await releverEmployeur(pilote, nomPublic);
+    if ('inconnue' in employeur) {
+      d.ecrire(`Taille inconnue : ${employeur.inconnue}`);
+      return 0;
+    }
+    d.ecrire(`Employeur : ${employeur.nom}`);
+    d.ecrire(`Page : /company/${employeur.universalName}/`);
+    if (employeur.tranche) {
+      const { min, max } = employeur.tranche;
+      d.ecrire(`Tranche : ${max === null ? `${min} et plus` : `${min} à ${max}`} salariés`);
+      d.ecrire(`Catégorie : ${categorieDeTranche(employeur.tranche).replace('_', ' ').toUpperCase()} (estimée)`);
+    } else {
+      d.ecrire('Tranche : non publiée');
+    }
+    await avantRequete(() => tracerTailleManuelle(ctx));
+    try {
+      d.ecrire(`Commerciaux en Ventes : ${await compterVentes(pilote, employeur.companyId)}`);
+    } catch (e) {
+      if (e instanceof ErreurTaille) {
+        d.ecrire(`Commerciaux en Ventes : ${e.motif}`);
+        return 1;
+      }
+      throw e;
+    }
+    return 0;
+  } catch (e) {
+    if (e instanceof ErreurTaille) d.ecrire(`Mesure impossible : ${e.motif}`);
+    else if (e instanceof ErreurCollecte) d.ecrire(`Échec LinkedIn (${e.friction?.type ?? e.name}).`);
+    else throw e;
+    return 1;
+  } finally {
+    if (verrouPris) await prendreVerrouLinkedIn(ctx, proprietaire, 0).catch(() => false);
+    await pilote.fermer().catch(() => undefined);
+  }
+}
+
 export async function executerCommande(argv: string[], d: Dependances): Promise<number> {
   const [commande, ...reste] = argv;
   const autorises = commande === 'ip' ? ['--confirmer'] : commande === 'reclasser' ? ['--appliquer'] : [];
   if (
     !commande ||
-    !['connecter', 'statut', 'deconnecter', 'ip', 'reclasser'].includes(commande) ||
-    reste.some((a) => !autorises.includes(a))
+    !['connecter', 'statut', 'deconnecter', 'ip', 'reclasser', 'taille'].includes(commande) ||
+    (commande === 'taille' ? reste.length !== 1 : reste.some((a) => !autorises.includes(a)))
   ) {
     USAGE.forEach((l) => d.ecrire(l));
     return 2;
@@ -491,6 +598,8 @@ export async function executerCommande(argv: string[], d: Dependances): Promise<
         return await deconnecter(ctx, d);
       case 'reclasser':
         return await reclasser(ctx, d, reste.includes('--appliquer'));
+      case 'taille':
+        return await taille(ctx, d, reste[0] ?? '');
       default:
         return await ip(ctx, d, reste.includes('--confirmer'));
     }
