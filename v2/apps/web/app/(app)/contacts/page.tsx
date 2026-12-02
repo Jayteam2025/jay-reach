@@ -331,6 +331,8 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
                 coutChercherEmail: t('actions.enrichCost'),
                 ecarter: t('actions.discard'),
                 reprendre: t('actions.resume'),
+                ouvrirFiche: t('actions.openRecord'),
+                lienLinkedin: (nom: string) => t('linkedinProfile', { nom }),
                 vide: t('empty'),
               }}
               raisonEnrichissementIndisponible={enrichissementEnPause ? t('actions.enrichPaused') : null}

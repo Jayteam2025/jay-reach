@@ -9,6 +9,7 @@ import { BoutonChercherEmail } from './BoutonChercherEmail';
 import { BoutonEcarterContact } from './BoutonEcarterContact';
 import { BoutonReessayer } from './BoutonReessayer';
 import { BoutonReporterEnvoi } from './BoutonReporterEnvoi';
+import { NomVersLinkedin } from './NomVersLinkedin';
 
 /** Ligne affichée par `TableFileDuJour` : `EnvoiPrevu` + le texte d'étape déjà traduit (l'appelant a accès à `t()`). */
 export interface LigneTableFileDuJour extends EnvoiPrevu {
@@ -76,6 +77,8 @@ export interface TableFileDuJourLibelles {
   postARelire: string;
   /** Mène à l'onglet Posts de la campagne, là où la relecture se fait. */
   relirePost: string;
+  /** Libellé accessible du lien du nom vers LinkedIn (« Profil LinkedIn de X, nouvel onglet »). */
+  lienLinkedin: (nom: string) => string;
 }
 
 /**
@@ -126,7 +129,7 @@ function LigneEnvoiRendue({
         <div className="jr-qui">
           <Avatar nom={envoi.contactNom} canal={envoi.canal} />
           <span>
-            <b>{envoi.contactNom}</b>
+            <NomVersLinkedin nom={envoi.contactNom} linkedinUrl={envoi.linkedinUrl ?? null} libelleLien={libelles.lienLinkedin(envoi.contactNom)} />
             <small>{envoi.campagneNom ?? ''}</small>
           </span>
         </div>

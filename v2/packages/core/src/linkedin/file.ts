@@ -734,6 +734,8 @@ export interface AttenteAcceptation {
   readonly campagneNom: string;
   readonly contactId: string | null;
   readonly contactNom: string;
+  /** `contacts.linkedin_url` : le nom ouvre ce profil ; `null` quand la personne n'en a pas. */
+  readonly linkedinUrl: string | null;
   /** Étape du message, 1-based (rang, jamais `position`) ; `null` si l'étape a disparu. */
   readonly etape: number | null;
   /** Envoi de l'invitation à cette personne ; `null` si elle n'a jamais été invitée (l'attente se compte alors depuis l'arrivée de l'étape). */
@@ -789,13 +791,14 @@ export async function lireAttentesAcceptation(
     contact_id: string | null;
     first_name: string | null;
     last_name: string | null;
+    linkedin_url: string | null;
     etape: number | null;
     arrivee_le: string | Date;
     invitation_le: string | Date | null;
     prochaine_verification_le: string | Date;
   }>(
     `select q.id as queue_id, q.action_id, e.id as inscription_id, camp.id as campagne_id, camp.name as campagne_nom,
-            e.contact_id, c.first_name, c.last_name, ${sqlRangEtape('st')} as etape,
+            e.contact_id, c.first_name, c.last_name, c.linkedin_url, ${sqlRangEtape('st')} as etape,
             q.created_at as arrivee_le, ${SQL_INVITATION_ENVOYEE_LE} as invitation_le,
             q.scheduled_for as prochaine_verification_le /* jr:linkedin_attentes_acceptation */
        from linkedin_action_queue q
@@ -822,6 +825,7 @@ export async function lireAttentesAcceptation(
       campagneNom: r.campagne_nom,
       contactId: r.contact_id,
       contactNom: `${r.first_name ?? ''} ${r.last_name ?? ''}`.trim() || '—',
+      linkedinUrl: r.linkedin_url ?? null,
       etape: r.etape !== null ? r.etape + 1 : null,
       invitationEnvoyeeLe: invitation === null ? null : new Date(invitation).toISOString(),
       depuisLe: depuis.toISOString(),

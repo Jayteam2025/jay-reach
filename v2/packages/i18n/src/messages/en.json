@@ -353,6 +353,9 @@
     }
   },
   "campagne": {
+    "common": {
+      "linkedinProfile": "{nom}'s LinkedIn profile, new tab"
+    },
     "list": {
       "title": "Campaigns",
       "description": "A campaign = a persona, its sources, its sequence and its sending mailboxes. The engine does the rest.",
@@ -510,7 +513,8 @@
         "enrichCost": "1 credit",
         "enrichPaused": "Enrichment is paused (cap at 0) — raise it in Providers.",
         "discard": "Discard",
-        "resume": "Resume"
+        "resume": "Resume",
+        "openRecord": "Record"
       },
       "nextMessage": "Next message on {date}",
       "empty": "No contact yet: this campaign hasn't identified anyone yet.",
@@ -2055,12 +2059,14 @@
       "verified": "Verified",
       "toFind": "To find"
     },
+    "linkedinProfile": "{nom}'s LinkedIn profile, new tab",
     "actions": {
       "enrich": "Find the email",
       "enrichCost": "1 credit",
       "enrichPaused": "Enrichment is paused (cap at 0) — raise it in Providers.",
       "discard": "Discard",
-      "resume": "Resume"
+      "resume": "Resume",
+      "openRecord": "Record"
     },
     "nextMessage": "Next message on {date}",
     "empty": "No contact for this filter.",

@@ -832,7 +832,7 @@ with lignes as (
      select
        s.id as signal_id,
        c.id as contact_id,
-       c.first_name, c.last_name, c.job_title, c.email,
+       c.first_name, c.last_name, c.job_title, c.email, c.linkedin_url,
        coalesce(ac.name, s.company_hint) as entreprise,
        e.current_step,
        s.score,
@@ -882,6 +882,7 @@ interface LigneContactGlobalBrut {
   last_name: string | null;
   job_title: string | null;
   email: string | null;
+  linkedin_url: string | null;
   entreprise: string | null;
   current_step: number | null;
   statut: StatutContactCampagne;
@@ -938,6 +939,7 @@ async function collecterContactsGlobaux(
       poste: r.job_title,
       entreprise: r.entreprise,
       email: r.email,
+      linkedinUrl: r.linkedin_url ?? null,
       statut: r.statut,
       etape: etapeAffichee(r.current_step, r.total_etapes ?? 0),
       score: r.score,

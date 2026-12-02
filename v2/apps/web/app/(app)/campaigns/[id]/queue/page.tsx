@@ -234,6 +234,7 @@ export default async function CampagneFileDuJourPage({
               chercherEmail: t('file.actions.findEmail'),
               postARelire: t('file.blockedPostToReview'),
               relirePost: t('file.actions.reviewPost'),
+              lienLinkedin: (nom: string) => t('common.linkedinProfile', { nom }),
               coutChercherEmail: t('contacts.actions.enrichCost'),
               aucunePlaceholder: '—',
             }}
@@ -253,6 +254,7 @@ export default async function CampagneFileDuJourPage({
           colonneInvitation: t('file.awaitingAcceptance.columns.invitation'),
           colonneLimite: t('file.awaitingAcceptance.columns.deadline'),
           ecarter: t('file.actions.discard'),
+          lienLinkedin: (nom: string) => t('common.linkedinProfile', { nom }),
         }}
       />
 

@@ -177,6 +177,8 @@ export default async function CampagneContactsPage({
             coutChercherEmail: t('contacts.actions.enrichCost'),
             ecarter: t('contacts.actions.discard'),
             reprendre: t('contacts.actions.resume'),
+            ouvrirFiche: t('contacts.actions.openRecord'),
+            lienLinkedin: (nom: string) => t('common.linkedinProfile', { nom }),
             vide: t('contacts.emptyFilter'),
           }}
             raisonEnrichissementIndisponible={enrichissementEnPause ? t('contacts.actions.enrichPaused') : null}

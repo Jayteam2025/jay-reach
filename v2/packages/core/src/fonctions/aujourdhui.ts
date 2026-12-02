@@ -101,6 +101,8 @@ export interface EnvoiPrevu {
   expediteurId?: string | null;
   /** Signal d'origine du contact — sert au bouton « Chercher l'email » d'un envoi bloqué faute d'adresse. */
   signalId?: string | null;
+  /** `contacts.linkedin_url` : le nom de la ligne ouvre ce profil (File du jour d'une campagne). `null` sans URL ; absent de `lireAujourdhui`, qui ne la lit pas. */
+  linkedinUrl?: string | null;
   /** `block_reason` ou `error` de l'action, selon celui qui est renseigné. */
   raisonEchec?: string | null;
 }

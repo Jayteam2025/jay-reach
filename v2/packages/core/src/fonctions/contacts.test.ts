@@ -751,6 +751,7 @@ function ligneSql(id: string, surcharge: Record<string, unknown> = {}): Record<s
     last_name: 'Benali',
     job_title: null,
     email: null,
+    linkedin_url: null,
     entreprise: null,
     current_step: null,
     statut: 'a_contacter',
@@ -770,6 +771,11 @@ function ligneSql(id: string, surcharge: Record<string, unknown> = {}): Record<s
 describe('listerContacts', () => {
   it('refuse un rôle insuffisant', async () => {
     await expect(listerContacts(faux({}, null), {})).rejects.toThrow(ForbiddenError);
+  });
+
+  it('la ligne rendue porte l’URL LinkedIn du contact (le nom ouvre le profil)', async () => {
+    const r = await listerContacts(faux({ 'jr:contacts_globaux_page': [ligneSql('1', { linkedin_url: 'https://www.linkedin.com/in/exemple-fictif' }), ligneSql('2')] }), {});
+    expect(r.lignes.map((l) => l.linkedinUrl)).toEqual(['https://www.linkedin.com/in/exemple-fictif', null]);
   });
 
   it('aucun contact : la ligne vide de la jointure externe n’est pas une ligne', async () => {

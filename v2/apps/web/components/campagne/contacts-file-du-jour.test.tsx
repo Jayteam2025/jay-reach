@@ -36,6 +36,8 @@ const LIBELLES: TableContactsLibelles = {
   coutChercherEmail: '1 crédit',
   ecarter: 'Écarter',
   reprendre: 'Reprendre',
+  ouvrirFiche: 'Fiche',
+  lienLinkedin: (nom) => `Profil LinkedIn de ${nom}, nouvel onglet`,
   vide: 'Aucun contact pour ce filtre.',
 };
 
@@ -60,6 +62,7 @@ function ligne(overrides: Partial<LigneTableContacts> = {}): LigneTableContacts 
     intitulePosteListe: null,
     motifPauseAffiche: null,
     prochainMessageAffiche: null,
+    linkedinUrl: null,
     ...overrides,
   };
 }
@@ -295,6 +298,40 @@ describe('TableContacts', () => {
     expect(html).toContain('href="?contact=contact-42"');
   });
 
+  it('un contact avec une URL LinkedIn : le nom ouvre le profil, la fiche passe par le bouton Fiche', () => {
+    const html = renderToStaticMarkup(
+      <TableContacts
+        lignes={[ligne({ contactId: 'contact-7', linkedinUrl: 'https://www.linkedin.com/in/exemple-fictif' })]}
+        colonnes="campagne"
+        organisationId="org-1"
+        campagneId="camp-1"
+        libelles={LIBELLES}
+      />,
+    );
+    expect(html).toContain('href="https://www.linkedin.com/in/exemple-fictif"');
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain('jr-ico-li');
+    expect(html).toContain('Profil LinkedIn de Julien Fabre, nouvel onglet');
+    expect(html).toContain('href="?contact=contact-7"');
+    expect(html).toContain('>Fiche<');
+  });
+
+  it('un contact sans URL LinkedIn : aucun lien externe, le nom est affiché', () => {
+    const html = renderToStaticMarkup(
+      <TableContacts
+        lignes={[ligne({ linkedinUrl: null })]}
+        colonnes="campagne"
+        organisationId="org-1"
+        campagneId="camp-1"
+        libelles={LIBELLES}
+      />,
+    );
+    expect(html).not.toContain('linkedin.com');
+    expect(html).not.toContain('href="null"');
+    expect(html).toContain('Julien Fabre');
+  });
+
   it('affiche pourquoi et le score, tiret si absents (R33, R36)', () => {
     const html = renderToStaticMarkup(
       <TableContacts
@@ -484,6 +521,7 @@ function envoi(overrides: Partial<LigneTableFileDuJour> = {}): LigneTableFileDuJ
     expediteur: 'm.rousseau@exemple.fr',
     canal: 'email',
     etapeTexte: 'Étape 1',
+    linkedinUrl: null,
     ...overrides,
   };
 }
@@ -518,6 +556,7 @@ const FILE_LIBELLES: TableFileDuJourLibelles = {
   aucunePlaceholder: '—',
   postARelire: 'Ce message nomme un post que personne n’a relu.',
   relirePost: 'Relire le post',
+  lienLinkedin: (nom) => `Profil LinkedIn de ${nom}, nouvel onglet`,
 };
 
 describe('TableFileDuJour', () => {
@@ -573,6 +612,26 @@ describe('TableFileDuJour', () => {
     );
     expect(html).toContain('missing_variable');
     expect(html).not.toContain('Relire le post');
+  });
+});
+
+describe('TableFileDuJour : nom vers LinkedIn', () => {
+  const rendre = (e: LigneTableFileDuJour) =>
+    renderToStaticMarkup(<TableFileDuJour envois={[e]} organisationId="org-1" campagneId="camp-1" libelles={FILE_LIBELLES} />);
+
+  it('avec une URL : le nom ouvre le profil dans un nouvel onglet', () => {
+    const html = rendre(envoi({ linkedinUrl: 'https://www.linkedin.com/in/exemple-fictif' }));
+    expect(html).toContain('href="https://www.linkedin.com/in/exemple-fictif"');
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain('jr-ico-li');
+  });
+
+  it('sans URL : aucun lien LinkedIn, le nom reste', () => {
+    const html = rendre(envoi({ linkedinUrl: null }));
+    expect(html).not.toContain('linkedin.com');
+    expect(html).not.toContain('href="null"');
+    expect(html).toContain('Claire Moreau');
   });
 });
 

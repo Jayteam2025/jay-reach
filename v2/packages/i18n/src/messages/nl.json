@@ -353,6 +353,9 @@
     }
   },
   "campagne": {
+    "common": {
+      "linkedinProfile": "LinkedIn-profiel van {nom}, nieuw tabblad"
+    },
     "list": {
       "title": "Campagnes",
       "description": "Een campagne = een persona, zijn bronnen, zijn sequentie en zijn verzendmailboxes. De motor doet de rest.",
@@ -510,7 +513,8 @@
         "enrichCost": "1 credit",
         "enrichPaused": "Verrijking gepauzeerd (limiet op 0) — verhoog dit bij Providers.",
         "discard": "Afwijzen",
-        "resume": "Hervatten"
+        "resume": "Hervatten",
+        "openRecord": "Fiche"
       },
       "nextMessage": "Volgend bericht op {date}",
       "empty": "Nog geen contact: deze campagne heeft nog niemand geïdentificeerd.",
@@ -2055,12 +2059,14 @@
       "verified": "Geverifieerd",
       "toFind": "Nog te vinden"
     },
+    "linkedinProfile": "LinkedIn-profiel van {nom}, nieuw tabblad",
     "actions": {
       "enrich": "E-mail zoeken",
       "enrichCost": "1 credit",
       "enrichPaused": "Verrijking gepauzeerd (limiet op 0) — verhoog dit bij Providers.",
       "discard": "Afwijzen",
-      "resume": "Hervatten"
+      "resume": "Hervatten",
+      "openRecord": "Fiche"
     },
     "nextMessage": "Volgend bericht op {date}",
     "empty": "Geen contact voor dit filter.",

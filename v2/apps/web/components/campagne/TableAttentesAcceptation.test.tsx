@@ -23,6 +23,7 @@ const libelles: TableAttentesAcceptationLibelles = {
   colonneInvitation: 'Invitation',
   colonneLimite: 'Limite',
   ecarter: 'ECARTER',
+  lienLinkedin: (nom) => `Profil LinkedIn de ${nom}, nouvel onglet`,
 };
 
 function ligne(overrides: Partial<LigneAttenteAcceptation> = {}): LigneAttenteAcceptation {
@@ -34,6 +35,7 @@ function ligne(overrides: Partial<LigneAttenteAcceptation> = {}): LigneAttenteAc
     campagneNom: 'Directeur commercial',
     contactId: 'ct-1',
     contactNom: 'Camille Martin',
+    linkedinUrl: null,
     etape: 2,
     invitationEnvoyeeLe: '2026-10-20T08:00:00.000Z',
     depuisLe: '2026-10-20T08:00:00.000Z',
@@ -111,5 +113,28 @@ describe('lignesAttentesAcceptation (#183)', () => {
     const [l] = lignesAttentesAcceptation([attente({ invitationEnvoyeeLe: null, etape: null })], textes, 'fr-FR', 'Europe/Paris');
     expect(l?.invitationTexte).toBe('SANS INVITATION');
     expect(l?.etapeTexte).toBeNull();
+  });
+
+  it('avec une URL LinkedIn : le nom ouvre le profil dans un nouvel onglet', () => {
+    const html = renderToStaticMarkup(
+      <TableAttentesAcceptation
+        attentes={[ligne({ linkedinUrl: 'https://www.linkedin.com/in/exemple-fictif' })]}
+        campagneId="camp-1"
+        libelles={libelles}
+      />,
+    );
+    expect(html).toContain('href="https://www.linkedin.com/in/exemple-fictif"');
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain('jr-ico-li');
+  });
+
+  it('sans URL LinkedIn : aucun lien externe, le nom reste', () => {
+    const html = renderToStaticMarkup(
+      <TableAttentesAcceptation attentes={[ligne({ linkedinUrl: null })]} campagneId="camp-1" libelles={libelles} />,
+    );
+    expect(html).not.toContain('linkedin.com');
+    expect(html).not.toContain('href="null"');
+    expect(html).toContain('Camille Martin');
   });
 });

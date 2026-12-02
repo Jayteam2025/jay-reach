@@ -55,7 +55,7 @@ describe('TableContacts : les lignes à boutons à état local sont clés par id
   it('passe `cles` à Table, dans l’ordre des lignes, et la suppression d’une ligne ne décale pas les clés des autres', () => {
     const ligne = (id: string) => ({ nom: id, contactId: id, inscriptionId: null, signalId: null, statut: 'a_contacter' }) as unknown as LigneTableContacts;
     const rendre = (lignes: LigneTableContacts[]) =>
-      (TableContacts({ lignes, colonnes: 'campagne', organisationId: 'o', campagneId: 'c', libelles: {} as never }) as ReactElement<{ cles: string[] }>).props.cles;
+      (TableContacts({ lignes, colonnes: 'campagne', organisationId: 'o', campagneId: 'c', libelles: { ouvrirFiche: '', lienLinkedin: (nom: string) => nom } as never }) as ReactElement<{ cles: string[] }>).props.cles;
     expect(rendre([ligne('a'), ligne('b'), ligne('c')])).toEqual([':a', ':b', ':c']);
     expect(rendre([ligne('b'), ligne('c')])).toEqual([':b', ':c']);
   });

@@ -353,6 +353,9 @@
     }
   },
   "campagne": {
+    "common": {
+      "linkedinProfile": "Profil LinkedIn de {nom}, nouvel onglet"
+    },
     "list": {
       "title": "Campagnes",
       "description": "Une campagne = un persona, ses sources, sa séquence et ses boîtes d'envoi. Le moteur fait le reste.",
@@ -510,7 +513,8 @@
         "enrichCost": "1 crédit",
         "enrichPaused": "Enrichissement en pause (plafond à 0) — à relever dans Fournisseurs.",
         "discard": "Écarter",
-        "resume": "Reprendre"
+        "resume": "Reprendre",
+        "openRecord": "Fiche"
       },
       "nextMessage": "Prochain message le {date}",
       "empty": "Aucun contact pour l'instant : cette campagne n'a encore identifié personne.",
@@ -2055,12 +2059,14 @@
       "verified": "Vérifié",
       "toFind": "À trouver"
     },
+    "linkedinProfile": "Profil LinkedIn de {nom}, nouvel onglet",
     "actions": {
       "enrich": "Chercher l'email",
       "enrichCost": "1 crédit",
       "enrichPaused": "Enrichissement en pause (plafond à 0) — à relever dans Fournisseurs.",
       "discard": "Écarter",
-      "resume": "Reprendre"
+      "resume": "Reprendre",
+      "openRecord": "Fiche"
     },
     "nextMessage": "Prochain message le {date}",
     "empty": "Aucun contact pour ce filtre.",

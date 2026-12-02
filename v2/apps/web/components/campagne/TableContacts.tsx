@@ -6,6 +6,7 @@ import { BoutonChercherEmail } from './BoutonChercherEmail';
 import { BoutonEcarterContact } from './BoutonEcarterContact';
 import { BoutonReprendre } from './BoutonReprendre';
 import { TexteTronque } from '../ui/TexteTronque';
+import { NomVersLinkedin } from './NomVersLinkedin';
 
 /**
  * Ligne affichée par `TableContacts` : `ContactCampagne`
@@ -52,6 +53,10 @@ export interface TableContactsLibelles {
   ecarter: string;
   /** Libellé du bouton de reprise d'une inscription en pause (T29) — même libellé quel que soit le motif depuis F11. */
   reprendre: string;
+  /** Bouton qui ouvre la fiche (`?contact=<id>`), le nom ouvrant désormais le profil LinkedIn. */
+  ouvrirFiche: string;
+  /** Libellé accessible du lien du nom vers LinkedIn (« Profil LinkedIn de X, nouvel onglet »). */
+  lienLinkedin: (nom: string) => string;
   vide: string;
 }
 
@@ -165,17 +170,15 @@ export function TableContacts({
         return {
           contact: (
             <div className="jr-qui">
-              <Avatar nom={ligne.nom} />
+              {ligne.contactId ? (
+                <Link href={`?contact=${ligne.contactId}`} aria-label={libelles.ouvrirFiche} tabIndex={-1}>
+                  <Avatar nom={ligne.nom} />
+                </Link>
+              ) : (
+                <Avatar nom={ligne.nom} />
+              )}
               <span>
-                <b>
-                  {ligne.contactId ? (
-                    <Link href={`?contact=${ligne.contactId}`} className="jr-lien">
-                      {ligne.nom}
-                    </Link>
-                  ) : (
-                    ligne.nom
-                  )}
-                </b>
+                <NomVersLinkedin nom={ligne.nom} linkedinUrl={ligne.linkedinUrl} libelleLien={libelles.lienLinkedin(ligne.nom)} />
                 <small>
                   {[ligne.poste, ligne.entreprise].filter(Boolean).join(' · ') || '—'}
                 </small>
@@ -222,8 +225,14 @@ export function TableContacts({
             </Puce>
           ),
           etape: ligne.etapeTexte ?? <span className="jr-secondaire">{libelles.sansEtape}</span>,
-          action:
-            ligne.statut === 'sans_email' && ligne.signalId ? (
+          action: (
+            <span className="jr-actions-en-ligne">
+              {ligne.contactId && (
+                <Link href={`?contact=${ligne.contactId}`} className="jr-bouton petit">
+                  {libelles.ouvrirFiche}
+                </Link>
+              )}
+              {ligne.statut === 'sans_email' && ligne.signalId ? (
               // Un contact sans email ET sans signal (R36, inscription manuelle sans email
               // renseigné) retombe sur la puce générique ci-dessous : rien à enrichir sans
               // signal (pas de compte à résoudre), `enrichirMaintenant` exige un `signalId`.
@@ -278,7 +287,9 @@ export function TableContacts({
               <Puce ton={TON_STATUT[ligne.statut]} point>
                 {libelles.statut[ligne.statut]}
               </Puce>
-            ),
+            )}
+            </span>
+          ),
         };
       })}
     />

@@ -472,7 +472,7 @@ describe('lireAttentesAcceptation', () => {
   }
   const ligne = {
     queue_id: 'q-1', action_id: 'a-1', inscription_id: 'e-1', campagne_id: 'camp-1', campagne_nom: 'Directeurs',
-    contact_id: 'c-1', first_name: 'Ada', last_name: 'Lovelace', etape: 1,
+    contact_id: 'c-1', first_name: 'Ada', last_name: 'Lovelace', linkedin_url: 'https://www.linkedin.com/in/exemple-fictif', etape: 1,
     arrivee_le: '2026-09-12T08:00:00.000Z', invitation_le: '2026-09-10T08:00:00.000Z', prochaine_verification_le: '2026-09-16T00:00:00.000Z',
   };
 
@@ -481,7 +481,7 @@ describe('lireAttentesAcceptation', () => {
     const [a] = await lireAttentesAcceptation(ex, ORG, {}, NOW);
     expect(a).toEqual({
       actionId: 'a-1', queueId: 'q-1', inscriptionId: 'e-1', campagneId: 'camp-1', campagneNom: 'Directeurs',
-      contactId: 'c-1', contactNom: 'Ada Lovelace', etape: 2,
+      contactId: 'c-1', contactNom: 'Ada Lovelace', linkedinUrl: 'https://www.linkedin.com/in/exemple-fictif', etape: 2,
       invitationEnvoyeeLe: '2026-09-10T08:00:00.000Z', depuisLe: '2026-09-10T08:00:00.000Z', jours: 7,
       limiteLe: '2026-09-17T08:00:00.000Z', prochaineVerificationLe: '2026-09-16T00:00:00.000Z',
     });
