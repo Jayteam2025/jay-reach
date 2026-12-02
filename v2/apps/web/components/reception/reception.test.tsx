@@ -466,3 +466,29 @@ describe('Fil : l\'état local de la zone de réponse ne survit pas à un change
     expect(a[0]!.key).not.toBe(b[0]!.key);
   });
 });
+
+describe('ColonneContact : lien LinkedIn', () => {
+  const rendre = (linkedinUrl: string | null) =>
+    renderToStaticMarkup(
+      <ColonneContact
+        t={t}
+        fiche={{ ...FICHE, contact: { ...FICHE.contact, linkedinUrl } }}
+        canal="linkedin"
+        campagneId="campagne-1"
+        pourquoiQuandAffiche="4 sept."
+      />,
+    );
+
+  it('une adresse http(s) donne un lien', () => {
+    expect(rendre('https://www.linkedin.com/in/fictif')).toContain('href="https://www.linkedin.com/in/fictif"');
+  });
+
+  it.each(['javascript:alert(1)', 'data:text/html,x', '//evil.example', 'linkedin.com/in/fictif'])(
+    'aucun lien pour %s',
+    (url) => {
+      const html = rendre(url);
+      expect(html).not.toContain(`href="${url}"`);
+      expect(html).not.toContain('jr-ico-li');
+    },
+  );
+});

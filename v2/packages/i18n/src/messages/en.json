@@ -353,6 +353,9 @@
     }
   },
   "campagne": {
+    "common": {
+      "linkedinProfile": "{nom}'s LinkedIn profile, new tab"
+    },
     "list": {
       "title": "Campaigns",
       "description": "A campaign = a persona, its sources, its sequence and its sending mailboxes. The engine does the rest.",
@@ -510,7 +513,8 @@
         "enrichCost": "1 credit",
         "enrichPaused": "Enrichment is paused (cap at 0) — raise it in Providers.",
         "discard": "Discard",
-        "resume": "Resume"
+        "resume": "Resume",
+        "openRecord": "Record"
       },
       "nextMessage": "Next message on {date}",
       "empty": "No contact yet: this campaign hasn't identified anyone yet.",
@@ -579,6 +583,7 @@
       }
     },
     "file": {
+      "textEdited": "Edited text",
       "title": "{nature, select, email {{n, plural, one {# email scheduled today} other {# emails scheduled today}}} linkedin {{n, plural, one {# LinkedIn action scheduled today} other {# LinkedIn actions scheduled today}}} other {{n, plural, one {# send scheduled today} other {# sends scheduled today}}}}",
       "description": "{nature, select, email {Spread by SalesBlink across the sending hours and mailboxes set for this campaign. Nothing awaits your approval, except sends marked \"to review\".} linkedin {Sent from your account's LinkedIn session, within the hours and limits set for LinkedIn. Nothing awaits your approval, except sends marked \"to review\".} other {Emails are spread by SalesBlink across the sending hours and mailboxes set for this campaign, LinkedIn actions go out from your account's session, within the hours and limits set for LinkedIn. Nothing awaits your approval, except sends marked \"to review\".}}",
       "filters": {
@@ -639,11 +644,27 @@
         "missingVariables": "Variables without a value: {liste}. The send will be blocked until they're filled in.",
         "hint": "Text rendered by Jay Reach from step {n} and {prenom}'s record. Editing it here only changes this send.",
         "editText": "Edit the text",
-        "soon": "Coming soon",
+        "editFor": "Edited for {prenom} only",
+        "charCount": "{n, plural, one {# character} other {# characters}}",
+        "textLabel": "Message text",
+        "save": "Save",
+        "saveAndSend": "Save and send",
+        "cancel": "Cancel",
+        "revert": "Revert to the template text",
+        "saved": "Text saved: this is the one that will go out.",
+        "tooLate": "Too late: this message is already going out.",
+        "notEditable": "This message can no longer be edited.",
+        "staleVersion": "This text was changed in the meantime. Reopen the drawer.",
+        "invalidText": {
+          "variable": "The text still contains a variable in double braces: replace it with its value.",
+          "tooLong": "The text exceeds the maximum length for this channel.",
+          "empty": "The text is empty.",
+          "channel": "This channel does not accept an edited text.",
+          "invalid": "The text is not valid."
+        },
         "sendAsIs": "Send as is",
         "alreadyProcessed": "This send is {statut}: nothing left to review.",
         "notReviewable": {
-          "approved": "already approved",
           "dispatched": "already dispatched",
           "delivered": "sent",
           "failed": "failed",
@@ -2055,12 +2076,14 @@
       "verified": "Verified",
       "toFind": "To find"
     },
+    "linkedinProfile": "{nom}'s LinkedIn profile, new tab",
     "actions": {
       "enrich": "Find the email",
       "enrichCost": "1 credit",
       "enrichPaused": "Enrichment is paused (cap at 0) — raise it in Providers.",
       "discard": "Discard",
-      "resume": "Resume"
+      "resume": "Resume",
+      "openRecord": "Record"
     },
     "nextMessage": "Next message on {date}",
     "empty": "No contact for this filter.",

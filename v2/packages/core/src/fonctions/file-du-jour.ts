@@ -14,6 +14,8 @@ import { ecrireEvenement } from '../journal.js';
 import { shiftIntoBusinessHours, type BusinessHours } from '../sequencer/scheduling.js';
 import { renderTemplate, lireValeursContact } from '../messages/index.js';
 import type { EtatEnvoi } from './aujourdhui.js';
+import { peutRetoucher } from './retouche-envoi.js';
+import { SQL_MENTION_ORIGINE } from '../types.js';
 import { lireCanalEtape, sqlRangEtape, type CanalEtapeLu } from './etapes-sql.js';
 import type { CodeNomEtape } from './nom-etape.js';
 
@@ -254,7 +256,7 @@ export async function relancerEnvoi(ctx: Contexte, entree: unknown): Promise<voi
 
   const res = await ctx.ex.query<{ contact_id: string | null }>(
     `update actions a /* jr:relancer_envoi */
-        set status = 'scheduled', scheduled_for = now(), error = null
+        set status = 'scheduled', scheduled_for = now(), error = null, body_frozen_at = null
        from enrollments e
       where a.id = $1 and a.organization_id = $2 and a.enrollment_id = e.id and a.status = 'failed'
         and (a.payload ->> 'message_id') is null
@@ -353,10 +355,19 @@ export interface ApercuEnvoi {
   readonly heurePrevue: string | null;
   /** Statut réel de l'action (`actions.status`), pour que le tiroir n'affiche les boutons d'action que sur un envoi pas encore parti (R39). */
   readonly statut: EtatEnvoi;
+  /** Une retouche de l'opérateur remplace le texte du modèle (`actions.body_override`). */
+  readonly texteModifie: boolean;
+  /** Même prédicat que l'écriture, informatif : la garantie est le `where` de `retoucherEnvoi`. */
+  readonly retouchable: boolean;
+  /** `actions.body_override_version`, à renvoyer tel quel à `retoucherEnvoi` (contrôle entre deux opérateurs). */
+  readonly version: number;
+  /** Non nul seulement pour un email qui portera la mention d'origine (même condition que le worker, `SQL_MENTION_ORIGINE`) : l'écran rend `mentionOrigine.engageurLinkedin` dans cette langue. */
+  readonly mentionOrigine: { locale: string | null } | null;
 }
 
 interface LigneActionApercu {
   id: string;
+  enrollment_id: string;
   status: EtatEnvoi;
   scheduled_for: string | null;
   contact_id: string;
@@ -374,6 +385,13 @@ interface LigneActionApercu {
   score: number | null;
   signal_titre: string | null;
   score_reason: string | null;
+  body_override: string | null;
+  body_override_version: number;
+  body_frozen_at: Date | null;
+  /** Une ligne de file LinkedIn déjà prise par le worker (même filet que le SQL d'écriture de la retouche). */
+  file_prise?: boolean;
+  /** `payload.messageBody` : le message LinkedIn déjà rendu au tick. */
+  message_body: string | null;
 }
 
 interface LigneGabarit {
@@ -417,11 +435,14 @@ export async function apercuEnvoi(ctx: Contexte, entree: unknown): Promise<Aperc
   const { actionId } = valider(schemaActionId, entree);
 
   const res = await ctx.ex.query<LigneActionApercu>(
-    `select a.id, a.status, a.channel, a.scheduled_for, e.contact_id, e.campaign_id, st.template_parent_id, ${sqlRangEtape('st')} as rang,
+    `select a.id, a.enrollment_id, a.status, a.channel, a.scheduled_for, e.contact_id, e.campaign_id, st.template_parent_id, ${sqlRangEtape('st')} as rang,
             c.locale, c.first_name, c.last_name, c.job_title,
             coalesce(ac.name, sig.company_hint) as entreprise,
             s.identity as expediteur,
-            sig.score, sig.title as signal_titre, sig.score_reason
+            sig.score, sig.title as signal_titre, sig.score_reason,
+            a.body_override, a.body_override_version, a.body_frozen_at, a.payload ->> 'messageBody' as message_body,
+            exists (select 1 from linkedin_action_queue q where q.action_id = a.id and q.organization_id = a.organization_id
+                      and (q.status in ('processing','sent') or (q.status = 'failed' and q.error_code = 'resultat_indetermine'))) as file_prise
        from actions a /* jr:apercu_lire */
        join enrollments e on e.id = a.enrollment_id
        left join sequence_steps st on st.id = a.step_id
@@ -460,9 +481,25 @@ export async function apercuEnvoi(ctx: Contexte, entree: unknown): Promise<Aperc
   const rang = ligne.rang ?? 0;
   const canal = lireCanalEtape(ligne.channel);
 
+  // Pré-remplissage = ce qui partira : la retouche, sinon (LinkedIn) le message déjà rendu au tick, sinon le modèle.
+  const corps =
+    ligne.body_override ?? (ligne.channel === 'linkedin_message' ? ligne.message_body : null) ?? renduCorps.text;
+
+  let mentionOrigine: { locale: string | null } | null = null;
+  if (ligne.channel === 'email') {
+    const m = await ctx.ex.query<{ locale: string | null; ne_de_l_engageur: boolean | null; premier_email: boolean }>(
+      SQL_MENTION_ORIGINE,
+      [ctx.organisationId, ligne.enrollment_id],
+    );
+    const lm = m.rows[0];
+    if (lm && lm.premier_email && lm.ne_de_l_engageur === true) {
+      mentionOrigine = { locale: ligne.locale ?? contact?.locale ?? lm.locale };
+    }
+  }
+
   return {
     objet: renduObjet.text,
-    corps: renduCorps.text,
+    corps,
     expediteur: ligne.expediteur,
     destinataire: contact?.email ?? null,
     variablesManquantes,
@@ -476,5 +513,9 @@ export async function apercuEnvoi(ctx: Contexte, entree: unknown): Promise<Aperc
     canal,
     heurePrevue: ligne.scheduled_for,
     statut: ligne.status,
+    texteModifie: ligne.body_override !== null,
+    retouchable: peutRetoucher({ statut: ligne.status, canal: ligne.channel, figeLe: ligne.body_frozen_at }) && ligne.file_prise !== true,
+    version: ligne.body_override_version,
+    mentionOrigine,
   };
 }

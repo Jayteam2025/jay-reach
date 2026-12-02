@@ -1364,7 +1364,7 @@ describe('listerFileDuJour', () => {
     const ctx = faux({
       'organization_settings': [],
       'jr:file_du_jour_campagne': [
-        { id: 'a1', status: 'scheduled', dispatched_at: null, scheduled_for: '2026-09-14T09:00:00Z', dispatch_after: null, channel: 'email', first_name: 'A', last_name: 'B', campagne_nom: 'C', etape: 0, expediteur: 'x@exemple.fr' },
+        { id: 'a1', status: 'scheduled', dispatched_at: null, scheduled_for: '2026-09-14T09:00:00Z', dispatch_after: null, channel: 'email', first_name: 'A', last_name: 'B', linkedin_url: 'https://www.linkedin.com/in/exemple-fictif', campagne_nom: 'C', etape: 0, expediteur: 'x@exemple.fr' },
         // F12 : « parti » se lit sur `delivered_at` (départ réel), pas la seule remise (`dispatched_at`).
         { id: 'a2', status: 'delivered', dispatched_at: '2026-09-14T08:00:00Z', delivered_at: '2026-09-14T08:05:00Z', scheduled_for: null, dispatch_after: null, channel: 'email', first_name: 'D', last_name: 'E', campagne_nom: 'C', etape: 1, expediteur: 'x@exemple.fr' },
       ],
@@ -1374,6 +1374,8 @@ describe('listerFileDuJour', () => {
     expect(r.prevus).toHaveLength(1);
     expect(r.partis).toHaveLength(1);
     expect(r.plafondDuJour).toBe(90);
+    expect(r.prevus[0]?.linkedinUrl).toBe('https://www.linkedin.com/in/exemple-fictif');
+    expect(r.partis[0]?.linkedinUrl).toBeNull();
   });
 
   it(

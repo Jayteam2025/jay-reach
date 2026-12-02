@@ -259,6 +259,7 @@ describe('relancerEnvoi', () => {
     expect(String(ecriture?.[0])).toMatch(/set status = 'scheduled', scheduled_for = now\(\), error = null/);
     expect(String(ecriture?.[0])).toMatch(/a\.organization_id = \$2/);
     expect(String(ecriture?.[0])).toMatch(/a\.status = 'failed'/);
+    expect(String(ecriture?.[0])).toMatch(/body_frozen_at = null/);
     expect(ecriture?.[1]).toEqual([actionId, 'org-1']);
   });
 
@@ -387,6 +388,10 @@ describe('apercuEnvoi', () => {
           score: 88,
           signal_titre: 'A commenté un post',
           score_reason: 'Correspond au persona cible',
+          body_override: null,
+          body_override_version: 0,
+          body_frozen_at: null,
+          message_body: null,
         },
       ],
       'jr:valeurs_contact\\b': [
@@ -430,8 +435,30 @@ describe('apercuEnvoi', () => {
       canal: 'email',
       heurePrevue: '2026-09-15T09:40:00.000Z',
       statut: 'pending_approval',
+      texteModifie: false,
+      retouchable: true,
+      version: 0,
+      mentionOrigine: null,
     });
   });
+
+  for (const [filePrise, attendu] of [[true, false], [false, true], [undefined, true]] as const) {
+    it(`retouchable suit la file prise : file_prise = ${String(filePrise)} -> ${String(attendu)}`, async () => {
+      const ctx = faux({
+        'jr:apercu_lire': [
+          {
+            id: actionId, status: 'scheduled', scheduled_for: null, contact_id: contactId, campaign_id: campagneId,
+            template_parent_id: null, rang: 0, channel: 'linkedin_message', locale: null, first_name: 'Karim', last_name: null,
+            job_title: null, entreprise: null, expediteur: null, score: null, signal_titre: null, score_reason: null,
+            body_override: null, body_override_version: 0, body_frozen_at: null, message_body: 'Bonjour',
+            ...(filePrise === undefined ? {} : { file_prise: filePrise }),
+          },
+        ],
+      });
+      const r = await apercuEnvoi(ctx, { actionId });
+      expect(r.retouchable).toBe(attendu);
+    });
+  }
 
   it('signale les variables sans valeur (C5) sans bloquer l’aperçu', async () => {
     const ctx = faux({
@@ -454,6 +481,10 @@ describe('apercuEnvoi', () => {
           score: null,
           signal_titre: null,
           score_reason: null,
+          body_override: null,
+          body_override_version: 0,
+          body_frozen_at: null,
+          message_body: null,
         },
       ],
       'jr:valeurs_contact\\b': [
@@ -508,6 +539,10 @@ describe('apercuEnvoi', () => {
           score: null,
           signal_titre: null,
           score_reason: null,
+          body_override: null,
+          body_override_version: 0,
+          body_frozen_at: null,
+          message_body: null,
         },
       ],
       'jr:valeurs_contact\\b': [],
@@ -541,6 +576,10 @@ describe('apercuEnvoi', () => {
           score: null,
           signal_titre: null,
           score_reason: null,
+          body_override: null,
+          body_override_version: 0,
+          body_frozen_at: null,
+          message_body: null,
         },
       ],
       'jr:valeurs_contact\\b': [],
@@ -549,5 +588,107 @@ describe('apercuEnvoi', () => {
     expect(r.canal).toBe('linkedin_invite');
     expect(r.etapeCode).toBe('invitation_linkedin');
     expect(r.etapePosition).toBe(1);
+  });
+
+  const ligneRetouche = {
+    id: actionId,
+    enrollment_id: '44444444-4444-4444-4444-444444444444',
+    status: 'scheduled',
+    scheduled_for: null,
+    contact_id: contactId,
+    campaign_id: campagneId,
+    template_parent_id: 'tpl-1',
+    rang: 0,
+    channel: 'email',
+    locale: 'fr',
+    first_name: 'Nadia',
+    last_name: null,
+    job_title: null,
+    entreprise: null,
+    expediteur: null,
+    score: null,
+    signal_titre: null,
+    score_reason: null,
+    body_override: null,
+    body_override_version: 0,
+    body_frozen_at: null,
+    message_body: null,
+  };
+  const gabaritRetouche = {
+    'jr:apercu_gabarit': [{ body: 'Corps du modèle.', subject: 'Objet', name: 'Gabarit' }],
+    'jr:valeurs_contact\\b': [],
+  };
+
+  it('rend la retouche à la place du modèle et signale texteModifie, version, retouchable', async () => {
+    const ctx = faux({
+      ...gabaritRetouche,
+      'jr:apercu_lire': [{ ...ligneRetouche, body_override: 'Texte retouché.', body_override_version: 2 }],
+    });
+    const r = await apercuEnvoi(ctx, { actionId });
+    expect(r.corps).toBe('Texte retouché.');
+    expect(r.texteModifie).toBe(true);
+    expect(r.version).toBe(2);
+    expect(r.retouchable).toBe(true);
+  });
+
+  it('un envoi gelé n’est pas retouchable', async () => {
+    const ctx = faux({
+      ...gabaritRetouche,
+      'jr:apercu_lire': [{ ...ligneRetouche, body_frozen_at: new Date('2026-12-02T10:00:00Z') }],
+    });
+    const r = await apercuEnvoi(ctx, { actionId });
+    expect(r.retouchable).toBe(false);
+    expect(r.texteModifie).toBe(false);
+    expect(r.corps).toBe('Corps du modèle.');
+  });
+
+  it('message LinkedIn : sans retouche, le corps est payload.messageBody déjà rendu', async () => {
+    const ctx = faux({
+      ...gabaritRetouche,
+      'jr:apercu_lire': [{ ...ligneRetouche, channel: 'linkedin_message', message_body: 'Message déjà rendu.' }],
+    });
+    const r = await apercuEnvoi(ctx, { actionId });
+    expect(r.corps).toBe('Message déjà rendu.');
+    expect(r.texteModifie).toBe(false);
+    expect(r.mentionOrigine).toBeNull();
+  });
+
+  it('message LinkedIn : la retouche l’emporte sur payload.messageBody', async () => {
+    const ctx = faux({
+      ...gabaritRetouche,
+      'jr:apercu_lire': [{ ...ligneRetouche, channel: 'linkedin_message', message_body: 'Déjà rendu.', body_override: 'Retouché.' }],
+    });
+    expect((await apercuEnvoi(ctx, { actionId })).corps).toBe('Retouché.');
+  });
+
+  it('email : la mention d’origine s’applique (premier email, personne née d’un engageur), dans la langue du corps', async () => {
+    const ctx = faux({
+      ...gabaritRetouche,
+      'jr:apercu_lire': [ligneRetouche],
+      premier_email: [{ locale: 'nl', ne_de_l_engageur: true, premier_email: true }],
+    });
+    const r = await apercuEnvoi(ctx, { actionId });
+    expect(r.mentionOrigine).toEqual({ locale: 'fr' });
+    const appel = appelsDe(ctx).find((a) => /premier_email/.test(String(a[0])));
+    expect(appel?.[1]).toEqual(['org-1', ligneRetouche.enrollment_id]);
+  });
+
+  it('email : pas de mention quand un email est déjà parti ou que la fiche n’est pas née de l’engageur', async () => {
+    for (const ligneMention of [
+      { locale: 'fr', ne_de_l_engageur: true, premier_email: false },
+      { locale: 'fr', ne_de_l_engageur: false, premier_email: true },
+      { locale: 'fr', ne_de_l_engageur: null, premier_email: true },
+    ]) {
+      const ctx = faux({ ...gabaritRetouche, 'jr:apercu_lire': [ligneRetouche], premier_email: [ligneMention] });
+      expect((await apercuEnvoi(ctx, { actionId })).mentionOrigine).toBeNull();
+    }
+  });
+
+  it('un email ignore payload.messageBody et rend le modèle', async () => {
+    const ctx = faux({
+      ...gabaritRetouche,
+      'jr:apercu_lire': [{ ...ligneRetouche, message_body: 'Ne doit pas servir.' }],
+    });
+    expect((await apercuEnvoi(ctx, { actionId })).corps).toBe('Corps du modèle.');
   });
 });

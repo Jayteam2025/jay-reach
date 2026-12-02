@@ -9,6 +9,7 @@ import { BoutonChercherEmail } from './BoutonChercherEmail';
 import { BoutonEcarterContact } from './BoutonEcarterContact';
 import { BoutonReessayer } from './BoutonReessayer';
 import { BoutonReporterEnvoi } from './BoutonReporterEnvoi';
+import { NomVersLinkedin } from './NomVersLinkedin';
 
 /** Ligne affichée par `TableFileDuJour` : `EnvoiPrevu` + le texte d'étape déjà traduit (l'appelant a accès à `t()`). */
 export interface LigneTableFileDuJour extends EnvoiPrevu {
@@ -61,6 +62,8 @@ export interface TableFileDuJourLibelles {
   etat: Record<EtatEnvoi, string>;
   livraisonEnAttente: string;
   relire: string;
+  /** Puce « Texte modifié » : l'opérateur a retouché le texte de cet envoi. */
+  texteModifie: string;
   reporter: string;
   ecarter: string;
   reessayer: string;
@@ -76,6 +79,8 @@ export interface TableFileDuJourLibelles {
   postARelire: string;
   /** Mène à l'onglet Posts de la campagne, là où la relecture se fait. */
   relirePost: string;
+  /** Libellé accessible du lien du nom vers LinkedIn (« Profil LinkedIn de X, nouvel onglet »). */
+  lienLinkedin: (nom: string) => string;
 }
 
 /**
@@ -102,6 +107,19 @@ export const TON_ETAT: Record<EtatEnvoi, PuceTon> = {
 /** États pour lesquels l'envoi n'est pas encore parti — Relire/Reporter/Écarter ont un sens. */
 const ETATS_A_VENIR = new Set<EtatEnvoi>(['scheduled', 'pending_approval', 'approved']);
 
+/** Canaux dont l'envoi porte un texte à relire (et à retoucher) : une invitation LinkedIn part sans note. */
+const RELISIBLES = new Set<string>(['email', 'linkedin_message']);
+
+/**
+ * « Relire » est la seule entrée vers l'approbation (`TiroirRelecture`) : tout envoi `pending_approval` l'offre,
+ * quel que soit le canal (invitation, courrier compris). Un envoi à venir hors approbation ne se relit que s'il
+ * porte un texte (email, message LinkedIn).
+ */
+export function afficherRelire(etat: EtatEnvoi, canalReel: string | undefined): boolean {
+  if (etat === 'pending_approval') return true;
+  return ETATS_A_VENIR.has(etat) && canalReel !== undefined && RELISIBLES.has(canalReel);
+}
+
 function LigneEnvoiRendue({
   envoi,
   organisationId,
@@ -126,7 +144,7 @@ function LigneEnvoiRendue({
         <div className="jr-qui">
           <Avatar nom={envoi.contactNom} canal={envoi.canal} />
           <span>
-            <b>{envoi.contactNom}</b>
+            <NomVersLinkedin nom={envoi.contactNom} linkedinUrl={envoi.linkedinUrl ?? null} libelleLien={libelles.lienLinkedin(envoi.contactNom)} />
             <small>{envoi.campagneNom ?? ''}</small>
           </span>
         </div>
@@ -142,6 +160,7 @@ function LigneEnvoiRendue({
         <Puce ton={TON_ETAT[etat]} point>
           {libelles.etat[etat]}
         </Puce>
+        {envoi.texteModifie && ETATS_A_VENIR.has(etat) && <Puce ton="accent">{libelles.texteModifie}</Puce>}
         {etat === 'dispatched' && (
           <small className="jr-secondaire jr-detail-ligne avec-marge">{libelles.livraisonEnAttente}</small>
         )}
@@ -169,7 +188,7 @@ function LigneEnvoiRendue({
           />
         ) : ETATS_A_VENIR.has(etat) ? (
           <span className="jr-actions-en-ligne">
-            {etat === 'pending_approval' && (
+            {afficherRelire(etat, envoi.canalReel) && (
               <Link href={`?relire=${envoi.id}`} className="jr-bouton petit">
                 {libelles.relire}
               </Link>
