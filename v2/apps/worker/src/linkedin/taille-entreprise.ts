@@ -66,10 +66,13 @@ export function urlComptageVentes(companyId: string): string {
 const Ligne = z.object({ $type: z.string().optional() }).passthrough();
 const Reponse = z.object({ included: z.array(Ligne) }).passthrough();
 
+/** Ce que les deux fonctions réseau demandent d'un pilote : une seule méthode. */
+type PiloteDeRequete = Pick<Pilote, 'requete'>;
+
 const Date_ = z.object({ year: z.number(), month: z.number().optional() }).passthrough();
 const Poste = z
   .object({
-    timePeriod: z.object({ startDate: Date_.optional(), endDate: Date_.optional() }).passthrough(),
+    timePeriod: z.object({ startDate: Date_.optional(), endDate: Date_.nullish() }).passthrough(),
     companyUrn: z.string().optional(),
     company: z
       .object({ employeeCountRange: z.object({ start: z.number(), end: z.number().optional() }).passthrough().optional() })
@@ -93,13 +96,16 @@ export function lireEmployeur(corps: unknown): Employeur | { inconnue: 'sans_pos
   const rep = Reponse.safeParse(corps);
   if (!rep.success) throw new ErreurTaille('reponse_non_comprise', 'La liste des postes n’est pas lisible.');
 
-  const postes = rep.data.included
-    .filter((l) => l.$type?.endsWith('.Position'))
-    .flatMap((l) => {
-      const p = Poste.safeParse(l);
-      return p.success ? [p.data] : [];
-    })
-    .filter((p) => p.timePeriod.endDate === undefined);
+  const lignesPoste = rep.data.included.filter((l) => l.$type?.endsWith('.Position'));
+  const lisibles = lignesPoste.flatMap((l) => {
+    const p = Poste.safeParse(l);
+    return p.success ? [p.data] : [];
+  });
+  // Des postes présents mais aucun lisible : la forme a changé, ce n'est pas « sans emploi ».
+  if (lignesPoste.length > 0 && lisibles.length === 0) {
+    throw new ErreurTaille('reponse_non_comprise', 'Aucun poste n’est lisible.');
+  }
+  const postes = lisibles.filter((p) => p.timePeriod.endDate == null);
   // `sort` est stable : à date égale, l'ordre de la réponse tranche.
   const actuel = [...postes].sort((a, b) => moisDeDebut(b) - moisDeDebut(a))[0];
   if (!actuel) return { inconnue: 'sans_poste_en_cours' };
@@ -124,32 +130,28 @@ export function lireEmployeur(corps: unknown): Employeur | { inconnue: 'sans_pos
   };
 }
 
-/** Premier `totalResultCount` du corps, dans l'ordre de lecture (celui de la recherche). */
-function premierTotal(noeud: unknown): unknown {
-  if (Array.isArray(noeud)) {
-    for (const n of noeud) {
-      const t = premierTotal(n);
-      if (t !== undefined) return t;
-    }
-    return undefined;
-  }
-  if (noeud !== null && typeof noeud === 'object') {
-    if ('totalResultCount' in noeud) return (noeud as { totalResultCount: unknown }).totalResultCount;
-    for (const v of Object.values(noeud)) {
-      const t = premierTotal(v);
-      if (t !== undefined) return t;
-    }
-  }
-  return undefined;
-}
+/** Chemin mesuré le 02/12/2026 ; aucun repli : un total lu ailleurs pourrait être faux. */
+const ReponseComptage = z
+  .object({
+    data: z
+      .object({
+        data: z
+          .object({
+            searchDashClustersByAll: z
+              .object({ metadata: z.object({ totalResultCount: z.number().int().nonnegative() }).passthrough() })
+              .passthrough(),
+          })
+          .passthrough(),
+      })
+      .passthrough(),
+  })
+  .passthrough();
 
 export function lireNombreVentes(statut: number, corps: unknown): number {
   if (statut < 200 || statut >= 300) throw new ErreurTaille('comptage_illisible', `Le comptage a répondu ${statut}.`);
-  const total = premierTotal(corps);
-  if (typeof total !== 'number' || !Number.isInteger(total) || total < 0) {
-    throw new ErreurTaille('comptage_illisible', 'Le comptage ne porte pas de totalResultCount lisible.');
-  }
-  return total;
+  const lu = ReponseComptage.safeParse(corps);
+  if (!lu.success) throw new ErreurTaille('comptage_illisible', 'Le comptage ne porte pas de totalResultCount lisible.');
+  return lu.data.data.data.searchDashClustersByAll.metadata.totalResultCount;
 }
 
 function leverFriction(statut: number): void {
@@ -175,7 +177,7 @@ function analyser(corps: string, motif: 'reponse_non_comprise' | 'comptage_illis
   }
 }
 
-export async function releverEmployeur(pilote: Pilote, nomPublic: string) {
+export async function releverEmployeur(pilote: PiloteDeRequete, nomPublic: string) {
   const rep = await pilote.requete(urlPositionGroups(nomPublic), ENTETES_VOYAGER);
   if (rep.statut < 200 || rep.statut >= 300) {
     leverFriction(rep.statut);
@@ -184,7 +186,7 @@ export async function releverEmployeur(pilote: Pilote, nomPublic: string) {
   return lireEmployeur(analyser(rep.corps, 'reponse_non_comprise'));
 }
 
-export async function compterVentes(pilote: Pilote, companyId: string): Promise<number> {
+export async function compterVentes(pilote: PiloteDeRequete, companyId: string): Promise<number> {
   const rep = await pilote.requete(urlComptageVentes(companyId), ENTETES_VOYAGER);
   if (rep.statut < 200 || rep.statut >= 300) {
     leverFriction(rep.statut);

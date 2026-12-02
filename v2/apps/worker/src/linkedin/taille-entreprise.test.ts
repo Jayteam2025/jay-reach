@@ -116,6 +116,39 @@ describe('lireEmployeur', () => {
     expect(lireEmployeur(corps)).toMatchObject({ tranche: { min: 10001, max: null } });
   });
 
+  it('un poste sans timePeriod ne devient pas « sans poste en cours »', () => {
+    const corps = variante('positionGroups-deux-postes.json', (inc) =>
+      inc.map((l) => {
+        if (!estPosition(l)) return l;
+        const { timePeriod: _t, ...reste } = l;
+        return reste;
+      }),
+    );
+    expect(() => lireEmployeur(corps)).toThrow(expect.objectContaining({ motif: 'reponse_non_comprise' }));
+  });
+
+  it('un poste en cours illisible parmi des postes lisibles ne les fait pas disparaitre', () => {
+    const corps = variante('positionGroups-deux-postes.json', (inc) =>
+      inc.map((l) => (estPosition(l) && !enCours(l) && l === inc.find((x) => estPosition(x) && !enCours(x)) ? { ...l, timePeriod: 'x' } : l)),
+    );
+    expect(lireEmployeur(corps)).toMatchObject({ companyId: '7001' });
+  });
+
+  it('endDate null vaut poste en cours', () => {
+    const corps = variante('positionGroups-deux-postes.json', (inc) =>
+      inc.map((l) => (enCours(l) ? { ...l, timePeriod: { ...Periode.parse(l.timePeriod), endDate: null } } : l)),
+    );
+    expect(lireEmployeur(corps)).toMatchObject({ companyId: '7001' });
+  });
+
+  it('une reponse sans included leve reponse_non_comprise', () => {
+    expect(() => lireEmployeur({ data: {} })).toThrow(expect.objectContaining({ motif: 'reponse_non_comprise' }));
+  });
+
+  it('included vide (forme valide, aucun poste) reste sans_poste_en_cours', () => {
+    expect(lireEmployeur({ data: {}, included: [] })).toEqual({ inconnue: 'sans_poste_en_cours' });
+  });
+
   it('un corps non compris leve reponse_non_comprise', () => {
     for (const corps of [{}, null, 'texte', { included: 3 }]) {
       expect(() => lireEmployeur(corps)).toThrow(ErreurTaille);
@@ -129,8 +162,18 @@ describe('lireNombreVentes', () => {
     expect(lireNombreVentes(200, charger('comptage-ventes.json'))).toBe(95);
   });
 
+  const corpsComptage = (total: unknown): unknown => ({ data: { data: { searchDashClustersByAll: { metadata: { totalResultCount: total } } } } });
+
   it('un vrai zero reste un zero', () => {
-    expect(lireNombreVentes(200, { data: { data: { x: { metadata: { totalResultCount: 0 } } } } })).toBe(0);
+    expect(lireNombreVentes(200, corpsComptage(0))).toBe(0);
+  });
+
+  it('un totalResultCount ailleurs, meme en premier, est ignore', () => {
+    const leurre = { included: [{ totalResultCount: 1 }], ...Ligne.parse(charger('comptage-ventes.json')) };
+    expect(Object.keys(leurre)[0]).toBe('included');
+    expect(lireNombreVentes(200, leurre)).toBe(95);
+    // Sans le chemin mesure, un leurre seul ne donne rien : pas de repli en profondeur.
+    expect(() => lireNombreVentes(200, { included: [{ totalResultCount: 1 }] })).toThrow(expect.objectContaining({ motif: 'comptage_illisible' }));
   });
 
   it('un queryId mort (500) leve comptage_illisible', () => {
@@ -140,7 +183,7 @@ describe('lireNombreVentes', () => {
   });
 
   it('un compte absent ou invalide leve comptage_illisible, jamais 0', () => {
-    for (const corps of [{ data: {} }, null, 'x', { totalResultCount: '95' }, { totalResultCount: -1 }, { totalResultCount: 1.5 }]) {
+    for (const corps of [{ data: {} }, null, 'x', { totalResultCount: 95 }, corpsComptage('95'), corpsComptage(-1), corpsComptage(1.5), corpsComptage(undefined)]) {
       expect(() => lireNombreVentes(200, corps)).toThrow(expect.objectContaining({ motif: 'comptage_illisible' }));
     }
   });
@@ -161,14 +204,14 @@ describe('adresses', () => {
   });
 });
 
-function pilote(reponse: { statut: number; corps: string }): { p: Pilote; appels: { url: string; entetes: unknown }[] } {
+function pilote(reponse: { statut: number; corps: string }): { p: Pick<Pilote, 'requete'>; appels: { url: string; entetes: unknown }[] } {
   const appels: { url: string; entetes: unknown }[] = [];
-  const p = {
-    requete: async (url: string, entetes?: Record<string, string>) => {
+  const p: Pick<Pilote, 'requete'> = {
+    requete: async (url, entetes) => {
       appels.push({ url, entetes });
       return reponse;
     },
-  } as unknown as Pilote;
+  };
   return { p, appels };
 }
 
