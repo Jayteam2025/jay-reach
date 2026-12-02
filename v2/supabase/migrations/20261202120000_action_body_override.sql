@@ -18,3 +18,6 @@ alter table public.actions add constraint actions_body_override_check
     and btrim(body_override, E' \t\r\n') <> ''
     and char_length(body_override) <= case channel when 'linkedin_message' then 8000 else 20000 end
   ));
+
+-- Jointure et suppression en cascade sur auth.users : sans index, chaque suppression d'utilisateur parcourt actions.
+create index if not exists actions_body_override_by_idx on public.actions (body_override_by);
