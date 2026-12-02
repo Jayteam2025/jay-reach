@@ -1,7 +1,14 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import fr from '@jay-reach/i18n/messages/fr.json';
-import { TYPES_LINKEDIN_COLLECTES } from '@jay-reach/core';
+import {
+  TYPES_LINKEDIN_COLLECTES,
+  configLinkedInChangementPoste,
+  configLinkedInConcurrent,
+  configLinkedInCreateur,
+  configLinkedInMotsCles,
+  configLinkedInPost,
+} from '@jay-reach/core';
 import {
   ChampsSourceLinkedIn,
   champsLinkedInValides,
@@ -28,6 +35,8 @@ const VIDE: EtatChampsLinkedIn = {
   sujets: '',
   intitulesExclus: '',
   intitulesObligatoires: '',
+  taillesCategories: [],
+  minCommerciaux: '',
 };
 
 describe('source « posts d’un concurrent »', () => {
@@ -305,5 +314,123 @@ describe('les types collectes par le serveur', () => {
       expect(TYPES_LINKEDIN_COLLECTES.includes(type)).toBe(true);
       expect(champsLinkedInValides(type, { ...VIDE, urlPost: 'x', pagesConcurrentes: 'x', profilsCreateurs: 'x', sujets: 'x', garderReagi: true })).toBe(true);
     }
+  });
+});
+
+describe('réglage « taille d’entreprise »', () => {
+  const TYPES: TypeLinkedIn[] = [
+    'linkedin_post_engagers',
+    'linkedin_competitor_posts',
+    'linkedin_creator_posts',
+    'linkedin_keywords',
+    'linkedin_job_change',
+  ];
+  const rempli: EtatChampsLinkedIn = {
+    ...VIDE,
+    urlPost: 'https://www.linkedin.com/posts/une-personne_un-post-activity-1234567890-abcd',
+    pagesConcurrentes: 'https://www.linkedin.com/company/une-page/',
+    profilsCreateurs: 'https://www.linkedin.com/in/une-personne/',
+    sujets: 'CRM commercial',
+    garderReagi: true,
+  };
+
+  it('rien de coché et minimum vide : pas de clé taille', () => {
+    for (const type of TYPES) expect('taille' in construireConfigLinkedIn(type, rempli)).toBe(false);
+  });
+
+  it('émet les catégories cochées et le minimum', () => {
+    const config = construireConfigLinkedIn('linkedin_keywords', {
+      ...rempli,
+      taillesCategories: ['pme', 'eti'],
+      minCommerciaux: '3',
+    });
+    expect(config.taille).toEqual({ categories: ['pme', 'eti'], minCommerciaux: 3 });
+  });
+
+  it('les quatre catégories cochées et minimum vide : pas de réglage', () => {
+    const config = construireConfigLinkedIn('linkedin_job_change', {
+      ...rempli,
+      taillesCategories: ['tpe', 'pme', 'eti', 'grand_compte'],
+    });
+    expect('taille' in config).toBe(false);
+  });
+
+  it('un minimum vide, zéro ou non entier vaut « aucun minimum »', () => {
+    for (const saisie of ['', '  ', '0', '-2', '2.5', 'abc']) {
+      const config = construireConfigLinkedIn('linkedin_keywords', { ...rempli, taillesCategories: ['pme'], minCommerciaux: saisie });
+      expect(config.taille).toEqual({ categories: ['pme'] });
+    }
+    expect('taille' in construireConfigLinkedIn('linkedin_keywords', { ...rempli, minCommerciaux: '0' })).toBe(false);
+  });
+
+  it('un minimum seul suffit, et les catégories sortent dans l’ordre canonique', () => {
+    expect(construireConfigLinkedIn('linkedin_keywords', { ...rempli, minCommerciaux: '5' }).taille).toEqual({ minCommerciaux: 5 });
+    const config = construireConfigLinkedIn('linkedin_keywords', { ...rempli, taillesCategories: ['eti', 'tpe'] });
+    expect(config.taille).toEqual({ categories: ['tpe', 'eti'] });
+  });
+
+  it('la config produite passe le schéma de chaque type LinkedIn', () => {
+    const schemas = {
+      linkedin_post_engagers: configLinkedInPost,
+      linkedin_competitor_posts: configLinkedInConcurrent,
+      linkedin_creator_posts: configLinkedInCreateur,
+      linkedin_keywords: configLinkedInMotsCles,
+      linkedin_job_change: configLinkedInChangementPoste,
+    };
+    for (const type of TYPES) {
+      const config = construireConfigLinkedIn(type, { ...rempli, taillesCategories: ['pme', 'eti'], minCommerciaux: '3' });
+      expect(schemas[type].safeParse(config).success).toBe(true);
+    }
+  });
+
+  it('relire une config existante pré-remplit les cases et le nombre', () => {
+    const etat = etatChampsLinkedInDepuisConfig({ taille: { categories: ['pme', 'eti'], minCommerciaux: 3 } });
+    expect(etat.taillesCategories).toEqual(['pme', 'eti']);
+    expect(etat.minCommerciaux).toBe('3');
+    const sans = etatChampsLinkedInDepuisConfig({ sujets: ['x'] });
+    expect(sans.taillesCategories).toEqual([]);
+    expect(sans.minCommerciaux).toBe('');
+  });
+
+  it('le formulaire rendu montre quatre cases, le champ nombre étiqueté et son aide reliée', () => {
+    const d = fr.campagne.sources.drawer;
+    const html = renderToStaticMarkup(
+      <ChampsSourceLinkedIn
+        providerId="linkedin_keywords"
+        etat={{ ...VIDE, taillesCategories: ['pme'], minCommerciaux: '4' }}
+        onChange={() => undefined}
+        libelles={{
+          postUrl: d.postUrl,
+          keepPeople: d.keepPeople,
+          commented: d.commented,
+          reacted: d.reacted,
+          postOneCampaign: d.postOneCampaign,
+          competitorPages: d.competitorPages,
+          competitorPagesHint: d.competitorPagesHint,
+          creatorProfiles: d.creatorProfiles,
+          creatorProfilesHint: d.creatorProfilesHint,
+          topics: d.topics,
+          topicsHint: d.topicsHint,
+          jobChangeHint: d.jobChangeHint,
+          excludedTitles: d.excludedTitles,
+          excludedTitlesHint: d.excludedTitlesHint,
+          requiredTitles: d.requiredTitles,
+          requiredTitlesHint: d.requiredTitlesHint,
+          taille: {
+            titre: d.sizeTitle,
+            categories: { tpe: d.sizeTpe, pme: d.sizePme, eti: d.sizeEti, grand_compte: d.sizeGrandCompte },
+            minCommerciaux: d.sizeMinSales,
+            aide: d.sizeHint,
+          },
+        }}
+      />,
+    );
+    expect((html.match(/role="checkbox"/g) ?? []).length).toBe(4);
+    expect(html).toContain('Grand compte');
+    expect(html).toContain(d.sizeMinSales);
+    expect(html).toContain('value="4"');
+    expect(html).toContain('aria-describedby="linkedin-taille-aide"');
+    expect(html).toContain('id="linkedin-taille-aide"');
+    expect(html).toContain(d.sizeHint);
   });
 });

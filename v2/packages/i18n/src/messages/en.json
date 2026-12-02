@@ -889,7 +889,14 @@
         "excludedTitles": "Job titles to exclude",
         "excludedTitlesHint": "Anyone whose title contains one of these terms is dropped before any scoring, so at no cost. Separate with commas. Prefer a precise term: “consultant” would also drop “Director, former consultant”.",
         "requiredTitles": "Required job titles",
-        "requiredTitlesHint": "If you list any, only people whose title contains one of them are kept. Leave empty to filter with the list above only."
+        "requiredTitlesHint": "If you list any, only people whose title contains one of them are kept. Leave empty to filter with the list above only.",
+        "sizeTitle": "Company size",
+        "sizeTpe": "Micro (TPE)",
+        "sizePme": "SME (PME)",
+        "sizeEti": "Mid-cap (ETI)",
+        "sizeGrandCompte": "Large account",
+        "sizeMinSales": "Minimum number of salespeople",
+        "sizeHint": "Measured on LinkedIn for each person kept. An unreadable size never causes someone to be excluded."
       }
     },
     "sequence": {

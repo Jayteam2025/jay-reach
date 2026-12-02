@@ -889,7 +889,14 @@
         "excludedTitles": "Intitulés à écarter",
         "excludedTitlesHint": "Une personne dont l'intitulé contient l'un de ces termes est écartée avant tout scoring, donc sans rien coûter. Séparez par des virgules. Préférez un terme précis : « consultant » écarterait aussi « Directeur, ancien consultant ».",
         "requiredTitles": "Intitulés obligatoires",
-        "requiredTitlesHint": "Si vous en indiquez, seules les personnes dont l'intitulé contient l'un d'eux sont gardées. Laissez vide pour n'écarter que par la liste du dessus."
+        "requiredTitlesHint": "Si vous en indiquez, seules les personnes dont l'intitulé contient l'un d'eux sont gardées. Laissez vide pour n'écarter que par la liste du dessus.",
+        "sizeTitle": "Taille d'entreprise",
+        "sizeTpe": "TPE",
+        "sizePme": "PME",
+        "sizeEti": "ETI",
+        "sizeGrandCompte": "Grand compte",
+        "sizeMinSales": "Minimum de commerciaux",
+        "sizeHint": "Mesurée sur LinkedIn pour chaque personne retenue. Une taille illisible ne fait jamais écarter."
       }
     },
     "sequence": {

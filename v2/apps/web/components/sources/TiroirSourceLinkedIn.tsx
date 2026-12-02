@@ -180,6 +180,17 @@ export function TiroirSourceLinkedIn({ campagneId, providerId, source, personas 
             excludedTitlesHint: t('drawer.excludedTitlesHint'),
             requiredTitles: t('drawer.requiredTitles'),
             requiredTitlesHint: t('drawer.requiredTitlesHint'),
+            taille: {
+              titre: t('drawer.sizeTitle'),
+              categories: {
+                tpe: t('drawer.sizeTpe'),
+                pme: t('drawer.sizePme'),
+                eti: t('drawer.sizeEti'),
+                grand_compte: t('drawer.sizeGrandCompte'),
+              },
+              minCommerciaux: t('drawer.sizeMinSales'),
+              aide: t('drawer.sizeHint'),
+            },
             persona: t('drawer.persona'),
             personaChoisir: t('drawer.personaChoisir'),
           }}

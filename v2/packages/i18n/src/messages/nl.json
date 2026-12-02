@@ -889,7 +889,14 @@
         "excludedTitles": "Functietitels om uit te sluiten",
         "excludedTitlesHint": "Wie een van deze termen in zijn functietitel heeft, valt af vóór elke scoring, dus zonder kosten. Scheid met komma's. Kies een precieze term: “consultant” zou ook “Directeur, voormalig consultant” laten afvallen.",
         "requiredTitles": "Verplichte functietitels",
-        "requiredTitlesHint": "Vul je er in, dan worden alleen mensen bewaard met een van deze termen in hun functietitel. Laat leeg om alleen met de lijst hierboven te filteren."
+        "requiredTitlesHint": "Vul je er in, dan worden alleen mensen bewaard met een van deze termen in hun functietitel. Laat leeg om alleen met de lijst hierboven te filteren.",
+        "sizeTitle": "Bedrijfsgrootte",
+        "sizeTpe": "Micro (TPE)",
+        "sizePme": "KMO (PME)",
+        "sizeEti": "Middelgroot (ETI)",
+        "sizeGrandCompte": "Grootaccount",
+        "sizeMinSales": "Minimum aantal verkopers",
+        "sizeHint": "Gemeten op LinkedIn voor elke bewaarde persoon. Een onleesbare grootte leidt nooit tot uitsluiting."
       }
     },
     "sequence": {
