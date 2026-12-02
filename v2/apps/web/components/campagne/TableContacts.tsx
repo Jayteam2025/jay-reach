@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import type { ContactCampagne, StatutContactCampagne } from '@jay-reach/core';
+import type { CategorieTaille, ContactCampagne, StatutContactCampagne } from '@jay-reach/core';
 import { Avatar, Puce, Table } from '../ui';
 import type { PuceTon } from '../ui';
 import { BoutonChercherEmail } from './BoutonChercherEmail';
@@ -46,6 +46,8 @@ export interface TableContactsLibelles {
   colonneAction: string;
   emailVerifie: string;
   emailATrouver: string;
+  /** Étiquette courte de la catégorie de taille estimée, à côté de l'entreprise. */
+  taille: Record<CategorieTaille, string>;
   sansEtape: string;
   statut: Record<StatutContactCampagne, string>;
   chercherEmail: string;
@@ -180,7 +182,7 @@ export function TableContacts({
               <span>
                 <NomVersLinkedin nom={ligne.nom} linkedinUrl={ligne.linkedinUrl} libelleLien={libelles.lienLinkedin(ligne.nom)} />
                 <small>
-                  {[ligne.poste, ligne.entreprise].filter(Boolean).join(' · ') || '—'}
+                  {[ligne.poste, ligne.entreprise, ligne.categorieTaille ? libelles.taille[ligne.categorieTaille] : null].filter(Boolean).join(' · ') || '—'}
                 </small>
               </span>
             </div>

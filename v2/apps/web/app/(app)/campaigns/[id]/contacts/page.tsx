@@ -171,6 +171,7 @@ export default async function CampagneContactsPage({
             colonneAction: t('contacts.columns.status'),
             emailVerifie: t('contacts.email.verified'),
             emailATrouver: t('contacts.email.toFind'),
+            taille: { tpe: t('contacts.size.tpe'), pme: t('contacts.size.pme'), eti: t('contacts.size.eti'), grand_compte: t('contacts.size.grand_compte') },
             sansEtape: t('contacts.noStep'),
             statut: libellesStatut,
             chercherEmail: t('contacts.actions.enrich'),

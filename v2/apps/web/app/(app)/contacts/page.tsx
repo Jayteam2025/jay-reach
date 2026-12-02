@@ -325,6 +325,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
                 colonneAction: t('columns.status'),
                 emailVerifie: t('email.verified'),
                 emailATrouver: t('email.toFind'),
+                taille: { tpe: t('size.tpe'), pme: t('size.pme'), eti: t('size.eti'), grand_compte: t('size.grand_compte') },
                 sansEtape: t('noStep'),
                 statut: libellesStatut,
                 chercherEmail: t('actions.enrich'),

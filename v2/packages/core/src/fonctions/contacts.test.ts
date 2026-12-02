@@ -16,6 +16,7 @@ import {
   SQL_CONTACTS_GLOBAUX,
   listerEntreprises,
   nePlusContacter,
+  tailleDeFiche,
 } from './contacts.js';
 
 /** Même convention que `campagnes.test.ts`/`file-du-jour.test.ts` : un motif (tag `/* jr:nom *\/` ou fragment unique) associé aux lignes à renvoyer. */
@@ -1123,5 +1124,63 @@ describe('exporterCsv', () => {
     const appels = appelsDe(ctx);
     expect(appels).toHaveLength(1);
     expect(appels[0]!.params.slice(-2)).toEqual([0, 5000]);
+  });
+});
+
+describe('tailleDeFiche', () => {
+  const base: Parameters<typeof tailleDeFiche>[0] = {
+    id: contactId, first_name: null, last_name: null, job_title: null, email: null, email_status: 'unknown',
+    linkedin_url: null, photo_url: null, account_id: accountId, source_signal_id: null, status: 'active',
+    entreprise: 'Atelier Exemple', ville: null, compte_linkedin_url: 'https://www.linkedin.com/company/exemple',
+    compte_taille_statut: null, compte_taille_motif: null, compte_taille_min: null, compte_taille_max: null,
+    compte_commerciaux: null, compte_taille_mesuree_le: null, contact_taille_statut: null, contact_taille_motif: null,
+  };
+
+  it('rien à afficher sans statut de taille ni sur le compte ni sur le contact', () => {
+    expect(tailleDeFiche(base)).toBeNull();
+  });
+
+  it('calcule la catégorie depuis la borne basse de la tranche', () => {
+    const t = tailleDeFiche({ ...base, compte_taille_statut: 'mesuree', compte_taille_min: 51, compte_taille_max: 200, compte_commerciaux: 33, compte_taille_mesuree_le: '2026-12-02T10:00:00.000Z' });
+    expect(t).toMatchObject({ statut: 'mesuree', categorie: 'pme', tranche: { min: 51, max: 200 }, commerciaux: 33, mesureeLe: '2026-12-02T10:00:00.000Z' });
+    expect(t?.entreprise).toEqual({ nom: 'Atelier Exemple', urlLinkedIn: 'https://www.linkedin.com/company/exemple' });
+  });
+
+  it('une tranche ouverte garde max nul', () => {
+    const t = tailleDeFiche({ ...base, compte_taille_statut: 'mesuree', compte_taille_min: 10001, compte_taille_max: null });
+    expect(t).toMatchObject({ categorie: 'grand_compte', tranche: { min: 10001, max: null } });
+  });
+
+  it('commerciaux nul reste nul (jamais 0) et la date Date devient ISO', () => {
+    const t = tailleDeFiche({ ...base, compte_taille_statut: 'mesuree', compte_taille_min: 11, compte_taille_max: 50, compte_taille_motif: 'comptage_illisible', compte_taille_mesuree_le: new Date('2026-12-02T10:00:00.000Z') });
+    expect(t?.commerciaux).toBeNull();
+    expect(t?.motif).toBe('comptage_illisible');
+    expect(t?.mesureeLe).toBe('2026-12-02T10:00:00.000Z');
+  });
+
+  it('compte inconnu : pas de catégorie ni de tranche, motif conservé', () => {
+    const t = tailleDeFiche({ ...base, compte_taille_statut: 'inconnue', compte_taille_motif: 'entreprise_sans_page', compte_taille_min: 51 });
+    expect(t).toMatchObject({ statut: 'inconnue', categorie: null, tranche: null, commerciaux: null, motif: 'entreprise_sans_page' });
+  });
+
+  it('sans compte mesuré, le contact porte « inconnue » avec son motif, même sans entreprise', () => {
+    const t = tailleDeFiche({ ...base, entreprise: null, compte_linkedin_url: null, contact_taille_statut: 'inconnue', contact_taille_motif: 'sans_poste_en_cours' });
+    expect(t).toMatchObject({ entreprise: null, statut: 'inconnue', motif: 'sans_poste_en_cours', tranche: null });
+  });
+
+  it('le compte prime sur le contact', () => {
+    const t = tailleDeFiche({ ...base, compte_taille_statut: 'mesuree', compte_taille_min: 1, compte_taille_max: 10, contact_taille_statut: 'inconnue', contact_taille_motif: 'mesure_impossible' });
+    expect(t).toMatchObject({ statut: 'mesuree', categorie: 'tpe' });
+  });
+});
+
+describe('lireFiche : taille', () => {
+  it('ne joint un compte que de la même organisation', async () => {
+    const ctx = faux({ 'jr:fiche_contact': [] });
+    await expect(lireFiche(ctx, { contactId })).rejects.toThrow();
+    const sql = appelsDe(ctx)[0]?.sql ?? '';
+    expect(sql).toMatch(/left join accounts ac on ac\.id = c\.account_id and ac\.organization_id = c\.organization_id/);
+    expect(sql).toMatch(/c\.organization_id = \$2/);
+    expect(appelsDe(ctx)[0]?.params).toEqual([contactId, 'org-1']);
   });
 });

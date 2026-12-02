@@ -473,6 +473,7 @@
       "launchBlocked": "Impossible : {liste}."
     },
     "contacts": {
+      "size": { "tpe": "TPE", "pme": "PME", "eti": "ETI", "grand_compte": "Grand compte" },
       "filters": {
         "all": "Tous"
       },
@@ -551,6 +552,30 @@
         "openInInbox": "Ouvrir dans la Réception",
         "empty": "Aucun échange pour l'instant.",
         "outbound": "Message envoyé"
+      },
+      "company": {
+        "title": "Entreprise",
+        "name": "Nom",
+        "size": "Taille",
+        "unknown": "Taille inconnue",
+        "headcount": "Effectif",
+        "range": "{min, number}-{max, number} employés",
+        "rangeOpen": "{min, number} employés et plus",
+        "sales": "Commerciaux",
+        "salesValue": "{n, number} en Ventes sur LinkedIn",
+        "measuredOn": "relevé le {date}",
+        "category": {
+          "tpe": "TPE (estimée)",
+          "pme": "PME (estimée)",
+          "eti": "ETI (estimée)",
+          "grand_compte": "Grand compte (estimé)"
+        },
+        "reason": {
+          "sans_poste_en_cours": "Aucun poste en cours sur LinkedIn : l’entreprise n’a pas pu être identifiée.",
+          "entreprise_sans_page": "L’entreprise n’a pas de page LinkedIn exploitable.",
+          "mesure_impossible": "La mesure n’a pas pu aboutir.",
+          "comptage_illisible": "Nombre de commerciaux non mesuré."
+        }
       },
       "contactInfo": {
         "email": "Email",

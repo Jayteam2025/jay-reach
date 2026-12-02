@@ -473,6 +473,7 @@
       "launchBlocked": "Niet mogelijk: {liste}."
     },
     "contacts": {
+      "size": { "tpe": "Micro", "pme": "KMO", "eti": "Middelgroot", "grand_compte": "Grootbedrijf" },
       "filters": {
         "all": "Alle"
       },
@@ -551,6 +552,30 @@
         "openInInbox": "Openen in de Inbox",
         "empty": "Nog geen uitwisseling.",
         "outbound": "Bericht verzonden"
+      },
+      "company": {
+        "title": "Bedrijf",
+        "name": "Naam",
+        "size": "Grootte",
+        "unknown": "Grootte onbekend",
+        "headcount": "Personeelsbestand",
+        "range": "{min, number}-{max, number} medewerkers",
+        "rangeOpen": "{min, number} medewerkers of meer",
+        "sales": "Verkopers",
+        "salesValue": "{n, number} in Sales op LinkedIn",
+        "measuredOn": "gemeten op {date}",
+        "category": {
+          "tpe": "Micro (geschat)",
+          "pme": "KMO (geschat)",
+          "eti": "Middelgroot (geschat)",
+          "grand_compte": "Grootbedrijf (geschat)"
+        },
+        "reason": {
+          "sans_poste_en_cours": "Geen huidige functie op LinkedIn: het bedrijf kon niet worden geïdentificeerd.",
+          "entreprise_sans_page": "Het bedrijf heeft geen bruikbare LinkedIn-pagina.",
+          "mesure_impossible": "De meting kon niet worden afgerond.",
+          "comptage_illisible": "Aantal verkopers niet gemeten."
+        }
       },
       "contactInfo": {
         "email": "E-mail",

@@ -473,6 +473,7 @@
       "launchBlocked": "Not possible: {liste}."
     },
     "contacts": {
+      "size": { "tpe": "Micro", "pme": "SME", "eti": "Mid-cap", "grand_compte": "Enterprise" },
       "filters": {
         "all": "All"
       },
@@ -551,6 +552,30 @@
         "openInInbox": "Open in the Inbox",
         "empty": "No exchange yet.",
         "outbound": "Message sent"
+      },
+      "company": {
+        "title": "Company",
+        "name": "Name",
+        "size": "Size",
+        "unknown": "Size unknown",
+        "headcount": "Headcount",
+        "range": "{min, number}-{max, number} employees",
+        "rangeOpen": "{min, number} employees or more",
+        "sales": "Salespeople",
+        "salesValue": "{n, number} in Sales on LinkedIn",
+        "measuredOn": "measured on {date}",
+        "category": {
+          "tpe": "Micro (estimated)",
+          "pme": "SME (estimated)",
+          "eti": "Mid-cap (estimated)",
+          "grand_compte": "Enterprise (estimated)"
+        },
+        "reason": {
+          "sans_poste_en_cours": "No current position on LinkedIn: the company could not be identified.",
+          "entreprise_sans_page": "The company has no usable LinkedIn page.",
+          "mesure_impossible": "The measurement could not be completed.",
+          "comptage_illisible": "Number of salespeople not measured."
+        }
       },
       "contactInfo": {
         "email": "Email",
