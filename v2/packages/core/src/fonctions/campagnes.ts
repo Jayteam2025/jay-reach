@@ -18,6 +18,7 @@ import { comparerInstantsDesc } from '../temps.js';
 import { lireAttentesAcceptation, type AttenteAcceptation } from '../linkedin/file.js';
 import { lireConsommationDuJour, lirePlafondEnvois, lireReglages } from './plafonds.js';
 import { manquesTransportEmail } from './transport-email.js';
+import { sourcesNonScorables } from './scorabilite.js';
 import { lireCanauxEtapes, sqlCanauxEtapes, sqlRangEtape, type CanalEtapeLu } from './etapes-sql.js';
 import { construireValeursContact, normalizeListColumnName, renderTemplatePartial, type LigneValeursContact } from '../messages/index.js';
 import { campaignCreateSchema, campaignStatusSchema, toEntryRules, type CampaignStatus } from '../campaigns/validation.js';
@@ -2295,6 +2296,15 @@ export async function manquesPourLancer(ctx: Contexte, entree: unknown): Promise
   if (types.length > 0 && !types.some((t) => collecteImplementee(t))) {
     const sansCollecteur = [...new Set(types)].map((t) => LIBELLES_TYPE_SANS_COLLECTEUR[t] ?? t).join(', ');
     manques.push(`aucune source de cette campagne n’est collectée aujourd’hui (${sansCollecteur}) : personne n’y entrerait`);
+  }
+
+  // Une source dont les signaux ne peuvent jamais être notés les laisse en `new` sans erreur ni alerte.
+  for (const s of await sourcesNonScorables(ctx, campagneId)) {
+    manques.push(
+      s.motif === 'consigne_source'
+        ? `la source « ${s.nom} » n’a pas de consigne de notation : ses offres ne seront jamais jugées`
+        : `le persona de la source « ${s.nom} » n’a pas de consigne de notation : les personnes qu’elle trouve ne seront jamais jugées`,
+    );
   }
 
   return manques;
