@@ -574,6 +574,7 @@ describe('apercuEnvoi', () => {
 
   const ligneRetouche = {
     id: actionId,
+    enrollment_id: '44444444-4444-4444-4444-444444444444',
     status: 'scheduled',
     scheduled_for: null,
     contact_id: contactId,
@@ -640,6 +641,29 @@ describe('apercuEnvoi', () => {
       'jr:apercu_lire': [{ ...ligneRetouche, channel: 'linkedin_message', message_body: 'Déjà rendu.', body_override: 'Retouché.' }],
     });
     expect((await apercuEnvoi(ctx, { actionId })).corps).toBe('Retouché.');
+  });
+
+  it('email : la mention d’origine s’applique (premier email, personne née d’un engageur), dans la langue du corps', async () => {
+    const ctx = faux({
+      ...gabaritRetouche,
+      'jr:apercu_lire': [ligneRetouche],
+      premier_email: [{ locale: 'nl', ne_de_l_engageur: true, premier_email: true }],
+    });
+    const r = await apercuEnvoi(ctx, { actionId });
+    expect(r.mentionOrigine).toEqual({ locale: 'fr' });
+    const appel = appelsDe(ctx).find((a) => /premier_email/.test(String(a[0])));
+    expect(appel?.[1]).toEqual(['org-1', ligneRetouche.enrollment_id]);
+  });
+
+  it('email : pas de mention quand un email est déjà parti ou que la fiche n’est pas née de l’engageur', async () => {
+    for (const ligneMention of [
+      { locale: 'fr', ne_de_l_engageur: true, premier_email: false },
+      { locale: 'fr', ne_de_l_engageur: false, premier_email: true },
+      { locale: 'fr', ne_de_l_engageur: null, premier_email: true },
+    ]) {
+      const ctx = faux({ ...gabaritRetouche, 'jr:apercu_lire': [ligneRetouche], premier_email: [ligneMention] });
+      expect((await apercuEnvoi(ctx, { actionId })).mentionOrigine).toBeNull();
+    }
   });
 
   it('un email ignore payload.messageBody et rend le modèle', async () => {

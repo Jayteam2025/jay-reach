@@ -15,6 +15,7 @@ import { shiftIntoBusinessHours, type BusinessHours } from '../sequencer/schedul
 import { renderTemplate, lireValeursContact } from '../messages/index.js';
 import type { EtatEnvoi } from './aujourdhui.js';
 import { peutRetoucher } from './retouche-envoi.js';
+import { SQL_MENTION_ORIGINE } from '../types.js';
 import { lireCanalEtape, sqlRangEtape, type CanalEtapeLu } from './etapes-sql.js';
 import type { CodeNomEtape } from './nom-etape.js';
 
@@ -360,12 +361,13 @@ export interface ApercuEnvoi {
   readonly retouchable: boolean;
   /** `actions.body_override_version`, à renvoyer tel quel à `retoucherEnvoi` (contrôle entre deux opérateurs). */
   readonly version: number;
-  /** Mention d'origine du premier email d'une personne née d'un engageur : calculée côté worker seulement, pas encore côté cœur, donc `null` ici. */
-  readonly mentionOrigine: string | null;
+  /** Non nul seulement pour un email qui portera la mention d'origine (même condition que le worker, `SQL_MENTION_ORIGINE`) : l'écran rend `mentionOrigine.engageurLinkedin` dans cette langue. */
+  readonly mentionOrigine: { locale: string | null } | null;
 }
 
 interface LigneActionApercu {
   id: string;
+  enrollment_id: string;
   status: EtatEnvoi;
   scheduled_for: string | null;
   contact_id: string;
@@ -431,7 +433,7 @@ export async function apercuEnvoi(ctx: Contexte, entree: unknown): Promise<Aperc
   const { actionId } = valider(schemaActionId, entree);
 
   const res = await ctx.ex.query<LigneActionApercu>(
-    `select a.id, a.status, a.channel, a.scheduled_for, e.contact_id, e.campaign_id, st.template_parent_id, ${sqlRangEtape('st')} as rang,
+    `select a.id, a.enrollment_id, a.status, a.channel, a.scheduled_for, e.contact_id, e.campaign_id, st.template_parent_id, ${sqlRangEtape('st')} as rang,
             c.locale, c.first_name, c.last_name, c.job_title,
             coalesce(ac.name, sig.company_hint) as entreprise,
             s.identity as expediteur,
@@ -479,6 +481,18 @@ export async function apercuEnvoi(ctx: Contexte, entree: unknown): Promise<Aperc
   const corps =
     ligne.body_override ?? (ligne.channel === 'linkedin_message' ? ligne.message_body : null) ?? renduCorps.text;
 
+  let mentionOrigine: { locale: string | null } | null = null;
+  if (ligne.channel === 'email') {
+    const m = await ctx.ex.query<{ locale: string | null; ne_de_l_engageur: boolean | null; premier_email: boolean }>(
+      SQL_MENTION_ORIGINE,
+      [ctx.organisationId, ligne.enrollment_id],
+    );
+    const lm = m.rows[0];
+    if (lm && lm.premier_email && lm.ne_de_l_engageur === true) {
+      mentionOrigine = { locale: ligne.locale ?? contact?.locale ?? lm.locale };
+    }
+  }
+
   return {
     objet: renduObjet.text,
     corps,
@@ -498,6 +512,6 @@ export async function apercuEnvoi(ctx: Contexte, entree: unknown): Promise<Aperc
     texteModifie: ligne.body_override !== null,
     retouchable: peutRetoucher({ statut: ligne.status, canal: ligne.channel, figeLe: ligne.body_frozen_at }),
     version: ligne.body_override_version,
-    mentionOrigine: null,
+    mentionOrigine,
   };
 }
