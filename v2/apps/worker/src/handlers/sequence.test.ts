@@ -1151,6 +1151,8 @@ describe('reprendreAbsencesEchues (F10)', () => {
 
     const rejeu = appels.find((a) => REJEU_ACTION_ABSENCE.test(a.sql));
     expect(rejeu).toBeDefined();
+    // Dégel : l'action repart d'un état bloqué, son texte redevient retouchable.
+    expect(rejeu!.sql).toMatch(/body_frozen_at = null/);
     // Le délai (48h) repart depuis le RETOUR, jamais `now()` : sinon le
     // message partirait le jour même de la reprise, exactement ce que la
     // règle produit interdit (défaut 2).

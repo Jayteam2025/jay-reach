@@ -52,6 +52,14 @@ import type { DispatchJob } from './dispatch.js';
 export const SALESBLINK_PROVIDER = 'salesblink';
 
 /**
+ * Gèle le corps de l'action et rend sa retouche éventuelle, en une instruction (le moteur et l'app se
+ * sérialisent sur le verrou de ligne). `coalesce` : un nouvel essai relit la même retouche, déjà gelée.
+ * Prouvée sur Postgres (pg-verify), pas par les tests à pool factice.
+ */
+export const SQL_GELER_CORPS_EMAIL = `update actions set body_frozen_at = coalesce(body_frozen_at, now()) /* jr:geler_corps_email */
+  where id = $1 and organization_id = $2 and status in ('scheduled', 'approved') returning body_override`;
+
+/**
  * Borne supérieure d'un `int` Postgres (`daily_cap`). Sert de plafond « sans
  * limite » : `app.consume_provider_credit` refuse tout crédit quand le
  * plafond est nul ou négatif, donc un plafond réellement illimité doit rester
@@ -515,8 +523,6 @@ export async function envoyerEmailSalesBlink(
     enrollmentId: email.enrollmentId,
     locale: email.locale ?? ligne.locale,
   });
-  const texteRendu = mention ? `${renduCorps.text}\n\n${mention}` : renduCorps.text;
-  const corps = corpsPourSalesBlink(texteRendu);
   const objet = objetPourSalesBlink(renduObjet.text);
 
   // 4. Mode d'envoi.
@@ -576,6 +582,20 @@ export async function envoyerEmailSalesBlink(
     console.warn(`[email-salesblink] action ${actionId} en attente : plafond SalesBlink atteint (${plafond}/jour)`);
     return;
   }
+
+  // 5 bis. Gel du texte (note de concurrence du 02/12) : juste avant l'appel réseau, en UNE instruction qui pose
+  // `body_frozen_at` et lit la retouche. Une retouche de l'app arrivée avant est lue ici ; arrivée après, elle
+  // est refusée (« trop tard »). 0 ligne : l'action a changé d'état (écartée, rejetée...), rien ne part ; elle
+  // n'est pas touchée, c'est l'option la plus prudente. Le crédit déjà pris n'est pas rendu (cas rare, hors
+  // périmètre, cf. note, décision 7). La composition du corps vient APRÈS le gel, avec ce que le gel a rendu.
+  const gel = await pool.query<{ body_override: string | null }>(SQL_GELER_CORPS_EMAIL, [actionId, job.organizationId]);
+  if (gel.rows.length === 0) {
+    console.warn(`[email-salesblink] action ${actionId} laissée telle quelle : plus envoyable au moment du gel du corps`);
+    return;
+  }
+  const texteBase = gel.rows[0]?.body_override ?? renduCorps.text;
+  const texteRendu = mention ? `${texteBase}\n\n${mention}` : texteBase;
+  const corps = corpsPourSalesBlink(texteRendu);
 
   try {
     let payloadSucces: Record<string, unknown>;

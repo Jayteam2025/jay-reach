@@ -523,16 +523,8 @@ export async function reclamerProchaineAction(
     return { action: null, motif: 'sequence_arretee' };
   }
 
-  // 7. Claim atomique.
-  const claimed = await ex.query<ActionReclamee>(
-    `update linkedin_action_queue
-         set status = 'processing', processing_started_at = $2,
-             attempts = attempts + 1, updated_at = now()
-       where id = $1 and status = 'pending'
-       returning id, kind, linkedin_url as "linkedinUrl", message_body as "messageBody",
-                 contact_id as "contactId", origine`,
-    [id, now.toISOString()],
-  );
+  // 7. Claim atomique. Le texte est figé ici (cf. `SQL_RECLAMER_ACTION`).
+  const claimed = await ex.query<ActionReclamee>(SQL_RECLAMER_ACTION, [id, now.toISOString()]);
   const row = claimed.rows[0];
   if (!row) {
     return { action: null, motif: 'race_retry' };
@@ -549,6 +541,26 @@ export async function reclamerProchaineAction(
     motif: null,
   };
 }
+
+/**
+ * Réclamation atomique d'une ligne de file ET gel du texte (note de concurrence du 02/12, « Lecture côté
+ * worker »). Deux CTE : `reclamee` verrouille la file, puis `figee` pose `body_frozen_at` sur l'action et lit
+ * `body_override` dans la MÊME instruction : une retouche concurrente de l'app est soit lue ici, soit refusée
+ * (`trop_tard`). Ordre des verrous : file puis action, jamais l'inverse. La retouche ne vaut que pour un
+ * message ; une invitation garde `message_body`. Le SQL est prouvé sur Postgres (pg-verify), pas par les
+ * tests Vitest à pool factice.
+ */
+export const SQL_RECLAMER_ACTION = `with reclamee as (
+  update linkedin_action_queue set status = 'processing', processing_started_at = $2, attempts = attempts + 1, updated_at = now()
+   where id = $1 and status = 'pending'
+   returning id, kind, linkedin_url, message_body, contact_id, origine, action_id, organization_id),
+figee as (
+  update actions a set body_frozen_at = now() from reclamee r
+   where a.id = r.action_id and a.organization_id = r.organization_id
+   returning a.id, a.body_override)
+select r.id, r.kind, r.linkedin_url as "linkedinUrl",
+       case when r.kind = 'message' then coalesce(f.body_override, r.message_body) else r.message_body end as "messageBody",
+       r.contact_id as "contactId", r.origine from reclamee r left join figee f on f.id = r.action_id`;
 
 export interface EntreeResultat {
   readonly organizationId: string;
@@ -661,16 +673,26 @@ export async function remettreActionEnAttente(
   queueId: string,
   options: { readonly comptee: boolean; readonly maxTentatives?: number },
 ): Promise<'pending' | 'failed' | null> {
+  // Dégel (note de concurrence, « Dégel ») : rien n'est parti, le texte redevient retouchable. En CTE, file
+  // puis action ; une ligne sans action (`action_id` nul) rend quand même son statut.
   const res = await ex.query<{ status: 'pending' | 'failed' }>(
-    `update linkedin_action_queue /* jr:linkedin_action_remettre */
-        set status = case when $3::boolean and attempts >= $4::int then 'failed' else 'pending' end,
-            attempts = case when $3::boolean then attempts else greatest(attempts - 1, 0) end,
-            error_code = case when $3::boolean and attempts >= $4::int then 'trop_de_tentatives' else null end,
-            error_message = case when $3::boolean and attempts >= $4::int
-              then 'La lecture du profil a échoué plusieurs fois de suite : l’action est abandonnée.' else null end,
-            processing_started_at = null, updated_at = now()
-      where id = $1 and organization_id = $2 and status = 'processing'
-  returning status`,
+    `with remise as (
+       update linkedin_action_queue /* jr:linkedin_action_remettre */
+          set status = case when $3::boolean and attempts >= $4::int then 'failed' else 'pending' end,
+              attempts = case when $3::boolean then attempts else greatest(attempts - 1, 0) end,
+              error_code = case when $3::boolean and attempts >= $4::int then 'trop_de_tentatives' else null end,
+              error_message = case when $3::boolean and attempts >= $4::int
+                then 'La lecture du profil a échoué plusieurs fois de suite : l’action est abandonnée.' else null end,
+              processing_started_at = null, updated_at = now()
+        where id = $1 and organization_id = $2 and status = 'processing'
+    returning status, action_id, organization_id),
+     degelee as (
+       update actions a set body_frozen_at = null
+         from remise r
+        where a.id = r.action_id and a.organization_id = r.organization_id
+          and a.organization_id = $2 and a.status in ('scheduled', 'approved')
+    returning a.id)
+     select status from remise`,
     [queueId, organisationId, options.comptee, options.maxTentatives ?? 3],
   );
   return res.rows[0]?.status ?? null;
@@ -900,6 +922,13 @@ export async function reglerMessagePasEncoreRelation(
                 error_code = $4, error_message = null, processing_started_at = null, updated_at = now()
           where id = $1 and organization_id = $2 and status = 'processing'`,
         [entree.queueId, entree.organizationId, entree.prochaineVerification.toISOString(), CODE_ATTENTE_ACCEPTATION],
+      );
+      // Dégel (note de concurrence) : le message attend, il redevient retouchable ; même transaction, file
+      // (verrouillée plus haut) puis action.
+      await tx.query(
+        `update actions set body_frozen_at = null /* jr:linkedin_attente_degeler */
+          where id = $1 and organization_id = $2 and status in ('scheduled', 'approved')`,
+        [ligne.action_id, entree.organizationId],
       );
       return { issue: 'en_attente', jours };
     }
