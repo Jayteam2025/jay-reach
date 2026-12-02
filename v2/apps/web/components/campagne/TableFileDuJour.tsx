@@ -110,6 +110,16 @@ const ETATS_A_VENIR = new Set<EtatEnvoi>(['scheduled', 'pending_approval', 'appr
 /** Canaux dont l'envoi porte un texte à relire (et à retoucher) : une invitation LinkedIn part sans note. */
 const RELISIBLES = new Set<string>(['email', 'linkedin_message']);
 
+/**
+ * « Relire » est la seule entrée vers l'approbation (`TiroirRelecture`) : tout envoi `pending_approval` l'offre,
+ * quel que soit le canal (invitation, courrier compris). Un envoi à venir hors approbation ne se relit que s'il
+ * porte un texte (email, message LinkedIn).
+ */
+export function afficherRelire(etat: EtatEnvoi, canalReel: string | undefined): boolean {
+  if (etat === 'pending_approval') return true;
+  return ETATS_A_VENIR.has(etat) && canalReel !== undefined && RELISIBLES.has(canalReel);
+}
+
 function LigneEnvoiRendue({
   envoi,
   organisationId,
@@ -178,7 +188,7 @@ function LigneEnvoiRendue({
           />
         ) : ETATS_A_VENIR.has(etat) ? (
           <span className="jr-actions-en-ligne">
-            {envoi.canalReel !== undefined && RELISIBLES.has(envoi.canalReel) && (
+            {afficherRelire(etat, envoi.canalReel) && (
               <Link href={`?relire=${envoi.id}`} className="jr-bouton petit">
                 {libelles.relire}
               </Link>

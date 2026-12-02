@@ -104,6 +104,15 @@ describe('TiroirRelecture : retoucher', () => {
     expect(bouton).not.toContain('disabled');
   });
 
+  it('une invitation ou un courrier en attente d’accord : Écarter et Envoyer tel quel, sans « Modifier le texte »', () => {
+    for (const canal of ['linkedin_invite', 'letter'] as const) {
+      const html = rendreTiroir({ ...APERCU, canal, retouchable: false });
+      expect(html).toContain('Écarter');
+      expect(html).toContain('Envoyer tel quel');
+      expect(html).not.toContain('Modifier le texte');
+    }
+  });
+
   it('un envoi non retouchable ne montre aucun bouton de retouche', () => {
     const html = rendreTiroir({ ...APERCU, retouchable: false });
     expect(html).not.toContain('Modifier le texte');

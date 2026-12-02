@@ -687,6 +687,26 @@ describe('TableFileDuJour : relire et retoucher', () => {
     expect(rendre(envoi({ id: 'a7', canal: 'linkedin', canalReel: 'linkedin_invite', etatDetaille: 'scheduled', ...avenir }))).not.toContain('?relire=');
   });
 
+  // Table de vérité de « Relire » : seule entrée vers l'approbation (TiroirRelecture) pour tout pending_approval,
+  // quel que soit le canal ; sinon seulement email / message LinkedIn à venir.
+  const CANAUX = [
+    ['email', 'email'],
+    ['linkedin', 'linkedin_message'],
+    ['linkedin', 'linkedin_invite'],
+    [undefined, 'letter'],
+  ] as const;
+  const ETATS = ['scheduled', 'pending_approval', 'approved', 'dispatched', 'blocked', 'failed', 'skipped', 'cancelled'] as const;
+  for (const [canal, canalReel] of CANAUX) {
+    for (const etat of ETATS) {
+      const relisible = canalReel === 'email' || canalReel === 'linkedin_message';
+      const attendu = etat === 'pending_approval' || (relisible && (etat === 'scheduled' || etat === 'approved'));
+      it(`Relire ${attendu ? 'présent' : 'absent'} : ${canalReel} / ${etat}`, () => {
+        const html = rendre(envoi({ id: 'tv', canal, canalReel, etatDetaille: etat, ...avenir }));
+        expect(html.includes('?relire=tv')).toBe(attendu);
+      });
+    }
+  }
+
   it('un texte retouché porte la puce « Texte modifié », un texte du modèle non', () => {
     expect(rendre(envoi({ canalReel: 'email', etatDetaille: 'scheduled', ...avenir, texteModifie: true }))).toContain('Texte modifié');
     expect(rendre(envoi({ canalReel: 'email', etatDetaille: 'scheduled', ...avenir, texteModifie: false }))).not.toContain('Texte modifié');
