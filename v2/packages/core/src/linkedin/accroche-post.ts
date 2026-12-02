@@ -25,6 +25,7 @@
  * d'utilisateur : même convention que `sqlEstSignalDePersonne` (`../types.js`).
  */
 import type { Executeur } from '../executeur.js';
+import { sqlAttendLaMesureDeTaille } from '../fonctions/taille-entreprise.js';
 // Imports internes au paquet (pas via le barrel `index.js`) : ces deux modules EN font partie,
 // passer par le barrel créerait un cycle.
 import { VARIABLES_DE_POST } from '../messages/variables.js';
@@ -556,6 +557,12 @@ export interface RetenuesParPost {
    * défaut d'en face — celui qui éteint les vraies alertes.
    */
   readonly postInexploitable: number;
+  /**
+   * Personnes pas encore inscrites dont la source a un réglage de taille et dont la taille n'est pas encore
+   * mesurée : le producteur les retient jusque-là. Indépendant de l'accroche du post. Une personne comptée
+   * ici n'est comptée dans aucune des deux catégories ci-dessus.
+   */
+  readonly enAttenteDeTaille: number;
 }
 
 /**
@@ -575,6 +582,8 @@ export function retenuesAAfficher(r: RetenuesParPost): {
   readonly sansSource: boolean;
   readonly postInexploitable: number;
   readonly enAttenteDeValidation: number;
+  /** Personnes retenues le temps de la mesure de leur taille d'entreprise : vrai avec ou sans accroche de post. */
+  readonly enAttenteDeTaille: number;
   /** L'échéance d'une fiche ne se promet que si l'épargne de purge s'applique : même condition. */
   readonly echeances: boolean;
   /**
@@ -586,12 +595,20 @@ export function retenuesAAfficher(r: RetenuesParPost): {
   readonly relecture: boolean;
 } {
   if (!r.nommeUnPost) {
-    return { sansSource: false, postInexploitable: 0, enAttenteDeValidation: 0, echeances: false, relecture: false };
+    return {
+      sansSource: false,
+      postInexploitable: 0,
+      enAttenteDeValidation: 0,
+      enAttenteDeTaille: r.enAttenteDeTaille,
+      echeances: false,
+      relecture: false,
+    };
   }
   return {
     sansSource: !r.aUneSourceDePost,
     postInexploitable: r.postInexploitable,
     enAttenteDeValidation: r.enAttenteDeValidation,
+    enAttenteDeTaille: r.enAttenteDeTaille,
     echeances: true,
     relecture: true,
   };
@@ -616,17 +633,24 @@ export async function compterRetenuesParPost(
     a_une_source_de_post: boolean;
     en_attente: string;
     inexploitable: string;
+    en_attente_de_taille: string;
   }>(
     `select ${sqlCampagneNommeUnPost('$2::uuid')} as nomme_un_post, /* jr:retenues_par_post */
             exists (select 1 from sources so
                      where so.organization_id = $1
                        and so.config->>'sourceType' = any($3::text[])
                        and ${sqlSourceAlimenteLaCampagne('$2::uuid', 'so.id')}) as a_une_source_de_post,
-            count(*) filter (where ${sqlFichePostEnAttente('s')})::text as en_attente,
-            count(*) filter (where not ${sqlFichePostEnAttente('s')}
-                               and ${sqlPostRetientLaPersonne('$2::uuid', 's')})::text as inexploitable
+            -- Une personne retenue par la mesure de taille n'est pas « en attente du post » : elle ne
+            -- partirait pas davantage une fois le post relu. Un seul motif par personne.
+            count(*) filter (where not ${sqlAttendLaMesureDeTaille('s', 'src_t')}
+                               and ${sqlFichePostEnAttente('s')})::text as en_attente,
+            count(*) filter (where not ${sqlAttendLaMesureDeTaille('s', 'src_t')}
+                               and not ${sqlFichePostEnAttente('s')}
+                               and ${sqlPostRetientLaPersonne('$2::uuid', 's')})::text as inexploitable,
+            count(*) filter (where ${sqlAttendLaMesureDeTaille('s', 'src_t')})::text as en_attente_de_taille
        from contacts ct
        join signals s on s.id = ct.source_signal_id and s.organization_id = ct.organization_id
+       left join sources src_t on src_t.id = s.source_id and src_t.organization_id = s.organization_id
       where ct.organization_id = $1
         and ${sqlSourceAlimenteLaCampagne('$2::uuid', 's.source_id')}
         and not exists (select 1 from enrollments e
@@ -639,5 +663,6 @@ export async function compterRetenuesParPost(
     aUneSourceDePost: l?.a_une_source_de_post === true,
     enAttenteDeValidation: Number(l?.en_attente ?? 0),
     postInexploitable: Number(l?.inexploitable ?? 0),
+    enAttenteDeTaille: Number(l?.en_attente_de_taille ?? 0),
   };
 }

@@ -32,7 +32,7 @@ import {
   lireFuseauLinkedIn,
   lirePlafondLinkedIn,
   QUEUES,
-  TYPES_LINKEDIN_COLLECTES, sqlEstSignalDePersonne} from '@jay-reach/core';
+  TYPES_LINKEDIN_COLLECTES, sqlAttendLaMesureDeTaille, sqlEstSignalDePersonne} from '@jay-reach/core';
 import type { DiscoverJob } from './handlers/discover.js';
 // Type seul : aucune de ces deux importations ne charge `puppeteer-core`.
 import type { CollecteLinkedInJob } from './handlers/collecte-linkedin.js';
@@ -802,7 +802,7 @@ export async function enqueueEnrichmentContactsConnus(
  * de `post-engagement.test.ts` est tombée dessus à la première écriture de ce correctif. Tout
  * appel inter-module de ce fichier doit rester dans un corps de fonction.
  */
-function sqlPairesEligibles(): string {
+export function sqlPairesEligibles(): string {
   return `       from contacts ct
        join signals s on s.id = ct.source_signal_id
        join campaigns c on c.organization_id = ct.organization_id
@@ -844,7 +844,13 @@ function sqlPairesEligibles(): string {
        -- plutôt qu'un paramètre JS, même repli (clé absente/vide -> Europe/Paris)
        -- que fuseauDeLOrganisation.
        left join organization_settings ofz on ofz.organization_id = c.organization_id and ofz.key = 'fuseau'
+       -- Source du signal, pour la garde de taille ci-dessous (jointure à gauche : n'écarte aucune ligne).
+       left join sources src_t on src_t.id = s.source_id and src_t.organization_id = s.organization_id
       where ct.source_signal_id is not null
+       -- Une personne dont la source porte un réglage de taille attend la mesure de sa taille : la mesurer
+       -- peut l'écarter, l'inscrire avant serait écrire à quelqu'un hors cible. Une source SANS réglage n'est
+       -- pas touchée. Même prédicat que le job de mesure (sqlAttendLaMesureDeTaille) : retenue ici = candidate là-bas.
+        and not ${sqlAttendLaMesureDeTaille('s', 'src_t')}
        -- Un contact exclu (réponse humaine reçue, « ne plus contacter ») n'est plus jamais proposé :
        -- enrollContact le refuserait de toute façon, mais le re-proposer à chaque passage fabriquerait
        -- un refus et un message à chaque tour. Le statut est celui du CONTACT (ct), pas de la campagne (c).

@@ -1240,7 +1240,8 @@
       "retenues": {
         "titre": "Personnes retenues",
         "sansSource": "Le message écrit une variable de post, mais la campagne n'a aucune source qui part d'un post : personne n'entrera en séquence.",
-        "inexploitable": "{n, plural, one {jusqu'à # personne est retenue} other {jusqu'à # personnes sont retenues}} : la fiche de leur post ne porte pas tout ce que le message écrit (auteur, sujet, date)."
+        "inexploitable": "{n, plural, one {jusqu'à # personne est retenue} other {jusqu'à # personnes sont retenues}} : la fiche de leur post ne porte pas tout ce que le message écrit (auteur, sujet, date).",
+        "enAttenteDeTaille": "{n, plural, one {# personne attend} other {# personnes attendent}} la mesure de la taille de leur entreprise : elles entreront en séquence une fois la taille connue, sauf si elle sort de votre cible."
       }
     }
   },

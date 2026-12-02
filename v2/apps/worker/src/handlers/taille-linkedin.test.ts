@@ -237,4 +237,18 @@ describe('traiterTailleLinkedIn', () => {
     expect(sqls).toContain('taille_signal_resoudre');
     expect(b.inconnues).toBe(1);
   });
+
+  it('reglage retenu par le producteur mais refuse par Zod : signal resolu, aucune requete, aucune ecriture de taille', async () => {
+    const { pool, sqls } = monde([candidat(1, { reglage: { categories: ['geante'] } })]);
+    const { p, appels } = pilote(parUrl);
+    const d = dependances(pool, p);
+    const b = await traiterTailleLinkedIn(d, { organizationId: ORG });
+    expect(sqls).toContain('taille_signal_reglage_illisible');
+    expect(appels).toHaveLength(0);
+    expect(d.ouvrirNavigateur).not.toHaveBeenCalled();
+    expect(m.ecarter).not.toHaveBeenCalled();
+    expect(sqls).not.toContain('taille_contact_inconnu');
+    expect(sqls).not.toContain('taille_contact_mesure');
+    expect(b).toMatchObject({ mesurees: 0, ecartees: 0, inconnues: 0 });
+  });
 });

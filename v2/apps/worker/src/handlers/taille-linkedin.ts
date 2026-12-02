@@ -29,6 +29,7 @@ import {
   notifier,
   prendreVerrouLinkedIn,
   reglageTailleActif,
+  sqlAttendLaMesureDeTaille,
   sqlEstSignalDePersonne,
   tracerRequeteLinkedIn,
   TENTATIVES_MAX_TAILLE,
@@ -109,7 +110,11 @@ class SansOrigine extends Error {}
 /** Verdict de LinkedIn sur notre compte ou notre rythme : le passage s'arrête, sans tentative consommée. */
 class PassageArrete extends Error {}
 
-/** Le seul filtre de sélection que SQL sait faire : un réglage non vide. Le vrai tri (Zod) se fait en JS. */
+/**
+ * Le prédicat de sélection est CELUI DU PRODUCTEUR d'inscriptions (`sqlAttendLaMesureDeTaille`) : toute
+ * personne qu'il retient est ici candidate. Le vrai tri (Zod) se fait en JS, et un réglage que Zod refuse
+ * est résolu (`resoudreReglagesIllisibles`), jamais laissé en attente.
+ */
 const SQL_CANDIDATS = `
   select s.id as signal_id, coalesce(s.scored_at, s.created_at) as scored_at, s.taille_tentatives, s.source_id,
          s.source_run_id, so.config, c.id as contact_id, c.linkedin_url as contact_url,
@@ -127,8 +132,7 @@ const SQL_CANDIDATS = `
    where s.organization_id = $1
      and s.status = 'qualified'
      and ${sqlEstSignalDePersonne('s')}
-     and s.taille_resolue_le is null
-     and jsonb_typeof(so.config -> 'taille') = 'object' and so.config -> 'taille' <> '{}'::jsonb
+     and ${sqlAttendLaMesureDeTaille('s', 'so')}
    order by coalesce(s.scored_at, s.created_at), s.id
    limit $2`;
 
@@ -145,27 +149,54 @@ type LigneCandidat = {
   account_url: string | null;
 };
 
+/** Les personnes à mesurer, plus les signaux dont le réglage de source est illisible (à résoudre, pas à mesurer). */
+async function lireCandidatsEtIllisibles(
+  pool: Pool,
+  org: string,
+  limite: number,
+): Promise<{ candidats: Candidat[]; illisibles: string[] }> {
+  const res = await pool.query<LigneCandidat>(SQL_CANDIDATS, [org, limite]);
+  const candidats: Candidat[] = [];
+  const illisibles: string[] = [];
+  for (const l of res.rows) {
+    const reglage = lireReglageTaille(l.config);
+    if (reglage === undefined || !reglageTailleActif(reglage)) {
+      illisibles.push(l.signal_id);
+      continue;
+    }
+    candidats.push({
+      signalId: l.signal_id,
+      scoredAt: l.scored_at,
+      tentatives: l.taille_tentatives,
+      sourceId: l.source_id,
+      sourceRunId: l.source_run_id,
+      contactId: l.contact_id,
+      contactUrl: l.contact_url,
+      accountId: l.account_id,
+      accountUrl: l.account_url,
+      reglage,
+    });
+  }
+  return { candidats, illisibles };
+}
+
 /** Les personnes à mesurer, les plus anciennement notées d'abord. Une source sans réglage actif n'en fournit aucune. */
 export async function lireCandidatsTaille(pool: Pool, org: string, limite = CANDIDATS_LUS): Promise<Candidat[]> {
-  const res = await pool.query<LigneCandidat>(SQL_CANDIDATS, [org, limite]);
-  return res.rows.flatMap((l) => {
-    const reglage = lireReglageTaille(l.config);
-    if (reglage === undefined || !reglageTailleActif(reglage)) return [];
-    return [
-      {
-        signalId: l.signal_id,
-        scoredAt: l.scored_at,
-        tentatives: l.taille_tentatives,
-        sourceId: l.source_id,
-        sourceRunId: l.source_run_id,
-        contactId: l.contact_id,
-        contactUrl: l.contact_url,
-        accountId: l.account_id,
-        accountUrl: l.account_url,
-        reglage,
-      },
-    ];
-  });
+  return (await lireCandidatsEtIllisibles(pool, org, limite)).candidats;
+}
+
+/**
+ * Le producteur retient la personne (réglage présent), mais ce réglage ne passe pas Zod : il n'y a rien à
+ * mesurer. Résolue sur-le-champ, personne gardée, aucune requête LinkedIn, aucune écriture de taille sur le
+ * contact ; sans cela elle attendrait la purge de 14 jours.
+ */
+async function resoudreReglagesIllisibles(pool: Pool, org: string, signalIds: string[]): Promise<void> {
+  if (signalIds.length === 0) return;
+  await pool.query(
+    `update signals set taille_resolue_le = now() /* jr:taille_signal_reglage_illisible */
+      where organization_id = $1 and id = any($2::uuid[]) and taille_resolue_le is null`,
+    [org, signalIds],
+  );
 }
 
 const estPerime = (c: Candidat, maintenant: Date): boolean =>
@@ -330,7 +361,8 @@ export async function traiterTailleLinkedIn(d: DependancesTaille, job: TailleLin
 
   // Les personnes DÉJÀ trop anciennes ne coûtent aucune requête : taille inconnue, gardées, tout de suite.
   // Avant la session, la plage et le plafond : un plafond saturé ne doit jamais retenir une inscription.
-  const candidats = await lireCandidatsTaille(pool, org);
+  const { candidats, illisibles } = await lireCandidatsEtIllisibles(pool, org, CANDIDATS_LUS);
+  await resoudreReglagesIllisibles(pool, org, illisibles);
   const maintenant = d.maintenant();
   const aMesurer: Candidat[] = [];
   for (const c of candidats) {
@@ -599,8 +631,7 @@ export async function enqueueTailleLinkedIn(
     `select distinct s.organization_id /* jr:taille_organisations */
        from signals s
        join sources so on so.id = s.source_id and so.organization_id = s.organization_id
-      where s.status = 'qualified' and ${sqlEstSignalDePersonne('s')} and s.taille_resolue_le is null
-        and jsonb_typeof(so.config -> 'taille') = 'object' and so.config -> 'taille' <> '{}'::jsonb`,
+      where s.status = 'qualified' and ${sqlEstSignalDePersonne('s')} and ${sqlAttendLaMesureDeTaille('s', 'so')}`,
   );
   let deposes = 0;
   for (const { organization_id: org } of res.rows) {

@@ -1240,7 +1240,8 @@
       "retenues": {
         "titre": "People held back",
         "sansSource": "The message writes a post variable, but the campaign has no source that starts from a post: nobody will enter the sequence.",
-        "inexploitable": "up to {n, plural, one {# person is} other {# people are}} held back: their post's record lacks something the message writes (author, subject, date)."
+        "inexploitable": "up to {n, plural, one {# person is} other {# people are}} held back: their post's record lacks something the message writes (author, subject, date).",
+        "enAttenteDeTaille": "{n, plural, one {# person is} other {# people are}} waiting for their company size to be measured: they enter the sequence once the size is known, or are dropped if it falls outside your target."
       }
     }
   },

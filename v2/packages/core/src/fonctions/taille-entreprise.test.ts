@@ -5,6 +5,7 @@ import {
   lireReglageTaille,
   reglageTaille,
   reglageTailleActif,
+  sqlAttendLaMesureDeTaille,
 } from './taille-entreprise.js';
 import {
   configLinkedInChangementPoste,
@@ -103,5 +104,14 @@ describe('schémas de config LinkedIn et taille', () => {
     expect(schema.safeParse(base).success).toBe(true);
     expect(schema.safeParse({ ...base, taille: { categories: ['pme'], minCommerciaux: 5 } }).success).toBe(true);
     expect(schema.safeParse({ ...base, taille: { categories: [] } }).success).toBe(false);
+  });
+});
+
+describe('sqlAttendLaMesureDeTaille', () => {
+  it('lit le réglage de la source et la résolution du signal, sous les alias donnés', () => {
+    const sql = sqlAttendLaMesureDeTaille('sg', 'src');
+    expect(sql).toContain("src.config -> 'taille'");
+    expect(sql).toContain('sg.taille_resolue_le is null');
+    expect(sql).not.toMatch(/b(so|s)./);
   });
 });

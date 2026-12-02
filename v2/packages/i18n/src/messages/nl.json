@@ -1240,7 +1240,8 @@
       "retenues": {
         "titre": "Teruggehouden personen",
         "sansSource": "Het bericht schrijft een postvariabele, maar de campagne heeft geen bron die van een post uitgaat: niemand komt in de sequentie.",
-        "inexploitable": "tot {n, plural, one {# persoon wordt} other {# personen worden}} teruggehouden: het postdossier mist iets wat het bericht schrijft (auteur, onderwerp, datum)."
+        "inexploitable": "tot {n, plural, one {# persoon wordt} other {# personen worden}} teruggehouden: het postdossier mist iets wat het bericht schrijft (auteur, onderwerp, datum).",
+        "enAttenteDeTaille": "{n, plural, one {# persoon wacht} other {# personen wachten}} op de meting van hun bedrijfsgrootte: ze komen in de sequentie zodra de grootte bekend is, of worden geschrapt als die buiten uw doelgroep valt."
       }
     }
   },
