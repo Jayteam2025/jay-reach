@@ -66,40 +66,40 @@ La garde vit dans `producer.ts` (garde d'entrée des signaux de personne et `sql
 
 La **décision** (écarter ou garder) se calcule par signal, avec le réglage de SA source, au moment où la mesure est disponible (fraîche ou en cache). Elle n'est jamais figée sur l'entreprise : une même entreprise peut être gardée par une source et écartée par une autre.
 
-### 2. Identifier l'employeur
+### 2. Identifier l'employeur et sa tranche : une requête
 
-Sur le profil de la personne (le worker sait déjà le lire : `lireProfil` dans `apps/worker/src/linkedin/profils.ts`), l'expérience courante porte un lien `/company/<nom-public>/`. On retient ce nom public. Pas de lien d'entreprise (indépendant, entreprise sans page, intitulé seul) → taille **inconnue**, motif nommé.
+`GET /voyager/api/identity/profiles/<nom-public>/positionGroups` par `pilote.requete` (le `fetch` depuis la page que le worker utilise partout ; en-têtes `csrf-token`, `x-restli-protocol-version: 2.0.0`, `accept: application/vnd.linkedin.normalized+json+2.1`). Point d'accès REST, **sans `queryId`**. Mesuré le 02/12/2026 sur trois profils tiers (statut 200, ~11 ko) :
+- `included[]` porte des `com.linkedin.voyager.identity.profile.Position` (`title`, `companyName`, `companyUrn` = `urn:li:fs_miniCompany:<id>`, `timePeriod.startDate`, `timePeriod.endDate` absent pour un poste en cours, `company.employeeCountRange` = `{ start, end }`) et des `com.linkedin.voyager.entities.shared.MiniCompany` (`entityUrn`, `universalName`, `name`) ;
+- **le poste actuel** = la `Position` sans `timePeriod.endDate`. S'il y en a plusieurs, la plus récente par `startDate`. Mesuré : exactement un poste en cours sur chacun des trois profils ;
+- l'entreprise = sa `MiniCompany` (même identifiant) : `universalName` donne l'adresse `/company/<universalName>/`, l'identifiant numérique sert au comptage du §3 ;
+- la tranche = `company.employeeCountRange` du poste actuel (mesuré : `{ start: 201, end: 500 }`).
 
-On ne résout **jamais** l'entreprise par son nom texte (ambiguïté mesurée).
+Les profils d'engageurs n'ont parfois qu'un URN (`ACoA…`) : résoudre d'abord le nom public par `resoudreNomPublic` (`profils.ts`, existant), comme le fait déjà la collecte.
 
-Vérifié le 02/12/2026 sur UN profil (celui de l'opérateur, pour ne notifier personne) : le HTML rendu par `fetch('/in/<nom>/')`, la méthode même de `lireProfil`, porte une action `"actionType":"viewCompany"` dont l'`urlValue` est `https://www.linkedin.com/company/<nom-public>/` (charge SDUI, pas un `href`). Rien ne l'extrait aujourd'hui (`lireProfilCourant` ne lit que le nom et l'intitulé). **À confirmer au premier pas sur des profils TIERS** (la forme du HTML dépend de qui regarde : mémoire « activité d'un profil LinkedIn »), et vérifier que l'action désigne bien l'employeur ACTUEL et pas une école ou un ancien poste. Si le relevé montre que le lien n'est pas dans le HTML pour un tiers : s'arrêter et revenir au coordinateur avant d'ajouter une navigation complète (cela change le coût par personne).
+Taille **inconnue**, motif nommé, quand : aucun poste en cours ; poste en cours sans `companyUrn` (entreprise sans page, indépendant) ; tranche absente (la tranche seule manque : le comptage du §3 se fait quand même) ; réponse non comprise (schéma Zod en échec) → erreur nommée, jamais une liste vide.
+
+On ne résout **jamais** l'entreprise par son nom texte (ambiguïté mesurée). Le HTML du profil ne porte PAS le lien de l'employeur : le seul `viewCompany` qu'il contient est l'entreprise de l'OPÉRATEUR (menu de navigation), identique sur tous les profils — erreur faite puis corrigée le 02/12, ne pas la refaire.
 
 Rattachement (choix du coordinateur) :
 - un contact qui a déjà un `account_id` le garde ; la mesure s'écrit sur cette entreprise seulement si elle n'a pas de `linkedin_url` ou si c'est la même page, sinon on mesure sans rattacher et la décision se prend quand même ;
 - un contact sans `account_id` est rattaché à l'entreprise de même `linkedin_url` dans l'organisation, créée si absente. Jamais de rapprochement par nom avec les 10 806 comptes existants (doublons acceptés plutôt que fusion fausse) ;
 - un changement d'employeur ultérieur n'est pas suivi dans ce lot.
 
-### 3. Mesurer l'entreprise
+### 3. Compter les commerciaux : une requête par entreprise
 
-Une visite de `/company/<nom-public>/people/?facetCurrentFunction=25`, dans la session serveur, en lisant :
-- l'en-tête de la page pour la tranche déclarée et le nombre de membres associés ;
-- le trafic que la page émet d'elle-même (`page.on('response')` sur `/voyager/api/graphql`, réponse `voyagerSearchDashClusters` dont la requête porte `currentFunction` = 25) pour `totalResultCount`.
+`GET /voyager/api/graphql?includeWebMetadata=true&variables=(start:0,origin:FACETED_SEARCH,query:(flagshipSearchIntent:ORGANIZATIONS_PEOPLE_ALUMNI,queryParameters:List((key:currentCompany,value:List(<id>)),(key:currentFunction,value:List(25)),(key:resultType,value:List(ORGANIZATION_ALUMNI))),includeFiltersInResponse:false),count:1)&queryId=voyagerSearchDashClusters.e438ab99259203e9c1cd3f358e217282`, mêmes en-têtes. 25 = fonction Ventes. Le premier `totalResultCount` de la réponse = membres LinkedIn de l'entreprise déclarés en Ventes. Mesuré : 95 pour une entreprise 201-500 ; 432 pour un grand groupe, identique au bloc « Occupation » de l'onglet Personnes. La variante REST sans `queryId` (`/voyager/api/search/dash/clusters`) répond 400 : il n'y a pas d'alternative stable connue.
 
-Aucun `queryId` écrit dans le code. Si la réponse attendue n'est pas vue, ou ne porte pas `totalResultCount`, c'est une **erreur nommée** (« réponse non comprise »), jamais 0.
+**Le `queryId` est périssable** (mémoire « page entreprise LinkedIn : trois pièges », piège 3) : même traitement que `posts.ts`, qui vit déjà avec un `queryId`. Constante nommée unique, et toute réponse non comprise (statut ≠ 2xx, `totalResultCount` absent ou non entier) est une **erreur nommée** `comptage_illisible`, jamais 0. Elle donne « nombre de commerciaux inconnu » (donc pas d'écart sur ce critère, §6) ET elle doit se voir : compteur dans le compte rendu du passage, et journal du worker au niveau erreur. Sans cela, un `queryId` mort désactiverait le critère « minimum de commerciaux » en silence.
 
-Pièges connus à traiter (mémoire « page entreprise LinkedIn : trois pièges ») :
-- coquille vide une requête sur trois rapprochées → distinguer « modèle absent » de « page introuvable », réessayer espacé ;
-- `voyagerOrganizationDashCompanies` rend les pages que le compte administre : ne pas s'en servir pour résoudre ;
-- page entreprise disparue (`/company/unavailable/`) → taille inconnue.
+Pas d'appel pour une entreprise mesurée depuis moins de 90 jours.
 
-Chaque visite passe par les plafonds et le journal `linkedin_requetes` existants, dans les heures et jours autorisés de la session.
+Plafonds : chaque requête (§2 et §3) est tracée dans `linkedin_requetes` (`tracerRequeteLinkedIn`, avec un `kind` nouveau, p. ex. `taille`) et comptée dans le budget horaire existant. ≈ 3 à 4 personnes retenues par jour : 6 à 8 requêtes. La recherche de personnes peut compter dans la limite mensuelle de recherche d'un compte gratuit : à ce volume (~100 par mois), sans effet attendu ; à surveiller.
 
 ### 4. Ce qu'on stocke
 
 Sur `accounts` (migration) :
 - `linkedin_url` (existe déjà) : la page entreprise mesurée ;
 - tranche LinkedIn déclarée (bornes basse et haute, haute nulle pour « 10 001 et plus ») ;
-- nombre de membres associés ;
 - nombre de membres en Ventes ;
 - date du relevé ;
 - statut de mesure (`mesuree`, `inconnue` avec motif).
@@ -148,5 +148,4 @@ Mesure partielle (choix du coordinateur) : chaque critère se juge sur sa propre
 
 - Forme exacte des colonnes et de l'énumération de statut.
 - Où s'insère l'étape de mesure (job pg-boss dédié ou passage dans la collecte LinkedIn), tant qu'elle respecte les plafonds, les heures de session et l'ordre du §1.
-- Lecture de l'en-tête de la page Personnes (texte rendu ou HTML), tant qu'un échec de lecture donne « inconnue » avec motif et jamais une valeur inventée.
-- Premier pas obligatoire : relever sur la session serveur, sur cinq entreprises réelles de tailles différentes (dont une sans commercial attendu), la réponse `voyagerSearchDashClusters` et le lien d'entreprise du profil, et en faire les fixtures — dérivées de réponses réelles anonymisées, pas écrites à la main.
+- Fixtures : dérivées du relevé réel du 02/12/2026 (`positionGroups` de deux profils tiers, réponse `voyagerSearchDashClusters` valide, réponse à un `queryId` mort = statut 500), ANONYMISÉES (noms, intitulés, identifiants, `universalName` remplacés), jamais écrites à la main (règle du dépôt et mémoire « une fixture maison ne prouve rien »).
