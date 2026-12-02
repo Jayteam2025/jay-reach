@@ -388,6 +388,8 @@ interface LigneActionApercu {
   body_override: string | null;
   body_override_version: number;
   body_frozen_at: Date | null;
+  /** Une ligne de file LinkedIn déjà prise par le worker (même filet que le SQL d'écriture de la retouche). */
+  file_prise?: boolean;
   /** `payload.messageBody` : le message LinkedIn déjà rendu au tick. */
   message_body: string | null;
 }
@@ -438,7 +440,9 @@ export async function apercuEnvoi(ctx: Contexte, entree: unknown): Promise<Aperc
             coalesce(ac.name, sig.company_hint) as entreprise,
             s.identity as expediteur,
             sig.score, sig.title as signal_titre, sig.score_reason,
-            a.body_override, a.body_override_version, a.body_frozen_at, a.payload ->> 'messageBody' as message_body
+            a.body_override, a.body_override_version, a.body_frozen_at, a.payload ->> 'messageBody' as message_body,
+            exists (select 1 from linkedin_action_queue q where q.action_id = a.id and q.organization_id = a.organization_id
+                      and (q.status in ('processing','sent') or (q.status = 'failed' and q.error_code = 'resultat_indetermine'))) as file_prise
        from actions a /* jr:apercu_lire */
        join enrollments e on e.id = a.enrollment_id
        left join sequence_steps st on st.id = a.step_id
@@ -510,7 +514,7 @@ export async function apercuEnvoi(ctx: Contexte, entree: unknown): Promise<Aperc
     heurePrevue: ligne.scheduled_for,
     statut: ligne.status,
     texteModifie: ligne.body_override !== null,
-    retouchable: peutRetoucher({ statut: ligne.status, canal: ligne.channel, figeLe: ligne.body_frozen_at }),
+    retouchable: peutRetoucher({ statut: ligne.status, canal: ligne.channel, figeLe: ligne.body_frozen_at }) && ligne.file_prise !== true,
     version: ligne.body_override_version,
     mentionOrigine,
   };

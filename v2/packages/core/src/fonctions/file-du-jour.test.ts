@@ -442,6 +442,24 @@ describe('apercuEnvoi', () => {
     });
   });
 
+  for (const [filePrise, attendu] of [[true, false], [false, true], [undefined, true]] as const) {
+    it(`retouchable suit la file prise : file_prise = ${String(filePrise)} -> ${String(attendu)}`, async () => {
+      const ctx = faux({
+        'jr:apercu_lire': [
+          {
+            id: actionId, status: 'scheduled', scheduled_for: null, contact_id: contactId, campaign_id: campagneId,
+            template_parent_id: null, rang: 0, channel: 'linkedin_message', locale: null, first_name: 'Karim', last_name: null,
+            job_title: null, entreprise: null, expediteur: null, score: null, signal_titre: null, score_reason: null,
+            body_override: null, body_override_version: 0, body_frozen_at: null, message_body: 'Bonjour',
+            ...(filePrise === undefined ? {} : { file_prise: filePrise }),
+          },
+        ],
+      });
+      const r = await apercuEnvoi(ctx, { actionId });
+      expect(r.retouchable).toBe(attendu);
+    });
+  }
+
   it('signale les variables sans valeur (C5) sans bloquer l’aperçu', async () => {
     const ctx = faux({
       'jr:apercu_lire': [
