@@ -583,6 +583,7 @@
       }
     },
     "file": {
+      "textEdited": "Edited text",
       "title": "{nature, select, email {{n, plural, one {# email scheduled today} other {# emails scheduled today}}} linkedin {{n, plural, one {# LinkedIn action scheduled today} other {# LinkedIn actions scheduled today}}} other {{n, plural, one {# send scheduled today} other {# sends scheduled today}}}}",
       "description": "{nature, select, email {Spread by SalesBlink across the sending hours and mailboxes set for this campaign. Nothing awaits your approval, except sends marked \"to review\".} linkedin {Sent from your account's LinkedIn session, within the hours and limits set for LinkedIn. Nothing awaits your approval, except sends marked \"to review\".} other {Emails are spread by SalesBlink across the sending hours and mailboxes set for this campaign, LinkedIn actions go out from your account's session, within the hours and limits set for LinkedIn. Nothing awaits your approval, except sends marked \"to review\".}}",
       "filters": {
@@ -643,7 +644,21 @@
         "missingVariables": "Variables without a value: {liste}. The send will be blocked until they're filled in.",
         "hint": "Text rendered by Jay Reach from step {n} and {prenom}'s record. Editing it here only changes this send.",
         "editText": "Edit the text",
-        "soon": "Coming soon",
+        "editFor": "Edited for {prenom} only",
+        "charCount": "{n, plural, one {# character} other {# characters}}",
+        "textLabel": "Message text",
+        "save": "Save",
+        "saveAndSend": "Save and send",
+        "cancel": "Cancel",
+        "revert": "Revert to the template text",
+        "saved": "Text saved: this is the one that will go out.",
+        "tooLate": "Too late: this message is already going out.",
+        "staleVersion": "This text was changed in the meantime. Reopen the drawer.",
+        "invalidText": {
+          "variable": "The text still contains a variable in double braces: replace it with its value.",
+          "tooLong": "The text exceeds the maximum length for this channel.",
+          "empty": "The text is empty."
+        },
         "sendAsIs": "Send as is",
         "alreadyProcessed": "This send is {statut}: nothing left to review.",
         "notReviewable": {

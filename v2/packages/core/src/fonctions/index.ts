@@ -7,6 +7,7 @@ export * from './transport-email.js';
 export * from './campagnes.js';
 export * from './file-du-jour.js';
 export * from './retouche-envoi.js';
+export * from './retouche-envoi.js';
 export * from './nom-etape.js';
 export * from './sources.js';
 export * from './scorabilite.js';

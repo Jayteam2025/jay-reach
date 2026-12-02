@@ -548,6 +548,7 @@ const FILE_LIBELLES: TableFileDuJourLibelles = {
   etat: ETAT_LIBELLES,
   livraisonEnAttente: 'livraison en attente',
   relire: 'Relire',
+  texteModifie: 'Texte modifié',
   reporter: 'Reporter',
   ecarter: 'Écarter',
   reessayer: 'Réessayer',
@@ -666,5 +667,28 @@ describe('intituleTrancheHoraire', () => {
   });
   it('boucle correctement à minuit', () => {
     expect(intituleTrancheHoraire('23')).toBe('23:00 à 00:00');
+  });
+});
+
+describe('TableFileDuJour : relire et retoucher', () => {
+  const rendre = (e: LigneTableFileDuJour) =>
+    renderToStaticMarkup(<TableFileDuJour envois={[e]} organisationId="org-1" campagneId="camp-1" libelles={FILE_LIBELLES} />);
+  const avenir = { envoye: false, livre: false } as const;
+
+  it('un email planifié se relit : le lien ?relire= est présent', () => {
+    expect(rendre(envoi({ id: 'a9', canalReel: 'email', etatDetaille: 'scheduled', ...avenir }))).toContain('href="?relire=a9"');
+  });
+
+  it('un message LinkedIn accordé se relit aussi', () => {
+    expect(rendre(envoi({ id: 'a8', canal: 'linkedin', canalReel: 'linkedin_message', etatDetaille: 'approved', ...avenir }))).toContain('?relire=a8');
+  });
+
+  it('une invitation LinkedIn ne se relit pas : aucun texte à relire', () => {
+    expect(rendre(envoi({ id: 'a7', canal: 'linkedin', canalReel: 'linkedin_invite', etatDetaille: 'scheduled', ...avenir }))).not.toContain('?relire=');
+  });
+
+  it('un texte retouché porte la puce « Texte modifié », un texte du modèle non', () => {
+    expect(rendre(envoi({ canalReel: 'email', etatDetaille: 'scheduled', ...avenir, texteModifie: true }))).toContain('Texte modifié');
+    expect(rendre(envoi({ canalReel: 'email', etatDetaille: 'scheduled', ...avenir, texteModifie: false }))).not.toContain('Texte modifié');
   });
 });

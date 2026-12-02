@@ -1117,6 +1117,7 @@ interface LigneEnvoi {
   contact_id: string | null;
   sender_id: string | null;
   signal_id: string | null;
+  texte_modifie: boolean;
   /**
    * Objet du gabarit de l'étape, pour un envoi pas encore parti — `objet`
    * (`a.payload ->> 'subject'`) ne se pose qu'à l'envoi réussi
@@ -1202,6 +1203,8 @@ function versEnvoiPrevu(r: LigneEnvoi, fuseau: string, extraits: ReadonlyMap<str
     expediteurId: r.sender_id,
     signalId: r.signal_id,
     raisonEchec: r.block_reason ?? r.error,
+    texteModifie: r.texte_modifie,
+    canalReel: r.channel,
   };
 }
 
@@ -1309,6 +1312,7 @@ async function lireEnvoisDuJour(
     ctx.ex.query<LigneEnvoi>(
       `select a.id, a.status, a.dispatched_at, a.delivered_at, a.scheduled_for, a.dispatch_after, a.channel,
               a.block_reason, a.error, a.payload ->> 'subject' as objet, a.sender_id,
+              (a.body_override is not null) as texte_modifie,
               c.first_name, c.last_name, c.linkedin_url, c.job_title, c.source_signal_id as signal_id,
               camp.name as campagne_nom, ${sqlRangEtape('st')} as etape, s.identity as expediteur,
               e.contact_id, lm.raw_row,

@@ -105,6 +105,10 @@ export interface EnvoiPrevu {
   linkedinUrl?: string | null;
   /** `block_reason` ou `error` de l'action, selon celui qui est renseigné. */
   raisonEchec?: string | null;
+  /** `actions.body_override is not null` : l'opérateur a retouché le texte de cet envoi (File du jour d'une campagne) ; absent de `lireAujourdhui`. */
+  texteModifie?: boolean;
+  /** `actions.channel` tel que stocké (`email`, `linkedin_message`, `linkedin_invite`…) : `canal` fusionne les deux canaux LinkedIn, or seul un message porte un texte à relire. */
+  canalReel?: string;
 }
 
 export interface CampagneResume {

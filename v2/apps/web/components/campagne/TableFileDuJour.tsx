@@ -62,6 +62,8 @@ export interface TableFileDuJourLibelles {
   etat: Record<EtatEnvoi, string>;
   livraisonEnAttente: string;
   relire: string;
+  /** Puce « Texte modifié » : l'opérateur a retouché le texte de cet envoi. */
+  texteModifie: string;
   reporter: string;
   ecarter: string;
   reessayer: string;
@@ -105,6 +107,9 @@ export const TON_ETAT: Record<EtatEnvoi, PuceTon> = {
 /** États pour lesquels l'envoi n'est pas encore parti — Relire/Reporter/Écarter ont un sens. */
 const ETATS_A_VENIR = new Set<EtatEnvoi>(['scheduled', 'pending_approval', 'approved']);
 
+/** Canaux dont l'envoi porte un texte à relire (et à retoucher) : une invitation LinkedIn part sans note. */
+const RELISIBLES = new Set<string>(['email', 'linkedin_message']);
+
 function LigneEnvoiRendue({
   envoi,
   organisationId,
@@ -145,6 +150,7 @@ function LigneEnvoiRendue({
         <Puce ton={TON_ETAT[etat]} point>
           {libelles.etat[etat]}
         </Puce>
+        {envoi.texteModifie && ETATS_A_VENIR.has(etat) && <Puce ton="accent">{libelles.texteModifie}</Puce>}
         {etat === 'dispatched' && (
           <small className="jr-secondaire jr-detail-ligne avec-marge">{libelles.livraisonEnAttente}</small>
         )}
@@ -172,7 +178,7 @@ function LigneEnvoiRendue({
           />
         ) : ETATS_A_VENIR.has(etat) ? (
           <span className="jr-actions-en-ligne">
-            {etat === 'pending_approval' && (
+            {envoi.canalReel !== undefined && RELISIBLES.has(envoi.canalReel) && (
               <Link href={`?relire=${envoi.id}`} className="jr-bouton petit">
                 {libelles.relire}
               </Link>

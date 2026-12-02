@@ -8,7 +8,17 @@
  * `campagne-cycle.ts` : un fichier séparé, pas un ajout à `campaigns.ts`.
  */
 import { revalidatePath } from 'next/cache';
-import { reporterEnvoi, ecarterDuneCampagne, relancerEnvoi, ErreurIntrouvable, ForbiddenError } from '@jay-reach/core';
+import { getTranslations } from 'next-intl/server';
+import {
+  reporterEnvoi,
+  ecarterDuneCampagne,
+  relancerEnvoi,
+  retoucherEnvoi,
+  ErreurConflit,
+  ErreurEntree,
+  ErreurIntrouvable,
+  ForbiddenError,
+} from '@jay-reach/core';
 import { contexteCourant } from '../../lib/contexte';
 import { revaliderCoquille, revaliderLayoutCampagne } from '../../lib/revalidation-layouts';
 
@@ -63,6 +73,52 @@ export async function actionRelancerEnvoi(actionId: string, campagneId: string):
     revaliderCoquille();
     return { ok: true };
   } catch (err) {
+    return { ok: false, error: messageDErreur(err) };
+  }
+}
+
+export type ResultatRetouche = { ok: true; version: number } | { ok: false; error: string };
+
+/** Le motif de refus du texte (`ErreurEntree({ texte: motif })`), en clair dans la langue de l'opérateur. */
+async function messageDeRefusDeTexte(err: ErreurEntree): Promise<string | null> {
+  const details = err.details;
+  const motif = typeof details === 'object' && details !== null && 'texte' in details ? details.texte : null;
+  const t = await getTranslations('campagne.file.drawer.invalidText');
+  if (motif === 'variable') return t('variable');
+  if (motif === 'vide') return t('empty');
+  if (motif === 'trop_long') return t('tooLong');
+  return null;
+}
+
+/**
+ * Façade fine sur `retoucherEnvoi` : pose (ou, avec `texte = null`, retire) la retouche d'un envoi, et avec
+ * `approuver` donne l'accord dans la même écriture (« Enregistrer et envoyer »).
+ */
+export async function actionRetoucherEnvoi(
+  actionId: string,
+  campagneId: string,
+  texte: string | null,
+  version: number,
+  approuver: boolean,
+): Promise<ResultatRetouche> {
+  try {
+    const ctx = await contexteCourant();
+    const res = await retoucherEnvoi(ctx, { actionId, texte, version, approuver });
+    revalidatePath(`/campaigns/${campagneId}/queue`);
+    revalidatePath(`/campaigns/${campagneId}`);
+    revaliderLayoutCampagne(campagneId);
+    revaliderCoquille();
+    return { ok: true, version: res.version };
+  } catch (err) {
+    if (err instanceof ErreurConflit) {
+      const t = await getTranslations('campagne.file.drawer');
+      if (err.message === 'trop_tard') return { ok: false, error: t('tooLate') };
+      if (err.message === 'version_perimee') return { ok: false, error: t('staleVersion') };
+    }
+    if (err instanceof ErreurEntree) {
+      const message = await messageDeRefusDeTexte(err);
+      if (message) return { ok: false, error: message };
+    }
     return { ok: false, error: messageDErreur(err) };
   }
 }
