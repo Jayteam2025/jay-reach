@@ -13,6 +13,7 @@
 //      sequence.ts, `reprendreInscription` : retirer `body_frozen_at = null` — 4d.
 //   4. retouche-envoi.ts : `body_override_version` non incrémentée (ou version tirée d'un horodatage) — 5 bis rougit.
 //   5. migration 20261202120000 : retirer `actions_body_override_check` — 6 rougit.
+//   6. traitements.ts, rejeu des attentes : enfiler `corps.texte` au lieu du corps nul — 9b rougit.
 import pg from 'pg';
 import {
   retoucherEnvoi, SQL_RETOUCHER_ENVOI, apercuEnvoi, relancerEnvoi, ErreurConflit, reprendreInscription, actionIdempotencyKey,
@@ -508,6 +509,61 @@ async function section7() {
     intact(apresG, 0, null) && apresG.body_frozen_at !== null, JSON.stringify(apresG));
 }
 
+
+// ------------------------------------------------------------------ 9
+/**
+ * LinkedIn : le gabarit a une variable sans valeur ET une retouche remplace le corps. Le rejeu réel
+ * (rejouerActionsLinkedInEnAttente) ne bloque pas, mais n'enfile JAMAIS le corps à trou : la ligne de file porte
+ * un corps nul. Si l'opérateur revient au modèle avant la réclamation, la réclamation rend un corps vide (que
+ * l'envoi refuse en `message_vide`) et jamais le texte à trou.
+ */
+async function mondeLinkedinGabarit() {
+  const m = await mondeLinkedin({ enfiler: false });
+  await q(`update contacts set locale = 'fr' where id = $1`, [m.contact]);
+  const famille = (await q(`insert into message_templates (organization_id, name, channel, locale, body) values ($1, 'G', 'linkedin_message', 'fr', $2) returning id`, [m.org, CORPS_A_TROU])).rows[0].id;
+  await q(`update sequence_steps set template_parent_id = $2 where id = $1`, [m.etape, famille]);
+  return m;
+}
+async function rejouerEtEnfiler(m) {
+  const jobs = [];
+  await rejouerActionsLinkedInEnAttente({ pool, boss: { insert: async (lot) => { jobs.push(...lot); } } });
+  const job = jobs.find((j) => j.data.organizationId === m.org);
+  if (!job) return { job: null, queue: null };
+  return { job, queue: await runLinkedInDispatch(pool, job.data) };
+}
+async function section9() {
+  // 9a : retouche posée, rejeu, réclamation -> la retouche.
+  const a = await mondeLinkedinGabarit();
+  await retoucher(a, a.act, 'Retouche sans trou', 0);
+  const ra = await rejouerEtEnfiler(a);
+  const aa = await actionDb(a.act);
+  const ligneA = ra.queue ? await ligneFile(ra.queue) : null;
+  check('9a. rejeu : action non bloquée, enfilée, corps de file NUL (relu en base)',
+    ra.job !== null && ra.job.data.linkedin.messageBody === null && aa.status === 'scheduled' && ligneA?.message_body === null, JSON.stringify({ aa: aa.status, ligneA, job: ra.job?.data.linkedin }));
+  const recA = await reclamer(a);
+  check('9a. la réclamation réelle rend la retouche', recA.action?.id === ra.queue && recA.action?.messageBody === 'Retouche sans trou', JSON.stringify(recA));
+
+  // 9b : même chose, mais retour au modèle avant la réclamation -> corps vide, jamais de trou.
+  const b = await mondeLinkedinGabarit();
+  await retoucher(b, b.act, 'Retouche à retirer', 0);
+  const rb = await rejouerEtEnfiler(b);
+  const retrait = await erreurDe(() => retoucher(b, b.act, null, 1));
+  const recB = await reclamer(b);
+  const corps = recB.action?.messageBody ?? null;
+  const ab = await actionDb(b.act);
+  check('9b. retour au modèle accepté, réclamation : corps vide (l\x27envoi le refuse en message_vide), jamais le texte à trou',
+    rb.queue !== null && retrait === null && recB.action?.id === rb.queue && (corps === null || corps.trim() === '') && !String(corps ?? '').includes('Bonjour') && ab.body_override === null,
+    JSON.stringify({ retrait: retrait?.message, corps, ab: ab.status }));
+
+  // 9c : sans retouche, le même gabarit à trou bloque (missing_variable), rien en file.
+  const c = await mondeLinkedinGabarit();
+  const rc = await rejouerEtEnfiler(c);
+  const ac = await actionDb(c.act);
+  const raison = (await q(`select block_reason from actions where id = $1`, [c.act])).rows[0].block_reason;
+  check('9c. sans retouche : blocked missing_variable, rien enfilé (relu en base)',
+    rc.job === null && ac.status === 'blocked' && raison === 'missing_variable', JSON.stringify({ ac: ac.status, raison }));
+}
+
 async function main() {
   await jouer(
     ['1. retouche puis réclamation', section1],
@@ -520,6 +576,7 @@ async function main() {
     ['6. contrainte en base', section6],
     ['7. enregistrer et envoyer', section7],
     ['8. email : variable manquante du corps et retouche', section8],
+    ['9. LinkedIn : corps à trou jamais en file', section9],
   );
   console.log('\nVerdict par section :');
   for (const [nom, ok] of verdicts) console.log(`  ${ok ? 'OK  ' : 'FAIL'} ${nom}`);

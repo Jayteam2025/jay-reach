@@ -716,7 +716,10 @@ export async function rejouerActionsLinkedInEnAttente(ctx: Contexte): Promise<nu
           );
           continue;
         }
-        messageBody = corps.texte;
+        // Retouche + variable manquante : le corps du gabarit a un trou et ne doit JAMAIS partir.
+        // On enfile un corps nul : la réclamation rend `coalesce(body_override, null)`, donc la
+        // retouche si elle est toujours là, sinon un texte vide que l'envoi refuse (`message_vide`).
+        messageBody = corps.variablesManquantes.length > 0 ? null : corps.texte;
       }
       // La garde du post, ICI aussi : ce balayage RE-REND le corps depuis le gabarit COURANT,
       // donc une accroche ajoutée après la création de l'action part par ce chemin sans jamais
@@ -885,13 +888,16 @@ export async function rejouerActionsLinkedInReprises(ctx: Pick<Contexte, 'pool'>
         console.warn(`[tick] reprise de l'action LinkedIn ${row.action_id} bloquée : le message nomme un post qui n'est pas relu`);
         continue;
       }
+      // Même règle qu'au rejeu des attentes : un corps à trou (retouche présente, sinon on aurait
+      // bloqué plus haut) n'entre jamais en file ni dans le payload.
+      const corpsEnFile = corps.variablesManquantes.length > 0 ? null : corps.texte;
       const id = await enqueueLinkedInAction(pool, {
         organizationId: row.organization_id,
         kind: row.kind,
         linkedinUrl: row.linkedin_url,
         contactId: row.contact_id,
         signalId: row.signal_id,
-        messageBody: corps.texte,
+        messageBody: corpsEnFile,
         method: 'serveur',
         actionId: row.action_id,
       });
@@ -899,10 +905,11 @@ export async function rejouerActionsLinkedInReprises(ctx: Pick<Contexte, 'pool'>
         rejouees += 1;
         // L'écran de l'action montre le corps qui part, pas celui de l'origine.
         await pool.query(
-          `update actions set payload = coalesce(payload, '{}'::jsonb) || jsonb_build_object('messageBody', $2::text),
+          `update actions set payload = case when $2::text is null then payload
+                       else coalesce(payload, '{}'::jsonb) || jsonb_build_object('messageBody', $2::text) end,
                   template_id = coalesce($3, template_id)
             where id = $1 and organization_id = $4 /* jr:linkedin_rejeu_corps */`,
-          [row.action_id, corps.texte, corps.templateId, row.organization_id],
+          [row.action_id, corpsEnFile, corps.templateId, row.organization_id],
         );
         continue;
       }
