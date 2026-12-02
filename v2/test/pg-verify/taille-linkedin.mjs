@@ -1,0 +1,382 @@
+// Lot taille d'entreprise, tache 4 : execution REELLE, sur Postgres, du handler de mesure
+// (`traiterTailleLinkedIn`, `enqueueTailleLinkedIn`). Aucune requete de production n'est recopiee :
+// seules les fixtures sont en SQL, et le pilote est factice (il repond avec les fixtures anonymisees
+// de la tache 1). Rien ne part vers LinkedIn.
+//
+// Mutations qui font rougir :
+//   1. taille-linkedin.ts : retirer `and so.config -> 'taille' <> '{}'::jsonb` du SQL des candidats
+//      (la source au reglage vide devient candidate : 1 et 2 rougissent) ;
+//   2. retirer `where linkedin_company_id is not null` du `on conflict` : l'insertion echoue (3) ;
+//   3. retirer `taille_motif is null` de la fraicheur : le compte au comptage illisible est cache 90 jours (6) ;
+//   4. remplacer `at time zone $3` de la notification du jour : 7 rougit.
+import { readFileSync } from 'node:fs';
+import pg from 'pg';
+import { activerSessionLinkedIn, enqueueTailleLinkedIn, lireCandidatsTaille, traiterTailleLinkedIn } from './_taille-linkedin-bundle.mjs';
+
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+const q = (sql, params) => pool.query(sql, params);
+let failures = 0;
+function check(label, cond, extra = '') {
+  console.log(`  ${cond ? 'OK  ' : 'FAIL'} ${label}${extra ? ` — ${extra}` : ''}`);
+  if (!cond) failures += 1;
+}
+async function jouer(...sections) {
+  for (const section of sections) {
+    try {
+      await section();
+    } catch (e) {
+      check(`section ${section.name} : exception, ses controles n'ont PAS ete joues`, false, String(e?.stack ?? e));
+    }
+  }
+}
+
+const IP = '203.0.113.7';
+const fixture = (nom) => readFileSync(new URL(`./src/linkedin/fixtures/taille/${nom}`, import.meta.url), 'utf8');
+const EMPLOYEUR = { statut: 200, corps: fixture('positionGroups-deux-postes.json') };
+const COMPTAGE = { statut: 200, corps: fixture('comptage-ventes.json') };
+const COMPTAGE_MORT = JSON.parse(fixture('comptage-queryid-mort.json'));
+const GARBAGE = { statut: 200, corps: 'pas du json' };
+
+/** Un pilote factice : repond par URL, garde la liste des requetes et des navigations. */
+function pilote(reponse) {
+  const appels = [];
+  const navigations = [];
+  let courante = 'about:blank';
+  return {
+    appels,
+    navigations,
+    p: {
+      aller: async (u) => {
+        navigations.push(u);
+        courante = /\/in\/ACoA/.test(u) ? 'https://www.linkedin.com/in/nom-public-fictif/' : u;
+      },
+      url: async () => courante,
+      fermer: async () => undefined,
+      requete: async (url) => {
+        appels.push(url);
+        return reponse(url);
+      },
+    },
+  };
+}
+const normal = (u) => (u.includes('positionGroups') ? EMPLOYEUR : COMPTAGE);
+const sansComptage = (u) => (u.includes('positionGroups') ? EMPLOYEUR : COMPTAGE_MORT);
+const nbEmployeur = (pl) => pl.appels.filter((u) => u.includes('positionGroups')).length;
+const nbComptage = (pl) => pl.appels.filter((u) => u.includes('graphql')).length;
+
+function deps(pl, extra = {}) {
+  return {
+    pool,
+    env: { JAY_REACH_LINKEDIN: '1' },
+    ouvrirNavigateur: async () => pl.p,
+    releverSortie: async () => ({ ip: IP, operateur: 'AS64496 Exemple Telecom', pays: 'FR' }),
+    pause: async () => undefined,
+    maintenant: () => new Date(),
+    ...extra,
+  };
+}
+
+let seq = 0;
+async function monde({ heures = [0, 24] } = {}) {
+  seq += 1;
+  const n = `${Date.now().toString(36)}${seq}`;
+  const org = (await q(`insert into organizations (name, slug) values ($1, $2) returning id`, [`Org ${n}`, `org-${n}`])).rows[0].id;
+  const user = (await q(`insert into auth.users (id, email) values (gen_random_uuid(), $1) returning id`, [`u${n}@test.local`])).rows[0].id;
+  await q(`insert into memberships (organization_id, user_id, role) values ($1, $2, 'admin')`, [org, user]);
+  await activerSessionLinkedIn({ ex: pool, organisationId: org, utilisateurId: null, role: null }, IP);
+  await q(`insert into linkedin_settings (organization_id, send_from_hour, send_to_hour) values ($1, $2, $3)
+           on conflict (organization_id) do update set send_from_hour = excluded.send_from_hour, send_to_hour = excluded.send_to_hour`, [org, heures[0], heures[1]]);
+  return { org, user };
+}
+async function source(org, config) {
+  const so = (await q(`insert into sources (organization_id, provider_id, name, config) values ($1,'linkedin_post_engagers','S',$2::jsonb) returning id`, [org, JSON.stringify(config)])).rows[0].id;
+  const run = (await q(`insert into source_runs (source_id, status) values ($1,'succeeded') returning id`, [so])).rows[0].id;
+  return { so, run };
+}
+let ext = 0;
+/** Un engageur qualifie, son contact. `compte` : id d'un compte existant a rattacher. */
+async function personne(org, src, { status = 'qualified', kind = 'post_engagement', scoredIl = '1 hour', url = `https://www.linkedin.com/in/personne-fictive-${(ext += 1)}`, compte = null, run = src.run } = {}) {
+  ext += 1;
+  const s = (await q(
+    `insert into signals (organization_id, source_id, source_run_id, provider_id, external_id, kind, occurred_at, status, scored_at)
+     values ($1,$2,$3,'t',$4,$5::signal_kind, now(), $6::signal_status, now() - $7::interval) returning id`,
+    [org, src.so, run, `e:${ext}`, kind, status, scoredIl],
+  )).rows[0].id;
+  const c = (await q(
+    `insert into contacts (organization_id, first_name, linkedin_url, source_signal_id, account_id) values ($1,'Alice',$2,$3,$4) returning id`,
+    [org, url, s, compte],
+  )).rows[0].id;
+  return { s, c };
+}
+const signal = async (id) => (await q(`select * from signals where id = $1`, [id])).rows[0];
+const contact = async (id) => (await q(`select * from contacts where id = $1`, [id])).rows[0];
+const comptes = async (org) => (await q(`select * from accounts where organization_id = $1 order by created_at, id`, [org])).rows;
+const requetes = async (org) => (await q(`select kind, source_run_id from linkedin_requetes where organization_id = $1`, [org])).rows;
+const notifs = async (org) => (await q(`select count(*)::int n from notifications where organization_id = $1 and event = 'linkedin.comptage_illisible'`, [org])).rows[0].n;
+const job = (org) => ({ organizationId: org });
+
+async function selection() {
+  console.log('1. selection des candidats');
+  const m = await monde();
+  const A = await source(m.org, { taille: { categories: ['eti'] } });
+  const B = await source(m.org, {});
+  const C = await source(m.org, { taille: {} });
+  const D = await source(m.org, { taille: { minCommerciaux: 5 } });
+  const bon = await personne(m.org, A);
+  await personne(m.org, B);
+  await personne(m.org, C);
+  await personne(m.org, A, { status: 'new' });
+  await personne(m.org, A, { kind: 'job_posting' });
+  await personne(m.org, A, { url: null });
+  const dejaResolu = await personne(m.org, A);
+  await q(`update signals set taille_resolue_le = now() where id = $1`, [dejaResolu.s]);
+  const autreOrg = await monde();
+  const sA = await source(autreOrg.org, { taille: { categories: ['eti'] } });
+  await personne(autreOrg.org, sA);
+
+  const lus = await lireCandidatsTaille(pool, m.org);
+  check('1a. seule la personne qualifiee, de personne, a contact, non resolue, d une source au reglage actif est candidate', lus.length === 1 && lus[0].signalId === bon.s, `${lus.length} candidats`);
+  const enq = [];
+  await enqueueTailleLinkedIn({ send: async (f, d) => (enq.push([f, d.organizationId]), 'id') }, pool);
+  check('1b. l enfilage ne depose que des organisations qui ont un candidat (les deux ici), sous la file linkedin.taille', enq.length >= 2 && enq.every((e) => e[0] === 'linkedin.taille'));
+
+  const pl = pilote(normal);
+  const b = await traiterTailleLinkedIn(deps(pl), job(m.org));
+  check('1d. un seul employeur lu, pour la seule candidate', nbEmployeur(pl) === 1, `${nbEmployeur(pl)}`);
+  check('1e. la candidate est resolue', (await signal(bon.s)).taille_resolue_le !== null);
+  check('1f. le bilan dit une mesure', b.mesurees === 1 && b.ecartees === 0, JSON.stringify(b));
+
+  const m2 = await monde();
+  const sB = await source(m2.org, {});
+  await personne(m2.org, sB);
+  const pl0 = pilote(normal);
+  const d0 = deps(pl0);
+  let ouvert = 0;
+  d0.ouvrirNavigateur = async () => ((ouvert += 1), pl0.p);
+  await traiterTailleLinkedIn(d0, job(m2.org));
+  check('1g. source SANS reglage : zero appel au pilote, navigateur jamais ouvert', pl0.appels.length === 0 && ouvert === 0);
+  void D;
+}
+
+async function mesureUpsertRattachement() {
+  console.log('2. mesure, upsert du compte, rattachement, cache, decision par source');
+  const m = await monde();
+  const A = await source(m.org, { taille: { categories: ['eti'] } });
+  const B = await source(m.org, { taille: { minCommerciaux: 100 } });
+  const p1 = await personne(m.org, A, { scoredIl: '2 hours' });
+  const p2 = await personne(m.org, B, { scoredIl: '1 hour', url: 'https://www.linkedin.com/in/autre-personne' });
+  const pl = pilote(normal);
+  const bilan = await traiterTailleLinkedIn(deps(pl), job(m.org));
+  const cs = await comptes(m.org);
+  check('2a. un seul compte cree pour l entreprise 7001', cs.length === 1 && cs[0].linkedin_company_id === '7001', `${cs.length}`);
+  check('2b. tranche 201-500, 95 commerciaux, statut mesuree, motif nul, date posee', cs[0].taille_tranche_min === 201 && cs[0].taille_tranche_max === 500 && cs[0].commerciaux_linkedin === 95 && cs[0].taille_statut === 'mesuree' && cs[0].taille_motif === null && cs[0].taille_mesuree_le !== null);
+  check('2c. le compte porte l adresse de la page entreprise', cs[0].linkedin_url === 'https://www.linkedin.com/company/entreprise-fictive-7001/', cs[0].linkedin_url);
+  const c1 = await contact(p1.c);
+  check('2d. contact rattache au compte, taille mesuree, motif nul', c1.account_id === cs[0].id && c1.taille_statut === 'mesuree' && c1.taille_motif === null);
+  check('2e. signal 1 resolu (ETI, garde)', (await signal(p1.s)).taille_resolue_le !== null);
+  check('2f. DEUX employeurs lus mais UN SEUL comptage (la 2e personne vient du cache)', nbEmployeur(pl) === 2 && nbComptage(pl) === 1, `${nbEmployeur(pl)} / ${nbComptage(pl)}`);
+  check('2g. decision avec le reglage de SA source : 95 < 100 commerciaux, la personne 2 est ecartee, signal et contact effaces', (await signal(p2.s)) === undefined && (await contact(p2.c)) === undefined);
+  check('2h. le compteur d ecarts du passage qui l avait collectee est incremente', (await q(`select ecartes from source_runs where id = $1`, [B.run])).rows[0].ecartes === 1);
+  const rq = await requetes(m.org);
+  check('2i. 3 requetes tracees, toutes kind taille, rattachees au passage de collecte du signal', rq.length === 3 && rq.every((r) => r.kind === 'taille') && rq.filter((r) => r.source_run_id === A.run).length === 2 && rq.filter((r) => r.source_run_id === B.run).length === 1, JSON.stringify(rq));
+  check('2j. bilan : 1 mesuree, 1 depuis le cache, 1 ecartee', bilan.mesurees === 1 && bilan.depuisCache === 1 && bilan.ecartees === 1, JSON.stringify(bilan));
+}
+
+async function rattachementDesComptes() {
+  console.log('3. rattachement selon le compte du contact, on conflict');
+  const m = await monde();
+  const A = await source(m.org, { taille: { categories: ['eti'] } });
+  // (i) compte sans adresse de page : il porte la mesure, le contact le garde
+  const sansUrl = (await q(`insert into accounts (organization_id, name) values ($1,'Sans page') returning id`, [m.org])).rows[0].id;
+  const pi = await personne(m.org, A, { compte: sansUrl });
+  await traiterTailleLinkedIn(deps(pilote(normal)), job(m.org));
+  const ai = (await q(`select * from accounts where id = $1`, [sansUrl])).rows[0];
+  check('3a. compte sans adresse : il recoit l identifiant d entreprise et la mesure', ai.linkedin_company_id === '7001' && ai.commerciaux_linkedin === 95 && ai.taille_statut === 'mesuree' && ai.linkedin_url === 'https://www.linkedin.com/company/entreprise-fictive-7001/');
+  check('3b. le contact garde son compte', (await contact(pi.c)).account_id === sansUrl);
+  check('3c. toujours un seul compte pour 7001 dans l organisation', (await comptes(m.org)).filter((x) => x.linkedin_company_id === '7001').length === 1);
+
+  // (ii) compte d une AUTRE page entreprise : jamais touche, le contact ne bouge pas ; la mesure va sur le compte de l entreprise
+  const m2 = await monde();
+  const A2 = await source(m2.org, { taille: { categories: ['eti'] } });
+  const autre = (await q(`insert into accounts (organization_id, name, linkedin_url) values ($1,'Autre','https://www.linkedin.com/company/une-autre-page/') returning id`, [m2.org])).rows[0].id;
+  const pii = await personne(m2.org, A2, { compte: autre });
+  await traiterTailleLinkedIn(deps(pilote(normal)), job(m2.org));
+  const aa = (await q(`select * from accounts where id = $1`, [autre])).rows[0];
+  check('3d. le compte d une autre page n est pas touche', aa.linkedin_company_id === null && aa.taille_statut === null);
+  check('3e. le contact garde son compte (non rattache a la mesure)', (await contact(pii.c)).account_id === autre);
+  const c2 = await comptes(m2.org);
+  check('3f. la mesure vit sur le compte de l entreprise, cree', c2.length === 2 && c2.some((x) => x.linkedin_company_id === '7001' && x.taille_statut === 'mesuree'));
+  check('3g. la fiche du contact dit « mesuree »', (await contact(pii.c)).taille_statut === 'mesuree');
+
+  // (iii) un compte porte deja l entreprise, mesure perimee (100 jours) : on conflict, pas de doublon, remesure
+  const m3 = await monde();
+  const A3 = await source(m3.org, { taille: { categories: ['eti'] } });
+  await q(`insert into accounts (organization_id, name, linkedin_company_id, taille_statut, taille_tranche_min, taille_tranche_max, commerciaux_linkedin, taille_mesuree_le)
+           values ($1,'Ancienne','7001','mesuree',1,10,2, now() - interval '100 days')`, [m3.org]);
+  const piii = await personne(m3.org, A3);
+  const pl3 = pilote(normal);
+  await traiterTailleLinkedIn(deps(pl3), job(m3.org));
+  const c3 = await comptes(m3.org);
+  check('3h. on conflict : toujours UN compte, remesure (201-500, 95), plus de 90 jours donc comptage refait', c3.length === 1 && c3[0].taille_tranche_min === 201 && c3[0].commerciaux_linkedin === 95 && nbComptage(pl3) === 1);
+  check('3i. le contact sans compte est rattache a ce compte', (await contact(piii.c)).account_id === c3[0].id);
+
+  // (iv) deux organisations, meme entreprise : deux comptes, un par organisation
+  const m4 = await monde();
+  const A4 = await source(m4.org, { taille: { categories: ['eti'] } });
+  await personne(m4.org, A4);
+  await traiterTailleLinkedIn(deps(pilote(normal)), job(m4.org));
+  check('3j. une autre organisation mesure la meme entreprise : son propre compte, rien d emprunte', (await comptes(m4.org)).length === 1 && (await comptes(m.org)).filter((x) => x.linkedin_company_id === '7001').length === 1);
+
+  // (v) URN : le nom public est resolu par une navigation tracee
+  const m5 = await monde();
+  const A5 = await source(m5.org, { taille: { categories: ['eti'] } });
+  await personne(m5.org, A5, { url: 'https://www.linkedin.com/in/ACoAAfictif123' });
+  const pl5 = pilote(normal);
+  await traiterTailleLinkedIn(deps(pl5), job(m5.org));
+  check('3k. une adresse a URN : une navigation de resolution, puis l employeur lu sur le nom public', pl5.navigations.some((u) => u.includes('ACoAAfictif123')) && pl5.appels[0].includes('nom-public-fictif'), pl5.appels[0]);
+  check('3l. la resolution est tracee (3 requetes taille : resolution, employeur, comptage)', (await requetes(m5.org)).filter((r) => r.kind === 'taille').length === 3);
+}
+
+async function comptageIllisible() {
+  console.log('4. comptage illisible : suspendu, jamais d ecart, une notification par jour');
+  const m = await monde();
+  const A = await source(m.org, { taille: { minCommerciaux: 1000 } });
+  const p1 = await personne(m.org, A);
+  const pl = pilote(sansComptage);
+  const b = await traiterTailleLinkedIn(deps(pl), job(m.org));
+  const c = (await comptes(m.org))[0];
+  check('4a. compte ecrit avec commerciaux nul et motif comptage_illisible, tranche conservee', c.commerciaux_linkedin === null && c.taille_motif === 'comptage_illisible' && c.taille_tranche_min === 201 && c.taille_statut === 'mesuree');
+  check('4b. personne GARDEE malgre un minimum de 1000 commerciaux, signal resolu', (await contact(p1.c)) !== undefined && (await signal(p1.s)).taille_resolue_le !== null);
+  check('4c. le bilan compte le comptage illisible', b.comptagesIllisibles === 1);
+  check('4d. une notification par membre', (await notifs(m.org)) === 1);
+  // meme jour, nouvelle personne : le compte n est pas « frais » (motif non nul), il est recompte, echoue, et NE renotifie PAS
+  const p2 = await personne(m.org, A, { url: 'https://www.linkedin.com/in/deuxieme' });
+  const pl2 = pilote(sansComptage);
+  await traiterTailleLinkedIn(deps(pl2), job(m.org));
+  check('4e. un deuxieme passage le meme jour : le comptage est retente (mesure non cachee)', nbComptage(pl2) === 1);
+  check('4f. ... et aucune seconde notification', (await notifs(m.org)) === 1);
+  check('4g. la deuxieme personne est gardee aussi', (await signal(p2.s)).taille_resolue_le !== null);
+  // la veille : une notification de la veille ne compte pas, on notifie a nouveau
+  await q(`update notifications set sent_at = (date_trunc('day', now() at time zone 'Europe/Paris') at time zone 'Europe/Paris') - interval '1 minute' where organization_id = $1`, [m.org]);
+  await personne(m.org, A, { url: 'https://www.linkedin.com/in/troisieme' });
+  await traiterTailleLinkedIn(deps(pilote(sansComptage)), job(m.org));
+  check('4h. une notification posee une minute avant minuit (Paris) ne compte pas pour aujourd hui : on notifie', (await notifs(m.org)) === 2);
+  // une autre organisation n est pas freinee par la notification de la premiere
+  const m2 = await monde();
+  const A2 = await source(m2.org, { taille: { minCommerciaux: 1000 } });
+  await personne(m2.org, A2);
+  await traiterTailleLinkedIn(deps(pilote(sansComptage)), job(m2.org));
+  check('4i. la notification du jour est PAR organisation', (await notifs(m2.org)) === 1);
+  // un comptage lu apres coup remplace le compte (mesure complete) et redevient cachable
+  const A3 = await source(m.org, { taille: { minCommerciaux: 1000 } });
+  const p4 = await personne(m.org, A3, { url: 'https://www.linkedin.com/in/quatrieme' });
+  await traiterTailleLinkedIn(deps(pilote(normal)), job(m.org));
+  const c2 = (await comptes(m.org))[0];
+  check('4j. quand le comptage repond a nouveau : 95 commerciaux, motif efface, et 95 < 1000 ecarte la personne', c2.commerciaux_linkedin === 95 && c2.taille_motif === null && (await signal(p4.s)) === undefined);
+}
+
+async function plafondEtFenetre() {
+  console.log('5. plafond horaire, plage horaire, tentatives');
+  const m = await monde();
+  const A = await source(m.org, { taille: { categories: ['eti'] } });
+  const p1 = await personne(m.org, A);
+  await q(`insert into linkedin_requetes (organization_id, source_run_id, kind) select $1, $2, 'profil' from generate_series(1, 60)`, [m.org, A.run]);
+  const pl = pilote(normal);
+  const b = await traiterTailleLinkedIn(deps(pl), job(m.org));
+  const s = await signal(p1.s);
+  check('5a. plafond de l heure atteint : aucune requete, aucune navigation', pl.appels.length === 0 && pl.navigations.length === 0);
+  check('5b. aucune tentative consommee, signal non resolu', s.taille_tentatives === 0 && s.taille_resolue_le === null);
+  check('5c. reportees dit 1', b.reportees === 1, JSON.stringify(b));
+  await q(`delete from linkedin_requetes where organization_id = $1`, [m.org]);
+  const pl2 = pilote(normal);
+  await traiterTailleLinkedIn(deps(pl2), job(m.org));
+  check('5d. le plafond libere (les traces sortent de l heure), la mesure part', pl2.appels.length === 2 && (await signal(p1.s)).taille_resolue_le !== null);
+
+  // plage horaire : fenetre qui exclut l heure courante a Paris
+  const h = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Paris' }).formatToParts(new Date()).find((x) => x.type === 'hour').value);
+  const fenetre = h <= 20 ? [h + 1, h + 2] : [h - 3, h - 2];
+  const mh = await monde({ heures: fenetre });
+  const Ah = await source(mh.org, { taille: { categories: ['eti'] } });
+  const ph = await personne(mh.org, Ah);
+  const plh = pilote(normal);
+  await traiterTailleLinkedIn(deps(plh), job(mh.org));
+  const sh = await signal(ph.s);
+  check('5e. hors de la plage horaire : aucune requete, aucune tentative', plh.appels.length === 0 && sh.taille_tentatives === 0 && sh.taille_resolue_le === null);
+
+  // tentatives : trois echecs, puis inconnue / mesure_impossible
+  const mt = await monde();
+  const At = await source(mt.org, { taille: { categories: ['eti'] } });
+  const compteExistant = (await q(`insert into accounts (organization_id, name) values ($1,'Connu') returning id`, [mt.org])).rows[0].id;
+  const pt = await personne(mt.org, At, { compte: compteExistant });
+  const echec = () => pilote(() => GARBAGE);
+  await traiterTailleLinkedIn(deps(echec()), job(mt.org));
+  let st = await signal(pt.s);
+  check('5f. premier echec : une tentative, non resolu', st.taille_tentatives === 1 && st.taille_resolue_le === null);
+  await traiterTailleLinkedIn(deps(echec()), job(mt.org));
+  st = await signal(pt.s);
+  check('5g. deuxieme echec : deux tentatives, non resolu', st.taille_tentatives === 2 && st.taille_resolue_le === null);
+  await traiterTailleLinkedIn(deps(echec()), job(mt.org));
+  st = await signal(pt.s);
+  const ct = await contact(pt.c);
+  const at = (await q(`select * from accounts where id = $1`, [compteExistant])).rows[0];
+  check('5h. troisieme echec : resolu, contact inconnue / mesure_impossible, compte connu aussi', st.taille_resolue_le !== null && ct.taille_statut === 'inconnue' && ct.taille_motif === 'mesure_impossible' && at.taille_statut === 'inconnue' && at.taille_motif === 'mesure_impossible');
+  check('5i. la personne est gardee (contact present)', ct !== undefined);
+
+  // friction : arrete le passage sans tentative
+  const mf = await monde();
+  const Af = await source(mf.org, { taille: { categories: ['eti'] } });
+  const pf1 = await personne(mf.org, Af);
+  const pf2 = await personne(mf.org, Af, { url: 'https://www.linkedin.com/in/deux' });
+  const plf = pilote(() => ({ statut: 403, corps: '' }));
+  await traiterTailleLinkedIn(deps(plf), job(mf.org));
+  check('5j. un 403 : une seule requete, aucune tentative sur personne', plf.appels.length === 1 && (await signal(pf1.s)).taille_tentatives === 0 && (await signal(pf2.s)).taille_tentatives === 0);
+  check('5k. un cookie refuse bloque la session', (await q(`select status from linkedin_server_sessions where organization_id = $1`, [mf.org])).rows[0].status === 'bloquee');
+
+  // session absente / bloquee : rien ne part
+  const pl3 = pilote(normal);
+  await personne(mf.org, Af, { url: 'https://www.linkedin.com/in/trois' });
+  await traiterTailleLinkedIn(deps(pl3), job(mf.org));
+  check('5l. session bloquee : aucune requete', pl3.appels.length === 0);
+}
+
+async function perimeSansRequete() {
+  console.log('6. notee il y a plus de 5 jours : inconnue, sans aucune requete');
+  const m = await monde();
+  const A = await source(m.org, { taille: { categories: ['eti'] } });
+  const compte = (await q(`insert into accounts (organization_id, name) values ($1,'Connu') returning id`, [m.org])).rows[0].id;
+  const mesure = (await q(`insert into accounts (organization_id, name, taille_statut, taille_mesuree_le) values ($1,'Deja mesure','mesuree', now()) returning id`, [m.org])).rows[0].id;
+  const vieux = await personne(m.org, A, { scoredIl: '6 days', compte });
+  const vieux2 = await personne(m.org, A, { scoredIl: '6 days', url: 'https://www.linkedin.com/in/v2', compte: mesure });
+  const recent = await personne(m.org, A, { scoredIl: '4 days', url: 'https://www.linkedin.com/in/recent' });
+  const pl = pilote(normal);
+  const d = deps(pl);
+  const b = await traiterTailleLinkedIn(d, job(m.org));
+  const c = await contact(vieux.c);
+  check('6a. la personne perimee est resolue, contact inconnue / mesure_impossible', (await signal(vieux.s)).taille_resolue_le !== null && c.taille_statut === 'inconnue' && c.taille_motif === 'mesure_impossible');
+  check('6b. son compte sans mesure est marque inconnue ; un compte deja mesure n est JAMAIS ecrase', (await q(`select taille_statut from accounts where id = $1`, [compte])).rows[0].taille_statut === 'inconnue' && (await q(`select taille_statut from accounts where id = $1`, [mesure])).rows[0].taille_statut === 'mesuree');
+  check('6c. la personne perimee n a coute AUCUNE requete (seule la recente est mesuree : 2 requetes)', pl.appels.length === 2 && (await signal(vieux2.s)).taille_resolue_le !== null && (await signal(recent.s)).taille_resolue_le !== null, `${pl.appels.length}`);
+  check('6d. bilan : 2 inconnues, 1 mesuree', b.inconnues === 2 && b.mesurees === 1, JSON.stringify(b));
+  // meme sans session ni plage : l expiration est du SQL pur, elle ne depend de rien de LinkedIn
+  const m2 = await monde({ heures: [0, 1] });
+  await q(`update linkedin_server_sessions set status = 'bloquee', blocked_reason = 'defi', blocked_at = now() where organization_id = $1`, [m2.org]);
+  const A2 = await source(m2.org, { taille: { categories: ['eti'] } });
+  const v = await personne(m2.org, A2, { scoredIl: '9 days' });
+  await traiterTailleLinkedIn(deps(pilote(normal), { maintenant: () => new Date() }), job(m2.org));
+  check('6e. session bloquee : une personne perimee est quand meme liberee', (await signal(v.s)).taille_resolue_le !== null);
+  // borne par passage
+  const m3 = await monde();
+  const A3 = await source(m3.org, { taille: { categories: ['eti'] } });
+  for (let i = 0; i < 12; i += 1) await personne(m3.org, A3, { url: `https://www.linkedin.com/in/lot-${i}` });
+  const pl3 = pilote(normal);
+  await traiterTailleLinkedIn(deps(pl3), job(m3.org));
+  const restants = (await q(`select count(*)::int n from signals where organization_id = $1 and taille_resolue_le is null`, [m3.org])).rows[0].n;
+  check('6f. au plus 10 personnes par passage : 2 restent pour le suivant', restants === 2, `${restants}`);
+}
+
+async function main() {
+  await jouer(selection, mesureUpsertRattachement, rattachementDesComptes, comptageIllisible, plafondEtFenetre, perimeSansRequete);
+  await pool.end();
+  console.log(failures === 0 ? 'TOUS LES CONTROLES PASSENT' : `${failures} CONTROLE(S) EN ECHEC`);
+  process.exit(failures === 0 ? 0 : 1);
+}
+main();

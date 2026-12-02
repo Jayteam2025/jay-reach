@@ -793,9 +793,11 @@ export async function lirePlafondLinkedIn(ctx: Contexte, cle: ClePlafondLinkedIn
  * Nature d'une requête tracée. `null` (absent) = non qualifiée : toutes les requêtes d'avant la
  * colonne, et celles qui ne relèvent d'aucun plafond propre. `compterVisitesProfilLinkedIn` lit
  * 'profil' (la collecte ouvre un profil) ET 'resolution_profil' (la relève résout l'URN d'un contact :
- * même requête vers LinkedIn, donc même visite).
+ * même requête vers LinkedIn, donc même visite). 'taille' = une requête de mesure de la taille d'une
+ * entreprise : tracée sous le passage qui a collecté la personne, comptée dans le budget horaire, et
+ * dans AUCUN plafond de visites.
  */
-export type KindRequeteLinkedIn = 'profil' | 'fiche' | 'messagerie' | 'resolution_profil';
+export type KindRequeteLinkedIn = 'profil' | 'fiche' | 'messagerie' | 'resolution_profil' | 'taille';
 
 /**
  * Consigne UNE requête émise vers LinkedIn, au moment où elle part. Le passage
