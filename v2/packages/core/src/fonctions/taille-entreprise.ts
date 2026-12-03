@@ -83,10 +83,13 @@ export function sqlReglageDeTailleSansResolution(signal: string, source: string)
  * « Cette personne attend la mesure de sa taille » : le réglage de sa source est actif, son signal n'est pas
  * résolu, il est `qualified` ET noté depuis moins de `DELAI_MAX_TAILLE_JOURS` jours. Passé ce délai, ou hors
  * `qualified`, le producteur d'inscriptions la libère SEUL, sans attendre le job (qui résout le signal périmé
- * de son côté). Les alias sont ceux de la requête appelante.
+ * de son côté). Une personne sans adresse de profil
+ * n'est pas mesurable par le job : elle n'attend rien et passe tout de suite. Les alias (signal, source, contact)
+ * sont ceux de la requête appelante.
  */
-export function sqlAttendLaMesureDeTaille(signal: string, source: string): string {
+export function sqlAttendLaMesureDeTaille(signal: string, source: string, contact: string): string {
   return `(${sqlReglageDeTailleSansResolution(signal, source)}
       and ${signal}.status = 'qualified'
+      and ${contact}.linkedin_url is not null
       and coalesce(${signal}.scored_at, ${signal}.created_at) >= now() - make_interval(days => ${DELAI_MAX_TAILLE_JOURS}))`;
 }

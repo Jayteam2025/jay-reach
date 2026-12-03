@@ -850,7 +850,7 @@ export function sqlPairesEligibles(): string {
        -- Une personne dont la source porte un réglage de taille attend la mesure de sa taille : la mesurer
        -- peut l'écarter, l'inscrire avant serait écrire à quelqu'un hors cible. Une source SANS réglage n'est
        -- pas touchée. Même prédicat que le job de mesure (sqlAttendLaMesureDeTaille) : retenue ici = candidate là-bas.
-        and not ${sqlAttendLaMesureDeTaille('s', 'src_t')}
+        and not ${sqlAttendLaMesureDeTaille('s', 'src_t', 'ct')}
        -- Un contact exclu (réponse humaine reçue, « ne plus contacter ») n'est plus jamais proposé :
        -- enrollContact le refuserait de toute façon, mais le re-proposer à chaque passage fabriquerait
        -- un refus et un message à chaque tour. Le statut est celui du CONTACT (ct), pas de la campagne (c).

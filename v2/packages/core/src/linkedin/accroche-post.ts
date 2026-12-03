@@ -642,12 +642,12 @@ export async function compterRetenuesParPost(
                        and ${sqlSourceAlimenteLaCampagne('$2::uuid', 'so.id')}) as a_une_source_de_post,
             -- Une personne retenue par la mesure de taille n'est pas « en attente du post » : elle ne
             -- partirait pas davantage une fois le post relu. Un seul motif par personne.
-            count(*) filter (where not ${sqlAttendLaMesureDeTaille('s', 'src_t')}
+            count(*) filter (where not ${sqlAttendLaMesureDeTaille('s', 'src_t', 'ct')}
                                and ${sqlFichePostEnAttente('s')})::text as en_attente,
-            count(*) filter (where not ${sqlAttendLaMesureDeTaille('s', 'src_t')}
+            count(*) filter (where not ${sqlAttendLaMesureDeTaille('s', 'src_t', 'ct')}
                                and not ${sqlFichePostEnAttente('s')}
                                and ${sqlPostRetientLaPersonne('$2::uuid', 's')})::text as inexploitable,
-            count(*) filter (where ${sqlAttendLaMesureDeTaille('s', 'src_t')})::text as en_attente_de_taille
+            count(*) filter (where ${sqlAttendLaMesureDeTaille('s', 'src_t', 'ct')})::text as en_attente_de_taille
        from contacts ct
        join signals s on s.id = ct.source_signal_id and s.organization_id = ct.organization_id
        left join sources src_t on src_t.id = s.source_id and src_t.organization_id = s.organization_id

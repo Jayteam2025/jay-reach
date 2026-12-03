@@ -3,7 +3,7 @@
 // « avant » est le producteur du commit precedent, bundle a cote). Seules les fixtures sont en SQL.
 //
 // Mutations qui font rougir :
-//   1. producer.ts : retirer `and not ${sqlAttendLaMesureDeTaille('s', 'src_t')}` : 1a, 1e et 2a rougissent.
+//   1. producer.ts : retirer `and not ${sqlAttendLaMesureDeTaille('s', 'src_t', 'ct')}` : 1a, 1e et 2a rougissent. Retirer `and ${contact}.linkedin_url is not null` de sqlAttendLaMesureDeTaille : 1g rougit.
 //   2. taille-entreprise.ts : remplacer `<> 'null'` par `= 'null'` (branche minCommerciaux) : 1a rougit.
 //   3. taille-linkedin.ts : retirer `resoudreReglagesIllisibles` : 3b et 3d rougissent.
 //   4. accroche-post.ts : retirer le compte `en_attente_de_taille` : 4a rougit.
@@ -44,7 +44,7 @@ async function source(m, config) {
 }
 let ext = 0;
 /** Un engageur qualifie, avec email (la garde « sans email » ne joue pas ici) et persona acceptee. */
-async function personne(m, so, { resolu = false } = {}) {
+async function personne(m, so, { resolu = false, sansAdresse = false } = {}) {
   ext += 1;
   const s = (await q(
     `insert into signals (organization_id, source_id, provider_id, external_id, kind, occurred_at, status, score, scored_at, taille_resolue_le)
@@ -54,7 +54,7 @@ async function personne(m, so, { resolu = false } = {}) {
   const c = (await q(
     `insert into contacts (organization_id, first_name, email, linkedin_url, persona_id, source_signal_id)
      values ($1,'Alice',$2,$3,$4,$5) returning id`,
-    [m.org, `p${ext}@exemple.test`, `https://www.linkedin.com/in/personne-fictive-${ext}`, m.persona, s],
+    [m.org, `p${ext}@exemple.test`, sansAdresse ? null : `https://www.linkedin.com/in/personne-fictive-${ext}`, m.persona, s],
   )).rows[0].id;
   return { s, c };
 }
@@ -95,6 +95,11 @@ async function gardeEtNonRegression() {
   await q(`update signals set taille_resolue_le = now() where id = $1`, [A.s]);
   const ap2 = await eligibles(apres, m.org);
   check('1e. resolue (taille_resolue_le pose) : la personne devient eligible', ap2.includes(A.c) && ap2.length === ap.length + 1);
+
+  // I2 : sans adresse de profil, le job ne peut rien mesurer : la personne n attend pas
+  const H = await personne(m, sA, { sansAdresse: true });
+  const ap3 = await eligibles(apres, m.org);
+  check('1g. I2 : un contact SANS adresse de profil, source au reglage non resolu, est eligible sans attendre', ap3.includes(H.c));
 
   const m2 = await monde();
   const s2 = await source(m2, {});

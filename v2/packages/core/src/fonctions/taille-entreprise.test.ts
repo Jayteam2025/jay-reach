@@ -111,14 +111,18 @@ describe('schémas de config LinkedIn et taille', () => {
 
 describe('sqlAttendLaMesureDeTaille', () => {
   it('lit le réglage de la source et la résolution du signal, sous les alias donnés', () => {
-    const sql = sqlAttendLaMesureDeTaille('sg', 'src');
+    const sql = sqlAttendLaMesureDeTaille('sg', 'src', 'ctc');
     expect(sql).toContain("src.config -> 'taille'");
     expect(sql).toContain('sg.taille_resolue_le is null');
     expect(sql).not.toMatch(/\b(so|s)\./);
   });
 
+  it('une personne sans adresse de profil n attend aucune mesure (alias du contact)', () => {
+    expect(sqlAttendLaMesureDeTaille('sg', 'src', 'ctc')).toContain('ctc.linkedin_url is not null');
+  });
+
   it('ne retient qu un signal qualified, note depuis moins de DELAI_MAX_TAILLE_JOURS jours (constante du core)', () => {
-    const sql = sqlAttendLaMesureDeTaille('sg', 'src');
+    const sql = sqlAttendLaMesureDeTaille('sg', 'src', 'ctc');
     expect(sql).toContain("sg.status = 'qualified'");
     expect(sql).toContain('coalesce(sg.scored_at, sg.created_at)');
     expect(sql).toContain(`make_interval(days => ${DELAI_MAX_TAILLE_JOURS})`);
