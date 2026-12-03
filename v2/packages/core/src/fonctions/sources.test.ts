@@ -712,7 +712,7 @@ describe('importerCsv', () => {
         ],
       },
     });
-    expect(r).toEqual({ lignesLues: 2, contactsNouveaux: 2, dejaConnus: 0, sansEmailValide: 1 });
+    expect(r).toEqual({ lignesLues: 2, contactsNouveaux: 2, dejaConnus: 0, sansEmailValide: 1, demandesEnAttente: 0 });
   });
 });
 

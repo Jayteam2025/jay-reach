@@ -3,6 +3,7 @@ import type { Executeur } from '../executeur.js';
 import { ForbiddenError } from '../roles.js';
 import { ErreurEntree, ErreurIntrouvable, type Contexte } from './contexte.js';
 import { ajouterManuellement, apercuAjoutManuel, cleUrlProfil, schemaAjout, schemaApercuAjout } from './ajout-manuel.js';
+import { urlDePostLinkedin } from './ajout-manuel-demande.js';
 import { inscrireAvecGarde } from './inscription-gardee.js';
 
 const CAMPAGNE = '11111111-1111-4111-8111-111111111111';
@@ -73,7 +74,7 @@ describe('apercuAjoutManuel', () => {
         { i: 2, ...base, exclusion_date: '2026-11-01T10:00:00Z', a_repondu: true },
         { i: 3, ...base, a_repondu: true, repondu_le: '2026-11-02T10:00:00Z', ailleurs_campagne: 'X' },
         { i: 4, ...base, deja_ici: true, ailleurs_campagne: 'X', ailleurs_depuis: '2026-11-03T10:00:00Z', ailleurs_contacte: true },
-        { i: 5, ...base, ailleurs_campagne: 'Autre', ailleurs_depuis: '2026-11-04T10:00:00Z', ailleurs_contacte: false },
+        { i: 5, ...base, ailleurs_campagne: 'Autre', ailleurs_depuis: '2026-11-04T10:00:00Z', ailleurs_contacte: false, forcable: true },
         { i: 6, ...base },
       ],
     });
@@ -85,7 +86,7 @@ describe('apercuAjoutManuel', () => {
       { etat: 'refuse', motif: 'exclusion', date: '2026-11-01T10:00:00.000Z' },
       { etat: 'refuse', motif: 'a_repondu', date: '2026-11-02T10:00:00.000Z' },
       { etat: 'deja_ici' },
-      { etat: 'deja_ailleurs', campagne: 'Autre', depuis: '2026-11-04T10:00:00.000Z', contacte: false },
+      { etat: 'deja_ailleurs', campagne: 'Autre', depuis: '2026-11-04T10:00:00.000Z', contacte: false, forcable: true },
       { etat: 'ajoutable' },
     ]);
   });
@@ -115,7 +116,7 @@ describe('ajouterManuellement', () => {
   it('ne cree ni source ni contact quand tout est ignore', async () => {
     const { ex, appels } = faux({ apercu_campagne: [{ nomme: false }], apercu_classer: [{ i: 1, ...base, deja_ici: true }] });
     const r = await ajouterManuellement(ctx(ex, 'operator'), { campagneId: CAMPAGNE, leads: [{ linkedinUrl: 'linkedin.com/in/x', prenom: 'P' }] });
-    expect(r).toEqual({ inscrits: 0, enAttente: 0, ignores: [{ cle: 'https://www.linkedin.com/in/x', classe: { etat: 'deja_ici' } }] });
+    expect(r).toEqual({ inscrits: 0, enAttente: 0, erreurs: [], ignores: [{ cle: 'https://www.linkedin.com/in/x', classe: { etat: 'deja_ici' } }] });
     expect(appels.some((a) => a.texte.includes('insert'))).toBe(false);
   });
 });
@@ -138,5 +139,42 @@ describe('inscrireAvecGarde', () => {
     expect(await inscrireAvecGarde(f([{ dnc: false, exclu: true, ici: true }]).ex, p)).toEqual({ inscrit: false, motif: 'exclusion' });
     expect(await inscrireAvecGarde(f([{ dnc: false, exclu: false, ici: true }]).ex, p)).toEqual({ inscrit: false, motif: 'deja_inscrit' });
     expect(await inscrireAvecGarde(f([{ dnc: false, exclu: false, ici: false }]).ex, p)).toEqual({ inscrit: false, motif: 'deja_ailleurs' });
+  });
+});
+
+describe('urlDePostLinkedin', () => {
+  it('reconnait un post, refuse un intitule ou un profil', () => {
+    expect(urlDePostLinkedin('https://www.linkedin.com/posts/exemple-123/?utm=x')).toBe('https://www.linkedin.com/posts/exemple-123');
+    expect(urlDePostLinkedin('linkedin.com/feed/update/urn:li:activity:1')).toBe('https://www.linkedin.com/feed/update/urn:li:activity:1');
+    expect(urlDePostLinkedin('Directeur commercial')).toBeNull();
+    expect(urlDePostLinkedin('https://www.linkedin.com/in/x')).toBeNull();
+  });
+});
+
+describe('ajouterManuellement : un lead en echec', () => {
+  it('rejoue une fois sur 23505, puis rapporte l erreur sans faire tomber le lot', async () => {
+    let essais = 0;
+    const ex: Executeur = {
+      query: async <T,>(texte: string) => {
+        const marque = /jr:(\w+)/.exec(texte)?.[1] ?? '';
+        const rows: unknown[] =
+          marque === 'apercu_campagne' ? [{ nomme: false }]
+          : marque === 'apercu_classer' ? [{ i: 1, ...base }, { i: 2, ...base }]
+          : marque === 'manuel_campagne' ? [{ x: 1 }] : marque === 'manuel_liste' ? [{ id: 'L' }] : marque === 'manuel_source' ? [{ id: 'S' }]
+          : marque === 'ajout_contact_lire' ? [{ id: 'c' }] : marque === 'inscription_gardee' ? [{ id: 'e' }] : [];
+        if (marque === 'ajout_contact_combler') {
+          essais += 1;
+          if (essais === 1) throw Object.assign(new Error('unique'), { code: '23505' });
+          if (essais >= 3) throw new Error('casse');
+        }
+        return { rows: rows as T[], rowCount: rows.length };
+      },
+    };
+    const r = await ajouterManuellement(ctx(ex, 'operator'), {
+      campagneId: CAMPAGNE,
+      leads: [{ linkedinUrl: 'linkedin.com/in/a', prenom: 'A' }, { linkedinUrl: 'linkedin.com/in/b', prenom: 'B' }],
+    });
+    expect(r.inscrits).toBe(1);
+    expect(r.erreurs).toEqual([{ cle: 'https://www.linkedin.com/in/b', message: 'casse' }]);
   });
 });

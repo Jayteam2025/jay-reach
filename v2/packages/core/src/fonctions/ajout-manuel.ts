@@ -37,7 +37,7 @@ export type LeadManuel = {
 export type ClasseApercu =
   | { etat: 'ajoutable' }
   | { etat: 'deja_ici' }
-  | { etat: 'deja_ailleurs'; campagne: string; depuis: string; contacte: boolean }
+  | { etat: 'deja_ailleurs'; campagne: string; depuis: string; contacte: boolean; forcable: boolean }
   | {
       etat: 'refuse';
       motif: 'ne_plus_contacter' | 'exclusion' | 'a_repondu' | 'url_invalide' | 'sans_identite' | 'prenom_manquant';
@@ -86,6 +86,7 @@ type LigneSql = {
   ailleurs_campagne: string | null;
   ailleurs_depuis: Date | string | null;
   ailleurs_contacte: boolean | null;
+  ailleurs_vivant: boolean;
 };
 
 const iso = (v: Date | string): string => new Date(v).toISOString();
@@ -135,7 +136,11 @@ const SQL_CLASSER = `
       where m.i = l.i and e.organization_id = $1::uuid and e.status = 'replied') as repondu_le,
     exists (select 1 from m join enrollments e on e.contact_id = m.id
              where m.i = l.i and e.organization_id = $1::uuid and e.campaign_id = $2::uuid) as deja_ici,
-    ail.nom as ailleurs_campagne, ail.depuis as ailleurs_depuis, ail.contacte as ailleurs_contacte
+    ail.nom as ailleurs_campagne, ail.depuis as ailleurs_depuis, ail.contacte as ailleurs_contacte,
+    -- Une inscription VIVANTE ailleurs bloque toute nouvelle inscription (enrollments_one_active_uidx) : non forcable.
+    exists (select 1 from m join enrollments e on e.contact_id = m.id
+             where m.i = l.i and e.organization_id = $1::uuid and e.campaign_id <> $2::uuid
+               and e.status in ('active', 'paused', 'paused_absence')) as ailleurs_vivant
   from l
   left join lateral (
     select c.name as nom,
@@ -230,6 +235,7 @@ export async function apercuAjoutManuel(
         campagne: ligne.ailleurs_campagne,
         depuis: iso(ligne.ailleurs_depuis),
         contacte: ligne.ailleurs_contacte === true,
+        forcable: ligne.ailleurs_vivant !== true,
       };
     } else classe = { etat: 'ajoutable' };
     return { cle: e.cle, lead, classe };
@@ -253,6 +259,8 @@ export interface ResultatAjout {
   inscrits: number;
   enAttente: number;
   ignores: { cle: string; classe: ClasseApercu }[];
+  /** Leads dont l'enregistrement a echoue (le reste du lot est traite) : jamais avales en silence. */
+  erreurs: { cle: string; message: string }[];
 }
 
 /**
@@ -342,8 +350,6 @@ async function compteDe(ex: Executeur, ctx: Contexte, lead: LeadManuel): Promise
 export interface OptionsAjout {
   /** Liste d'un fichier importe : membre et inscription s'y rattachent a la place de la liste manuelle. */
   listeFichier?: string;
-  /** Toutes les cles `deja_ailleurs` sont acceptees (un fichier importe est un acte volontaire, comme avant). */
-  accepterDejaAilleurs?: boolean;
 }
 
 /**
@@ -362,11 +368,11 @@ export async function ajouterManuellement(
   const accepte = new Set(forcer);
 
   const { lignes } = await apercuAjoutManuel(ctx, { campagneId, leads });
-  const resultat: ResultatAjout = { inscrits: 0, enAttente: 0, ignores: [] };
+  const resultat: ResultatAjout = { inscrits: 0, enAttente: 0, ignores: [], erreurs: [] };
   const retenues = lignes.filter((l) => {
     const ok =
       l.classe.etat === 'ajoutable' ||
-      (l.classe.etat === 'deja_ailleurs' && (options.accepterDejaAilleurs === true || accepte.has(l.cle)));
+      (l.classe.etat === 'deja_ailleurs' && l.classe.forcable && accepte.has(l.cle));
     if (!ok) resultat.ignores.push({ cle: l.cle, classe: l.classe });
     return ok;
   });
@@ -379,34 +385,50 @@ export async function ajouterManuellement(
     const { lead, cle } = ligne;
     const url = lead.linkedinUrl ? normaliserUrlProfil(lead.linkedinUrl) : null;
     const complet = !!lead.prenom && (url !== null || !!lead.email);
-    const issue = await dansUneTransaction(ctx.ex, async (tx) => {
-      const contactId = await contactDuLead(tx, ctx, lead, url, listeMembre);
-      await tx.query(
-        `insert into list_members (list_id, contact_id, raw_row) /* jr:ajout_membre */ values ($1, $2, $3::jsonb)
-         on conflict (list_id, contact_id) do nothing`,
-        [listeMembre, contactId, JSON.stringify(lead)],
-      );
-      if (complet && !lead.postUrl) {
-        const r = await inscrireAvecGarde(tx, {
+    const unLead = () =>
+      dansUneTransaction(ctx.ex, async (tx) => {
+        const contactId = await contactDuLead(tx, ctx, lead, url, listeMembre);
+        await tx.query(
+          `insert into list_members (list_id, contact_id, raw_row) /* jr:ajout_membre */ values ($1, $2, $3::jsonb)
+           on conflict (list_id, contact_id) do nothing`,
+          [listeMembre, contactId, JSON.stringify(lead)],
+        );
+        if (complet && !lead.postUrl) {
+          const r = await inscrireAvecGarde(tx, {
+            organisationId: ctx.organisationId,
+            campagneId,
+            contactId,
+            listId: listeMembre,
+          });
+          return r.inscrit ? ({ type: 'inscrit' } as const) : ({ type: 'refuse', motif: r.motif } as const);
+        }
+        await creerDemandeAjout(tx, {
           organisationId: ctx.organisationId,
           campagneId,
           contactId,
-          listId: listeMembre,
+          listId: options.listeFichier ?? null,
+          linkedinUrl: url,
+          postUrl: lead.postUrl ?? null,
+          lireProfil: !lead.prenom,
+          creePar: ctx.utilisateurId,
         });
-        return r.inscrit ? ({ type: 'inscrit' } as const) : ({ type: 'refuse', motif: r.motif } as const);
-      }
-      await creerDemandeAjout(tx, {
-        organisationId: ctx.organisationId,
-        campagneId,
-        contactId,
-        listId: options.listeFichier ?? null,
-        linkedinUrl: url,
-        postUrl: lead.postUrl ?? null,
-        lireProfil: !lead.prenom,
-        creePar: ctx.utilisateurId,
+        return { type: 'demande' } as const;
       });
-      return { type: 'demande' } as const;
-    });
+    // Un lead qui echoue ne fait pas tomber le lot : une violation d'unicite (un autre appel a cree la fiche entre
+    // la lecture et l'ecriture) est rejouee UNE fois, la relecture trouvant alors la fiche ; toute autre erreur est
+    // rendue dans `erreurs`, et les leads suivants sont traites.
+    let issue: Awaited<ReturnType<typeof unLead>>;
+    try {
+      try {
+        issue = await unLead();
+      } catch (err) {
+        if ((err as { code?: string }).code !== '23505') throw err;
+        issue = await unLead();
+      }
+    } catch (err) {
+      resultat.erreurs.push({ cle, message: err instanceof Error ? err.message : String(err) });
+      continue;
+    }
     if (issue.type === 'inscrit') resultat.inscrits += 1;
     else if (issue.type === 'demande') resultat.enAttente += 1;
     else {

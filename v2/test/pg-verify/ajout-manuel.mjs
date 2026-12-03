@@ -315,6 +315,27 @@ async function enregistrement() {
   const rf = await ajouterManuellement(op, { campagneId: c, forcer: [U('dnc')], leads: [{ linkedinUrl: U('dnc'), prenom: 'N' }] });
   check('5f. refuse (ne plus contacter) meme force : jamais inscrit, aucune demande', rf.inscrits === 0 && rf.ignores[0]?.classe.motif === 'ne_plus_contacter' && (await inscr(dnc)).length === 0);
 
+  // 5q. deja_ailleurs : forcable seulement si l autre inscription est terminee.
+  const vif = (await q(`insert into contacts (organization_id, first_name, linkedin_url) values ($1, 'V', $2) returning id`, [m.org, U('vivant')])).rows[0].id;
+  await q(`insert into enrollments (organization_id, campaign_id, contact_id, status) values ($1, $2, $3, 'active')`, [m.org, ailleurs, vif]);
+  const fini = (await q(`insert into contacts (organization_id, first_name, linkedin_url) values ($1, 'F', $2) returning id`, [m.org, U('fini')])).rows[0].id;
+  const ef = (await q(`insert into enrollments (organization_id, campaign_id, contact_id, status) values ($1, $2, $3, 'completed') returning id`, [m.org, ailleurs, fini])).rows[0].id;
+  await q(`insert into actions (organization_id, enrollment_id, channel, status, dispatched_at, idempotency_key) values ($1, $2::uuid, 'email', 'dispatched', now() - interval '3 days', 'enreg-f-' || $2::text)`, [m.org, ef]);
+  const apv = await apercuAjoutManuel({ ...m.ctx, role: 'viewer' }, { campagneId: c, leads: [{ linkedinUrl: U('vivant'), prenom: 'V' }, { linkedinUrl: U('fini'), prenom: 'F' }] });
+  const rq = await ajouterManuellement(op, { campagneId: c, forcer: [U('vivant')], leads: [{ linkedinUrl: U('vivant'), prenom: 'V' }] });
+  check('5q. deja_ailleurs : forcable=false si inscription vivante ailleurs (cle forcee ignoree, rendue dans ignores), forcable=true si terminee',
+    apv.lignes[0].classe.forcable === false && apv.lignes[1].classe.forcable === true && rq.inscrits === 0 && (await inscr(vif)).length === 0
+      && rq.ignores[0]?.classe.etat === 'deja_ailleurs' && rq.ignores[0].classe.forcable === false, JSON.stringify([apv.lignes.map((l) => l.classe.forcable), rq]));
+
+  // 5r. un lead qui echoue (created_by inconnu : cle etrangere) ne fait pas tomber le lot et est rapporte.
+  const mauvais = { ...op, utilisateurId: '99999999-9999-4999-8999-999999999999' };
+  const rr = await ajouterManuellement(mauvais, { campagneId: c, forcer: [], leads: [
+    { linkedinUrl: U('lot-a'), prenom: 'A' }, { linkedinUrl: U('lot-casse') }, { linkedinUrl: U('lot-b'), prenom: 'B' } ] });
+  const lotA = (await contactsDe('%enreg-lot-a'))[0], lotB = (await contactsDe('%enreg-lot-b'))[0], casse = (await contactsDe('%enreg-lot-casse'))[0];
+  check('5r. un lead en echec : les autres sont traites, l echec est rapporte (erreurs), rien d avale ni de demi-ecrit',
+    rr.inscrits === 2 && rr.enAttente === 0 && rr.erreurs.length === 1 && rr.erreurs[0].cle === U('lot-casse').toLowerCase()
+      && !!lotA && !!lotB && (await inscr(lotA.id)).length === 1 && (await inscr(lotB.id)).length === 1 && !casse, JSON.stringify(rr));
+
   // 5g. l INSERT garde lui-meme : do_not_contact pose APRES l apercu, exclusion posee, deja inscrit.
   const tard = (await q(`insert into contacts (organization_id, first_name, linkedin_url, email) values ($1, 'T', $2, 'tard@exemple.test') returning id`, [m.org, U('tard')])).rows[0].id;
   await q(`update contacts set status = 'do_not_contact' where id = $1`, [tard]);
@@ -386,7 +407,7 @@ async function csv() {
     ] },
   });
   const nIns = (await q(`select count(*)::int n from enrollments where campaign_id = $1`, [c])).rows[0].n;
-  check('6a. fichier sans post_url : rapport inchange, trois inscriptions', JSON.stringify(sans) === JSON.stringify({ lignesLues: 3, contactsNouveaux: 3, dejaConnus: 0, sansEmailValide: 2 }) && nIns === 3, JSON.stringify(sans));
+  check('6a. fichier sans post_url : rapport inchange, trois inscriptions', JSON.stringify(sans) === JSON.stringify({ lignesLues: 3, contactsNouveaux: 3, dejaConnus: 0, sansEmailValide: 2, demandesEnAttente: 0 }) && nIns === 3, JSON.stringify(sans));
 
   const mapP = { ...mapping, Post: 'post_url' };
   const avec = await importerCsv(op, {
@@ -403,8 +424,24 @@ async function csv() {
   const dansLaListe = (await q(`select count(*)::int n from list_members where list_id = $1`, [liste])).rows[0].n;
   check('6b. lignes avec post : deux demandes avec la liste du fichier ; ligne sans post inscrite comme avant',
     dem.length === 2 && dem.every((d) => d.list_id === liste && d.status === 'en_attente') && dem[0].lire_profil === false && dem[1].lire_profil === true
-      && insc.length === 1 && insc[0].status === 'active' && dansLaListe === 3 && avec.lignesLues === 3 && avec.contactsNouveaux === 3, JSON.stringify({ avec, dem: dem.map((d) => [d.linkedin_url, d.lire_profil]) }));
+      && insc.length === 1 && insc[0].status === 'active' && dansLaListe === 3 && avec.lignesLues === 3 && avec.contactsNouveaux === 3 && avec.demandesEnAttente === 2, JSON.stringify({ avec, dem: dem.map((d) => [d.linkedin_url, d.lire_profil]) }));
   const pasInscrits = (await q(`select count(*)::int n from enrollments e join contacts ct on ct.id = e.contact_id where e.campaign_id = $1 and (ct.email = 'eve@exemple.test' or ct.linkedin_url ilike '%csv-dan')`, [c])).rows[0].n;
+  // 6d. une colonne « Post » qui porte des intitules de poste : le fichier s importe exactement comme avant.
+  const m2 = await monde();
+  const op2 = { ...m2.ctx, role: 'operator', utilisateurId: null };
+  const c2 = await m2.campagne();
+  const mapPoste = { ...mapping, Post: 'post_url' };
+  const poste = await importerCsv(op2, {
+    campagneId: c2, nom: 'Postes', fileName: 'c.csv', mapping: mapPoste,
+    parsed: { headers: Object.keys(mapPoste), rows: [
+      { Prenom: 'Gus', Nom: 'Fictif', Email: 'gus@exemple.test', Profil: '', Post: 'Directeur commercial' },
+      { Prenom: 'Hana', Nom: 'Fictive', Email: 'hana@exemple.test', Profil: '', Post: 'Responsable RH' },
+    ] },
+  });
+  const nIns2 = (await q(`select count(*)::int n from enrollments where campaign_id = $1`, [c2])).rows[0].n;
+  const nDem2 = (await q(`select count(*)::int n from ajouts_manuels where campaign_id = $1`, [c2])).rows[0].n;
+  check('6d. colonne Post de intitules de poste : deux inscriptions, aucune demande, rapport habituel',
+    nIns2 === 2 && nDem2 === 0 && poste.demandesEnAttente === 0 && poste.contactsNouveaux === 2 && poste.lignesLues === 2, JSON.stringify(poste));
   check('6c. une ligne avec post n est pas inscrite maintenant', pasInscrits === 0);
 }
 

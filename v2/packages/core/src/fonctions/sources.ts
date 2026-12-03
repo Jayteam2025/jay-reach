@@ -27,7 +27,7 @@ import { z } from 'zod';
 import type { Contexte } from './contexte.js';
 import { exiger, valider, ErreurIntrouvable, ErreurEntree } from './contexte.js';
 import { ecrireEvenement } from '../journal.js';
-import { creerDemandeAjout } from './ajout-manuel-demande.js';
+import { creerDemandeAjout, urlDePostLinkedin } from './ajout-manuel-demande.js';
 import { lireReglages } from './plafonds.js';
 import { reglageTaille } from './taille-entreprise.js';
 import { sourcesNonScorables, type MotifNonScorable } from './scorabilite.js';
@@ -1317,6 +1317,8 @@ export interface ResultatImportCsv {
   readonly contactsNouveaux: number;
   readonly dejaConnus: number;
   readonly sansEmailValide: number;
+  /** Lignes devenues des demandes d'ajout en attente (colonne `post_url`) ; 0 pour un fichier sans post. */
+  readonly demandesEnAttente: number;
 }
 
 function domaineDe(site: string | undefined): string | null {
@@ -1412,6 +1414,7 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
       contactsNouveaux: 0,
       dejaConnus: 0,
       sansEmailValide: outcome.report.emailsMissing,
+      demandesEnAttente: 0,
     };
   }
 
@@ -1424,6 +1427,7 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
 
   let contactsNouveaux = 0;
   let dejaConnus = 0;
+  let demandesEnAttente = 0;
 
   /**
    * Une personne peut DÉJÀ être un contact sous cette adresse LinkedIn : née
@@ -1594,7 +1598,9 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
     // Une ligne qui porte un post (colonne facultative `post_url`) n'est pas inscrite ici : elle devient une demande
     // d'ajout (même table et même garde d'inscription que l'ajout manuel), que le worker traitera après lecture du
     // post. Un contact exclu ou déjà inscrit à cette campagne n'en crée pas. Sans adresse ni email, rien à lire.
-    const postUrl = valeurDe(row, 'post_url');
+    // Une valeur qui n'est pas une adresse de post (un intitule dans une colonne « Post ») compte pour absente.
+    const brutPost = valeurDe(row, 'post_url');
+    const postUrl = brutPost === null ? null : urlDePostLinkedin(brutPost);
     if (postUrl !== null) {
       const adresse = urlBrute === null ? null : normaliserUrlProfil(urlBrute);
       if (adresse !== null || email !== null) {
@@ -1605,6 +1611,7 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
           [contactId, ctx.organisationId, campagneId],
         );
         if (bloque.rows.length === 0) {
+          demandesEnAttente += 1;
           await creerDemandeAjout(ctx.ex, {
             organisationId: ctx.organisationId,
             campagneId,
@@ -1659,6 +1666,7 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
     contactsNouveaux,
     dejaConnus,
     sansEmailValide: outcome.report.emailsMissing,
+    demandesEnAttente,
   };
 }
 

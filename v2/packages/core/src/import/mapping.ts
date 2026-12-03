@@ -32,7 +32,7 @@ const SYNONYMS: Record<ImportField, string[]> = {
   postal_code: ['postal code', 'zip', 'code postal', 'cp', 'postcode'],
   country: ['country', 'pays', 'land'],
   siren: ['siren', 'siret'],
-  post_url: ['post', 'post url', 'url du post', 'lien du post', 'post link'],
+  post_url: ['post url', 'url du post', 'lien du post', 'post link'],
   website: ['website', 'site', 'site web', 'url', 'webseite', 'domaine'],
 };
 

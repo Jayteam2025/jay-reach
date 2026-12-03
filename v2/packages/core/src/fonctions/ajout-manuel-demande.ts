@@ -31,3 +31,21 @@ export async function creerDemandeAjout(ex: Executeur, p: ParametresDemande): Pr
   );
   return res.rows[0] ? 'creee' : 'deja_en_attente';
 }
+
+/**
+ * Une adresse de post ou d'activite LinkedIn (`/posts/…`, `/feed/update/…`), rendue sans parametres ; null sinon.
+ * Sert a decider si la valeur d'une colonne de fichier est un post : une colonne « Post » qui porte un intitule
+ * de poste n'en est pas un.
+ */
+export function urlDePostLinkedin(valeur: string): string | null {
+  const brut = valeur.trim();
+  try {
+    const u = new URL(brut.includes('://') ? brut : `https://${brut}`);
+    const hote = u.hostname.toLowerCase();
+    if (hote !== 'linkedin.com' && !hote.endsWith('.linkedin.com')) return null;
+    if (!/^\/(posts|feed\/update|embed\/feed\/update)\/[^/]+/.test(u.pathname)) return null;
+    return `https://www.linkedin.com${u.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return null;
+  }
+}
