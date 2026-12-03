@@ -524,6 +524,9 @@ async function taille(ctx: Contexte, d: Dependances, saisie: string): Promise<nu
       ]);
       if (plafond - faites <= 0) throw new PlafondHoraireAtteint();
       if (!premiere) await d.pause(PAUSE_TAILLE_MS);
+      // La relève de sortie laisse l'onglet sur la page neutre : une requête Voyager doit partir d'une page LinkedIn
+      // (jeton lu dans document.cookie), comme dans le job de mesure.
+      if (premiere && !/^https:\/\/www\.linkedin\.com\//.test(await pilote.url())) await pilote.aller('https://www.linkedin.com/feed/');
       premiere = false;
       await trace();
     };
