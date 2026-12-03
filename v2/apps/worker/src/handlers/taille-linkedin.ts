@@ -15,6 +15,7 @@ import type { Pool } from 'pg';
 import {
   bloquerSessionLinkedIn,
   compterRequetesLinkedIn,
+  compterVisitesProfilLinkedIn,
   dansUneTransaction,
   deciderTaille,
   DELAI_MAX_TAILLE_JOURS,
@@ -29,9 +30,10 @@ import {
   notifier,
   prendreVerrouLinkedIn,
   reglageTailleActif,
-  sqlAttendLaMesureDeTaille,
+  sqlReglageDeTailleSansResolution,
   sqlEstSignalDePersonne,
   tracerRequeteLinkedIn,
+  tracerResolutionProfil,
   TENTATIVES_MAX_TAILLE,
   type Contexte,
   type ReglageTaille,
@@ -100,6 +102,8 @@ type Candidat = {
   contactUrl: string;
   accountId: string | null;
   accountUrl: string | null;
+  /** Le contact a déjà une inscription : la mesure ne le concerne plus (rien ne rattrape l'historique). */
+  dejaInscrit: boolean;
   reglage: ReglageTaille;
 };
 
@@ -107,18 +111,22 @@ type Candidat = {
 class PlafondAtteint extends Error {}
 /** Une requête qui ne peut pas être tracée (aucun passage de collecte connu pour la source) : rien ne part. */
 class SansOrigine extends Error {}
+/** Une résolution d'URN refusée AVANT de partir : le plafond hebdomadaire de visites de profil est atteint. Personne reportée, rien consommé. */
+class PlafondVisites extends Error {}
 /** Verdict de LinkedIn sur notre compte ou notre rythme : le passage s'arrête, sans tentative consommée. */
 class PassageArrete extends Error {}
 
 /**
- * Le prédicat de sélection est CELUI DU PRODUCTEUR d'inscriptions (`sqlAttendLaMesureDeTaille`) : toute
- * personne qu'il retient est ici candidate. Le vrai tri (Zod) se fait en JS, et un réglage que Zod refuse
- * est résolu (`resoudreReglagesIllisibles`), jamais laissé en attente.
+ * La sélection reprend le prédicat du producteur d'inscriptions SANS son statut ni son âge
+ * (`sqlReglageDeTailleSansResolution`) : toute personne qu'il retient est ici candidate, et les signaux
+ * périmés le sont aussi, pour que le job les résolve lui-même. Le vrai tri (Zod) se fait en JS, et un
+ * réglage que Zod refuse est résolu (`resoudreReglagesIllisibles`), jamais laissé en attente.
  */
 const SQL_CANDIDATS = `
   select s.id as signal_id, coalesce(s.scored_at, s.created_at) as scored_at, s.taille_tentatives, s.source_id,
          s.source_run_id, so.config, c.id as contact_id, c.linkedin_url as contact_url,
-         c.account_id, a.linkedin_url as account_url
+         c.account_id, a.linkedin_url as account_url,
+         exists (select 1 from enrollments e where e.organization_id = s.organization_id and e.contact_id = c.id) as deja_inscrit
     from signals s /* jr:taille_candidats */
     join sources so on so.id = s.source_id and so.organization_id = s.organization_id
     join lateral (
@@ -132,7 +140,7 @@ const SQL_CANDIDATS = `
    where s.organization_id = $1
      and s.status = 'qualified'
      and ${sqlEstSignalDePersonne('s')}
-     and ${sqlAttendLaMesureDeTaille('s', 'so')}
+     and ${sqlReglageDeTailleSansResolution('s', 'so')}
    order by coalesce(s.scored_at, s.created_at), s.id
    limit $2`;
 
@@ -147,6 +155,7 @@ type LigneCandidat = {
   contact_url: string;
   account_id: string | null;
   account_url: string | null;
+  deja_inscrit: boolean;
 };
 
 /** Les personnes à mesurer, plus les signaux dont le réglage de source est illisible (à résoudre, pas à mesurer). */
@@ -174,6 +183,7 @@ async function lireCandidatsEtIllisibles(
       contactUrl: l.contact_url,
       accountId: l.account_id,
       accountUrl: l.account_url,
+      dejaInscrit: l.deja_inscrit,
       reglage,
     });
   }
@@ -210,10 +220,18 @@ async function resoudreSignal(pool: Pool, org: string, signalId: string): Promis
   );
 }
 
+async function resoudreSignalDejaInscrit(pool: Pool, org: string, signalId: string): Promise<void> {
+  await pool.query(
+    `update signals set taille_resolue_le = now() /* jr:taille_signal_deja_inscrit */
+      where id = $2 and organization_id = $1 and taille_resolue_le is null`,
+    [org, signalId],
+  );
+}
+
 /**
- * La taille de cette personne est déclarée inconnue, avec son motif : sur la fiche du contact (toujours),
- * sur son entreprise si elle en a une et qu'elle n'a encore aucune mesure (jamais écraser une vraie
- * mesure), puis le signal est résolu : la personne est gardée.
+ * La taille de cette personne est déclarée inconnue, avec son motif, sur la fiche du contact SEULEMENT :
+ * un motif propre à la personne (`mesure_impossible`, `sans_poste_en_cours`...) ne dit rien de l'entreprise
+ * d'un compte, qui peut être l'ancien employeur. Puis le signal est résolu : la personne est gardée.
  */
 export async function resoudreInconnue(pool: Pool, org: string, c: Candidat, motif: MotifInconnue): Promise<void> {
   await dansUneTransaction(pool, async (tx) => {
@@ -222,13 +240,6 @@ export async function resoudreInconnue(pool: Pool, org: string, c: Candidat, mot
         where id = $2 and organization_id = $1`,
       [org, c.contactId, motif],
     );
-    if (c.accountId !== null) {
-      await tx.query(
-        `update accounts set taille_statut = 'inconnue', taille_motif = $3 /* jr:taille_compte_inconnu */
-          where id = $2 and organization_id = $1 and taille_statut is null`,
-        [org, c.accountId, motif],
-      );
-    }
     await tx.query(
       `update signals set taille_resolue_le = now() /* jr:taille_signal_resoudre */
         where id = $2 and organization_id = $1 and taille_resolue_le is null`,
@@ -274,11 +285,11 @@ const urlPageEntreprise = (e: Employeur): string => `https://www.linkedin.com/co
 type MesureEcrite = { tranche: Employeur['tranche']; ventes: number | null; illisible: boolean };
 
 /**
- * Écrit la mesure fraîche et rattache le contact (spec §2 « Rattachement »). Rend l'identifiant du compte
- * qui porte la mesure.
- *  - contact avec compte : il le garde ; la mesure s'écrit sur lui seulement s'il n'a pas d'adresse de page
- *    ou la même, et qu'aucun autre compte de l'organisation ne porte déjà cette entreprise ; sinon on
- *    mesure sans rattacher (la mesure va sur le compte de l'entreprise, créé au besoin) ;
+ * Écrit la mesure fraîche et rattache le contact (spec §2 « Rattachement »).
+ *  - contact avec compte : il le garde ; la mesure s'écrit sur lui SEULEMENT si son adresse désigne la MÊME
+ *    page entreprise (et qu'aucun autre compte ne porte déjà cette entreprise). Un compte sans adresse, ou
+ *    d'une autre page, est peut-être l'ancien employeur : il reste intact et la mesure va sur le compte de
+ *    l'entreprise mesurée (créé au besoin, `on conflict`) ;
  *  - contact sans compte : rattaché au compte de cette entreprise dans l'organisation, créé si absent.
  * Jamais de rapprochement par nom. `on conflict` répète le prédicat de l'index partiel à l'identique.
  */
@@ -293,7 +304,7 @@ async function ecrireMesure(pool: Pool, org: string, c: Candidat, e: Employeur, 
     );
     const e0 = existant.rows[0]?.id ?? null;
     let porteur: string;
-    if (c.accountId !== null && e0 === null && (c.accountUrl === null || memePageEntreprise(c.accountUrl, e))) {
+    if (c.accountId !== null && (e0 === null || e0 === c.accountId) && c.accountUrl !== null && memePageEntreprise(c.accountUrl, e)) {
       await tx.query(
         `update accounts set linkedin_company_id = $3, linkedin_url = coalesce(linkedin_url, $4), /* jr:taille_compte_ecrire */
                 taille_tranche_min = $5, taille_tranche_max = $6, commerciaux_linkedin = $7,
@@ -366,9 +377,14 @@ export async function traiterTailleLinkedIn(d: DependancesTaille, job: TailleLin
   const maintenant = d.maintenant();
   const aMesurer: Candidat[] = [];
   for (const c of candidats) {
-    if (estPerime(c, maintenant)) {
-      await resoudreInconnue(pool, org, c, 'mesure_impossible');
-      bilan.inconnues += 1;
+    if (c.dejaInscrit) {
+      // Un réglage posé après coup ne rattrape pas l'historique : déjà inscrite, la personne n'est ni mesurée ni écartée.
+      await resoudreSignalDejaInscrit(pool, org, c.signalId);
+    } else if (estPerime(c, maintenant)) {
+      if (c.tentatives > 0) {
+        await resoudreInconnue(pool, org, c, 'mesure_impossible');
+        bilan.inconnues += 1;
+      } else await resoudreSignal(pool, org, c.signalId); // aucune mesure tentée : rien n'est écrit sur la fiche
     } else aMesurer.push(c);
   }
   const lot = aMesurer.slice(0, PERSONNES_PAR_PASSAGE);
@@ -442,18 +458,35 @@ export async function traiterTailleLinkedIn(d: DependancesTaille, job: TailleLin
     let premiere = true;
     let comptageSuspendu = false;
 
-    /** Tout ce qui précède une requête : plafond, origine de la trace, pause, page LinkedIn, trace. */
-    const avantRequete = async (c: Candidat): Promise<void> => {
+    /**
+     * Tout ce qui précède une requête : plafonds, origine de la trace, verrou renouvelé, pause, page LinkedIn,
+     * trace. Une résolution d'URN est une VISITE de profil : plafond hebdomadaire, trace `resolution_profil`
+     * sans passage (comme la relève). Les autres requêtes se tracent `taille` sous le passage de la source.
+     */
+    const avantRequete = async (c: Candidat, resolution = false): Promise<void> => {
+      if (resolution) {
+        const [plafondVisites, visites] = await Promise.all([
+          lirePlafondLinkedIn(ctx, 'linkedin_visites_profil_par_semaine'),
+          compterVisitesProfilLinkedIn(ctx, new Date(maintenant.getTime() - 7 * JOUR_MS)),
+        ]);
+        if (visites >= plafondVisites) throw new PlafondVisites();
+      }
       if ((await budget()) <= 0) throw new PlafondAtteint();
-      const origine = c.sourceRunId ?? (await dernierPassageDeLaSource(pool, org, c.sourceId));
-      if (origine === null) throw new SansOrigine();
+      let origine: string | null = null;
+      if (!resolution) {
+        origine = c.sourceRunId ?? (await dernierPassageDeLaSource(pool, org, c.sourceId));
+        if (origine === null) throw new SansOrigine();
+      }
+      // Le verrou court sur la durée du passage : renouvelé avant chaque requête, perdu = on s'arrête sans requête.
+      if (!(await prendreVerrouLinkedIn(ctx, proprietaire, DUREE_VERROU_TAILLE_MS))) throw new PassageArrete();
       if (!premiere) await d.pause(delaiAleatoire());
       premiere = false;
       if (!sur) {
         if (!/^https:\/\/www\.linkedin\.com\//.test(await p.url())) await p.aller('https://www.linkedin.com/feed/');
         sur = true;
       }
-      await tracerRequeteLinkedIn(ctx, origine, 'taille');
+      if (resolution) await tracerResolutionProfil(ctx);
+      else if (origine !== null) await tracerRequeteLinkedIn(ctx, origine, 'taille');
     };
 
     for (let i = 0; i < lot.length; i += 1) {
@@ -471,10 +504,24 @@ export async function traiterTailleLinkedIn(d: DependancesTaille, job: TailleLin
           console.warn('[taille-linkedin] aucun passage de collecte connu pour la source : personne reportée');
           continue;
         }
+        if (err instanceof PlafondVisites) {
+          console.log('[taille-linkedin] plafond hebdomadaire de visites de profil atteint : personne à URN reportée');
+          continue;
+        }
         if (err instanceof PassageArrete) break;
-        // Un échec de lecture : une tentative, jamais un blocage.
+        if (!(err instanceof ErreurTaille)) {
+          // Panne de base, de navigateur, de trace : pas la faute de la personne, aucune tentative consommée.
+          console.error(`[taille-linkedin] passage interrompu (${nomDe(err)})`);
+          break;
+        }
+        // Une lecture de LinkedIn qu'on ne comprend pas : une tentative, jamais un blocage.
         bilan.reportees -= 1;
-        await echecDeLecture(c, err);
+        try {
+          await echecDeLecture(c, err);
+        } catch (e2) {
+          console.error(`[taille-linkedin] échec non enregistré (${nomDe(e2)})`);
+          break;
+        }
       }
     }
     return rendre();
@@ -563,12 +610,16 @@ export async function traiterTailleLinkedIn(d: DependancesTaille, job: TailleLin
       const id = identifiantDeProfil(c.contactUrl);
       if (id === null) throw new ErreurTaille('reponse_non_comprise', 'Adresse de profil illisible.');
       if (!/^ACoA/i.test(id)) return id;
-      await avantRequete(c);
+      await avantRequete(c, true);
       try {
-        // La trace part dans `surRequete`, déjà faite par `avantRequete` ci-dessus : une seule requête de navigation.
+        // La trace est déjà faite par `avantRequete` : une seule requête de navigation.
         return await resoudreNomPublic(p, c.contactUrl);
       } catch (err) {
-        if (err instanceof ErreurCollecte) await arreterSiVerdict(err);
+        if (err instanceof ErreurCollecte) {
+          await arreterSiVerdict(err);
+          // Profil introuvable ou sans nom public : propre à la personne, donc un échec de lecture (une tentative).
+          throw new ErreurTaille('reponse_non_comprise', 'Le profil ne mène à aucun nom public.');
+        }
         throw err;
       }
     }
@@ -631,7 +682,9 @@ export async function enqueueTailleLinkedIn(
     `select distinct s.organization_id /* jr:taille_organisations */
        from signals s
        join sources so on so.id = s.source_id and so.organization_id = s.organization_id
-      where s.status = 'qualified' and ${sqlEstSignalDePersonne('s')} and ${sqlAttendLaMesureDeTaille('s', 'so')}`,
+      where s.status = 'qualified' and ${sqlEstSignalDePersonne('s')} and ${sqlReglageDeTailleSansResolution('s', 'so')}
+        and exists (select 1 from contacts c
+                     where c.organization_id = s.organization_id and c.source_signal_id = s.id and c.linkedin_url is not null)`,
   );
   let deposes = 0;
   for (const { organization_id: org } of res.rows) {
