@@ -160,6 +160,23 @@ Ces précisions priment sur les sections ci-dessus en cas d'écart.
    (`contacts_org_linkedin_url_uidx`), en `on conflict`. Le prédicat de l'index partiel doit être
    repris à l'identique (mémoire projet « on conflict et index partiel »).
 
+8. **Une source « Ajouts manuels » par campagne** (constat de la rédaction du plan). Tout le circuit
+   du post suppose que le signal vient d'une SOURCE qui alimente la campagne
+   (`sqlSourceAlimenteLaCampagne`, `packages/core/src/linkedin/accroche-post.ts`) : la liste de
+   l'onglet Posts (`listerPostsDeCampagne`), la capture des fiches (`SQL_POST_ATTENDU`,
+   `apps/worker/src/linkedin/posts-fiches.ts`) et l'épargne de la purge. Un signal sans source
+   rendrait le post invisible, et la personne resterait bloquée `post_a_relire` pour toujours. On crée
+   donc à la demande, pour chaque campagne, une ligne `sources` avec `provider_id = 'manual'`, nommée
+   « Ajouts manuels » et reliée par `campaign_sources`. Les signaux des leads manuels portent cette
+   source. Elle apparaît dans l'onglet Sources, et tous les lanceurs de sources doivent l'ignorer
+   (aucune collecte, découverte ou scoring ne tourne sur `provider_id = 'manual'`).
+9. **Chemin asynchrone commun** : tout lead qui exige le worker passe par une table de demandes
+   traitée par une seule file `linkedin.ajout-manuel`. C'est le cas d'un profil à lire (URL seule) ou
+   d'un post joint, parce que la clé et la fiche du post sont écrites côté worker
+   (`clePost`, `enregistrerFichePost`). Le worker inscrit la personne À LA FIN seulement, une fois
+   le signal du post rattaché, sinon le tick rendrait `{{post_sujet}}` vide (impasse
+   `missing_variable`). Un lead du formulaire ou du CSV sans post est inscrit tout de suite.
+
 ## Contraintes
 
 - CLAUDE.md : aucune lecture LinkedIn hors du navigateur serveur et des plafonds, Zod sur toute
