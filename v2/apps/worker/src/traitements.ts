@@ -828,7 +828,10 @@ export async function rejouerActionsLinkedInReprises(ctx: Pick<Contexte, 'pool'>
         -- enfilées l'exclut en plus par son not exists sur la file. Ouvrir deux sorties sur
         -- trois fabriquait un blocage définitif et muet, créé par notre propre élargissement.
         and a.status in ('scheduled', 'approved')
-        and e.status = 'active'
+        -- completed comme dans le rejeu des attentes : le tick pose completed dès que la dernière étape
+        -- est planifiée, et une relance de l'opérateur (#197) d'un échec en dernière étape laisse
+        -- l'inscription completed. Sans lui cette reprise ne repartait jamais.
+        and e.status in ('active', 'completed')
         and camp.status = 'active'
         and org.sending_paused_at is null
         and q.status = 'failed'

@@ -145,6 +145,13 @@ describe('rejeu des reprises : un corps à trou ne part jamais', () => {
     expect(p.params[i]![1]).toBeNull(); // le corps à trou n'est pas écrit dans le payload
   });
 
+  it('la sélection accepte une inscription terminée (dernière étape relancée, #197)', async () => {
+    const p = poolReprise([]);
+    await rejouerActionsLinkedInReprises({ pool: p.pool });
+    const sel = p.sql.find((s) => s.includes('jr:linkedin_rejeu_reprises */')) ?? '';
+    expect(sel).toMatch(/e\.status in \('active', 'completed'\)/);
+  });
+
   it('retouche nulle + variable manquante : blocage missing_variable, rien enfilé', async () => {
     const p = poolReprise([reprise()]);
     await rejouerActionsLinkedInReprises({ pool: p.pool });

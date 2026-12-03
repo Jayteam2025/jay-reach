@@ -547,12 +547,15 @@ export async function reclamerProchaineAction(
  * worker »). Deux CTE : `reclamee` verrouille la file, puis `figee` pose `body_frozen_at` sur l'action et lit
  * `body_override` dans la MÊME instruction : une retouche concurrente de l'app est soit lue ici, soit refusée
  * (`trop_tard`). Ordre des verrous : file puis action, jamais l'inverse. La retouche ne vaut que pour un
- * message ; une invitation garde `message_body`. Le SQL est prouvé sur Postgres (pg-verify), pas par les
+ * message ; une invitation garde `message_body`. `scheduled_for <= $2` (#196) : la ligne a été choisie plus haut sur
+ * son heure ; un report de l'opérateur (`reporterEnvoi`) committé entre la sélection et cet `update` ne doit pas
+ * être ignoré. Les deux `update` se sérialisent sur le verrou de ligne et le perdant réévalue son `where` : réclamation
+ * d'abord, le report voit `processing` (« trop tard ») ; report d'abord, 0 ligne ici (`race_retry`). Le SQL est prouvé sur Postgres (pg-verify), pas par les
  * tests Vitest à pool factice.
  */
 export const SQL_RECLAMER_ACTION = `with reclamee as (
   update linkedin_action_queue set status = 'processing', processing_started_at = $2, attempts = attempts + 1, updated_at = now()
-   where id = $1 and organization_id = $3 and status = 'pending'
+   where id = $1 and organization_id = $3 and status = 'pending' and scheduled_for <= $2
    returning id, kind, linkedin_url, message_body, contact_id, origine, action_id, organization_id),
 figee as (
   update actions a set body_frozen_at = now() from reclamee r
