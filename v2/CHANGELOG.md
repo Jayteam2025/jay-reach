@@ -101,6 +101,11 @@ Versionnement sémantique.
   déjà appliquée : elle échoue si la RLS reste inactive ou si un des deux rôles garde un droit.
 
 ### Corrigé
+- **Un email qui ne part pas ne consomme plus d'unité du plafond SalesBlink du jour (#198).** L'unité est rendue quand rien
+  n'a été remis à SalesBlink : action écartée ou retouche retirée entre la prise du crédit et le gel du texte, erreur avant
+  l'appel réseau, refus de SalesBlink (429 « trop de requêtes », ou requête refusée). Un 429 se rejouait jusqu'ici en reprenant
+  une unité à chaque essai, et pouvait épuiser le plafond du jour sans rien envoyer. L'unité reste comptée quand SalesBlink a
+  peut-être reçu le message (erreur serveur ou réseau).
 - **« Créer et lancer » ne refuse plus une campagne dont la clé SalesBlink est pourtant configurée.** La garde de lancement
   lisait le statut du fournisseur sur `credentials_public`, une vue filtrée par `app.user_orgs()` (donc par `auth.uid()`) :
   vide pour le pool de service (`ctx.ex`), qui n'a jamais de session Supabase Auth, elle renvoyait toujours zéro ligne et le
