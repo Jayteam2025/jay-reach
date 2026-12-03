@@ -30,9 +30,9 @@ export type ResultatAjoutPersonnes =
 
 export type ResultatRetraitDemande =
   | { ok: true }
-  | { ok: false; error: string; messageKey?: 'ajoutManuel.retraitEnAttente' | 'ajoutManuel.demandeIntrouvable' };
+  | { ok: false; error: string; messageKey?: 'ajoutManuel.retraitEnAttente' | 'ajoutManuel.demandeIntrouvable' | 'ajoutManuel.erreurInattendue' };
 
-type Echec = { ok: false; error: string; issues?: string[] };
+type Echec = { ok: false; error: string; issues?: string[]; messageKey?: 'ajoutManuel.erreurInattendue' };
 
 function echec(err: unknown): Echec {
   if (err instanceof ForbiddenError) return { ok: false, error: 'Droit opérateur requis.' };
@@ -48,7 +48,10 @@ function echec(err: unknown): Echec {
     return { ok: false, error: 'Entrée invalide.', issues: issues.length > 0 ? issues : undefined };
   }
   if (err instanceof ErreurIntrouvable) return { ok: false, error: err.message };
-  return { ok: false, error: err instanceof Error ? err.message : 'Erreur inconnue.' };
+  // Erreur imprévue : jamais le message brut au client (il peut porter le DETAIL de la base) ; code et contrainte seulement.
+  const pg = err as { code?: unknown; constraint?: unknown };
+  console.error('[ajout-manuel] erreur imprévue', { code: pg?.code, contrainte: pg?.constraint });
+  return { ok: false, error: 'Erreur inattendue.', messageKey: 'ajoutManuel.erreurInattendue' };
 }
 
 export async function actionApercuAjout(campagneId: string, leads: unknown): Promise<ResultatApercuAjout> {
@@ -64,7 +67,8 @@ export async function actionApercuAjout(campagneId: string, leads: unknown): Pro
 export async function actionAjouterPersonnes(
   campagneId: string,
   leads: unknown,
-  forcer: boolean,
+  /** Clés `deja_ailleurs` que l'opérateur a acceptées (le cœur refait le classement). */
+  forcer: string[],
 ): Promise<ResultatAjoutPersonnes> {
   try {
     const ctx = await contexteCourant();
@@ -74,7 +78,7 @@ export async function actionAjouterPersonnes(
       ok: true,
       ...r,
       erreurs: r.erreurs.map((e) => {
-        console.error('[ajout-manuel] échec d\'un lead', e.cle, e.message);
+        console.error('[ajout-manuel] échec d\'un lead', e.cle, e.code, e.contrainte);
         return { cle: e.cle, messageKey: 'ajoutManuel.erreurLead' as const };
       }),
     };
@@ -83,10 +87,14 @@ export async function actionAjouterPersonnes(
   }
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function actionRetirerDemandeAjout(campagneId: string, demandeId: string): Promise<ResultatRetraitDemande> {
   try {
+    // Contrôle de forme avant tout accès à la base ; le cœur revalide (zod) de son côté.
+    if (!UUID.test(campagneId) || !UUID.test(demandeId)) return { ok: false, error: 'Entrée invalide.' };
     const ctx = await contexteCourant();
-    const r = await retirerDemandeAjout(ctx, demandeId);
+    const r = await retirerDemandeAjout(ctx, campagneId, demandeId);
     if (!r.retiree) {
       return r.motif === 'en_attente'
         ? { ok: false, error: 'En attente.', messageKey: 'ajoutManuel.retraitEnAttente' }

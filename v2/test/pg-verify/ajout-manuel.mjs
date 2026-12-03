@@ -480,21 +480,24 @@ async function demandes() {
   check('7c. une autre organisation ne voit rien de cette campagne', vide.length === 0, String(vide.length));
 
   let refusRole = null;
-  try { await retirerDemandeAjout(viewer, idEchec); } catch (e) { refusRole = e; }
+  try { await retirerDemandeAjout(viewer, c, idEchec); } catch (e) { refusRole = e; }
   check('7d. un lecteur ne peut pas retirer (ForbiddenError)', refusRole?.name === 'ForbiddenError', refusRole?.name);
-  const rAttente = await retirerDemandeAjout(op, idAttente);
+  const rAttente = await retirerDemandeAjout(op, c, idAttente);
   const encoreLa = (await q(`select count(*)::int n from ajouts_manuels where id = $1`, [idAttente])).rows[0].n;
   check('7e. une demande en attente n est pas retirable : refus type, ligne intacte', rAttente.retiree === false && rAttente.motif === 'en_attente' && encoreLa === 1, JSON.stringify(rAttente));
-  const rEtranger = await retirerDemandeAjout(avecRole(etranger.ctx), idEchec);
+  const rEtranger = await retirerDemandeAjout(avecRole(etranger.ctx), c, idEchec);
   const echecLa = (await q(`select count(*)::int n from ajouts_manuels where id = $1`, [idEchec])).rows[0].n;
   check('7f. une demande d une autre organisation est introuvable, rien n est supprime', rEtranger.retiree === false && rEtranger.motif === 'introuvable' && echecLa === 1, JSON.stringify(rEtranger));
-  const rEchec = await retirerDemandeAjout(op, idEchec);
-  const rRefuse = await retirerDemandeAjout(op, idRefuse);
+  const rAutreCamp = await retirerDemandeAjout(op, autreCampagne, idEchec);
+  const echecToujours = (await q(`select count(*)::int n from ajouts_manuels where id = $1`, [idEchec])).rows[0].n;
+  check('7f2. une demande retiree sous une autre campagne est introuvable, rien n est supprime', rAutreCamp.retiree === false && rAutreCamp.motif === 'introuvable' && echecToujours === 1, JSON.stringify(rAutreCamp));
+  const rEchec = await retirerDemandeAjout(op, c, idEchec);
+  const rRefuse = await retirerDemandeAjout(op, c, idRefuse);
   const contactGarde = (await q(`select count(*)::int n from contacts where id = $1`, [ct])).rows[0].n;
   const restantes = (await listerDemandesAjout(viewer, c)).map((d) => d.id);
   check('7g. echec et refuse se retirent, le contact est conserve, il ne reste que la demande en attente',
     rEchec.retiree === true && rRefuse.retiree === true && contactGarde === 1 && restantes.join() === idAttente, JSON.stringify(restantes));
-  const rInconnu = await retirerDemandeAjout(op, '00000000-0000-4000-8000-000000000000');
+  const rInconnu = await retirerDemandeAjout(op, c, '00000000-0000-4000-8000-000000000000');
   check('7h. un identifiant inconnu est introuvable', rInconnu.retiree === false && rInconnu.motif === 'introuvable');
 
   // Budget : plafond - visites de la fenetre de 7 jours - reserve, plancher 0.

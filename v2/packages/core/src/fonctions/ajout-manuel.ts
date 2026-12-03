@@ -261,7 +261,7 @@ export interface ResultatAjout {
   enAttente: number;
   ignores: { cle: string; classe: ClasseApercu }[];
   /** Leads dont l'enregistrement a echoue (le reste du lot est traite) : jamais avales en silence. */
-  erreurs: { cle: string; message: string }[];
+  erreurs: { cle: string; message: string; code?: string; contrainte?: string }[];
 }
 
 /**
@@ -427,7 +427,13 @@ export async function ajouterManuellement(
         issue = await unLead();
       }
     } catch (err) {
-      resultat.erreurs.push({ cle, message: err instanceof Error ? err.message : String(err) });
+      const pgErr = err as { code?: unknown; constraint?: unknown };
+      resultat.erreurs.push({
+        cle,
+        message: err instanceof Error ? err.message : String(err),
+        code: typeof pgErr.code === 'string' ? pgErr.code : undefined,
+        contrainte: typeof pgErr.constraint === 'string' ? pgErr.constraint : undefined,
+      });
       continue;
     }
     if (issue.type === 'inscrit') resultat.inscrits += 1;
@@ -507,23 +513,27 @@ export async function listerDemandesAjout(ctx: Contexte, campagneId: string): Pr
 
 /**
  * Retire une demande en échec ou refusée. Une demande en attente n'est pas retirable (le worker la traite) : refus
- * typé. Le contact est conservé. Filtrée par organisation : l'identifiant d'une autre organisation est « introuvable ».
+ * typé. Le contact est conservé. Filtrée par organisation ET campagne : l'identifiant d'une autre organisation ou campagne est « introuvable ».
  */
 export async function retirerDemandeAjout(
   ctx: Contexte,
+  campagneId: string,
   demandeId: string,
 ): Promise<{ retiree: true } | { retiree: false; motif: 'en_attente' | 'introuvable' }> {
   exiger(ctx, 'operator');
-  const { demandeId: id } = valider(z.object({ demandeId: z.string().uuid() }), { demandeId });
+  const { demandeId: id, campagneId: camp } = valider(
+    z.object({ campagneId: z.string().uuid(), demandeId: z.string().uuid() }),
+    { campagneId, demandeId },
+  );
   const del = await ctx.ex.query(
     `delete from ajouts_manuels /* jr:ajout_demande_retirer */
-      where id = $1 and organization_id = $2 and status in ('echec', 'refuse')`,
-    [id, ctx.organisationId],
+      where id = $1 and organization_id = $2 and campaign_id = $3 and status in ('echec', 'refuse')`,
+    [id, ctx.organisationId, camp],
   );
   if (del.rowCount === 1) return { retiree: true };
   const reste = await ctx.ex.query<{ status: string }>(
-    `select status from ajouts_manuels where id = $1 and organization_id = $2`,
-    [id, ctx.organisationId],
+    `select status from ajouts_manuels where id = $1 and organization_id = $2 and campaign_id = $3`,
+    [id, ctx.organisationId, camp],
   );
   return { retiree: false, motif: reste.rows[0]?.status === 'en_attente' ? 'en_attente' : 'introuvable' };
 }

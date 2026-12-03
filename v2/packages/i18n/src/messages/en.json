@@ -2190,6 +2190,7 @@
   "ajoutManuel": {
     "erreurLead": "This person could not be added. Try again; if it keeps happening, contact your administrator.",
     "retraitEnAttente": "A pending request cannot be removed: the server is processing it.",
+    "erreurInattendue": "An unexpected error occurred. Try again.",
     "demandeIntrouvable": "This request no longer exists."
   },
   "jobs": {

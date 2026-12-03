@@ -2190,6 +2190,7 @@
   "ajoutManuel": {
     "erreurLead": "Cette personne n'a pas pu être ajoutée. Réessayez ; si cela se répète, contactez l'administrateur.",
     "retraitEnAttente": "Une demande en attente ne peut pas être retirée : le serveur la traite.",
+    "erreurInattendue": "Une erreur inattendue s'est produite. Réessayez.",
     "demandeIntrouvable": "Cette demande n'existe plus."
   },
   "jobs": {

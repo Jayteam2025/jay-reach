@@ -2190,6 +2190,7 @@
   "ajoutManuel": {
     "erreurLead": "Deze persoon kon niet worden toegevoegd. Probeer het opnieuw; blijft het misgaan, neem dan contact op met de beheerder.",
     "retraitEnAttente": "Een lopend verzoek kan niet worden verwijderd: de server verwerkt het.",
+    "erreurInattendue": "Er is een onverwachte fout opgetreden. Probeer het opnieuw.",
     "demandeIntrouvable": "Dit verzoek bestaat niet meer."
   },
   "jobs": {
