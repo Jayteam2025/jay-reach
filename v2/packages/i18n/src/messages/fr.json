@@ -473,7 +473,6 @@
       "launchBlocked": "Impossible : {liste}."
     },
     "contacts": {
-      "size": { "tpe": "TPE", "pme": "PME", "eti": "ETI", "grand_compte": "Grand compte" },
       "filters": {
         "all": "Tous"
       },
@@ -921,6 +920,7 @@
         "sizeEti": "ETI",
         "sizeGrandCompte": "Grand compte",
         "sizeMinSales": "Minimum de commerciaux",
+        "sizeMinSalesInvalid": "Saisissez un nombre entier, par exemple 3 (ou laissez vide pour ne pas filtrer).",
         "sizeHint": "Mesurée sur LinkedIn pour chaque personne retenue. Une taille illisible ne fait jamais écarter."
       }
     },

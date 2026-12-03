@@ -14,6 +14,7 @@ import {
   champsLinkedInValides,
   construireConfigLinkedIn,
   etatChampsLinkedInDepuisConfig,
+  minCommerciauxInvalide,
   type EtatChampsLinkedIn,
   type TypeLinkedIn,
 } from './ChampsSourceLinkedIn';
@@ -420,6 +421,7 @@ describe('réglage « taille d’entreprise »', () => {
             titre: d.sizeTitle,
             categories: { tpe: d.sizeTpe, pme: d.sizePme, eti: d.sizeEti, grand_compte: d.sizeGrandCompte },
             minCommerciaux: d.sizeMinSales,
+            minCommerciauxInvalide: d.sizeMinSalesInvalid,
             aide: d.sizeHint,
           },
         }}
@@ -432,5 +434,37 @@ describe('réglage « taille d’entreprise »', () => {
     expect(html).toContain('aria-describedby="linkedin-taille-aide"');
     expect(html).toContain('id="linkedin-taille-aide"');
     expect(html).toContain(d.sizeHint);
+  });
+
+  it('un minimum invalide est signalé, lié au champ ; un minimum valide ou vide ne l’est pas', () => {
+    for (const saisie of ['2,5', '-3', 'abc', '1.5']) expect(minCommerciauxInvalide(saisie)).toBe(true);
+    for (const saisie of ['', '  ', '0', '4']) expect(minCommerciauxInvalide(saisie)).toBe(false);
+    const d = fr.campagne.sources.drawer;
+    const rendre = (minCommerciaux: string) =>
+      renderToStaticMarkup(
+        <ChampsSourceLinkedIn
+          providerId="linkedin_keywords"
+          etat={{ ...VIDE, minCommerciaux }}
+          onChange={() => undefined}
+          libelles={{
+            postUrl: '', keepPeople: '', commented: '', reacted: '', postOneCampaign: '', competitorPages: '', competitorPagesHint: '',
+            creatorProfiles: '', creatorProfilesHint: '', topics: '', topicsHint: '', jobChangeHint: '', excludedTitles: '',
+            excludedTitlesHint: '', requiredTitles: '', requiredTitlesHint: '',
+            taille: {
+              titre: d.sizeTitle,
+              categories: { tpe: d.sizeTpe, pme: d.sizePme, eti: d.sizeEti, grand_compte: d.sizeGrandCompte },
+              minCommerciaux: d.sizeMinSales,
+              minCommerciauxInvalide: d.sizeMinSalesInvalid,
+              aide: d.sizeHint,
+            },
+          }}
+        />,
+      );
+    const html = rendre('2,5');
+    expect(html).toContain('role="alert"');
+    expect(html).toContain(d.sizeMinSalesInvalid);
+    expect(html).toContain('aria-invalid="true"');
+    expect(html).toContain('aria-describedby="linkedin-taille-aide linkedin-taille-erreur"');
+    expect(rendre('4')).not.toContain('role="alert"');
   });
 });

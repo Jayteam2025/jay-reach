@@ -473,7 +473,6 @@
       "launchBlocked": "Niet mogelijk: {liste}."
     },
     "contacts": {
-      "size": { "tpe": "Micro", "pme": "KMO", "eti": "Middelgroot", "grand_compte": "Grootbedrijf" },
       "filters": {
         "all": "Alle"
       },
@@ -921,6 +920,7 @@
         "sizeEti": "Middelgroot (ETI)",
         "sizeGrandCompte": "Grootaccount",
         "sizeMinSales": "Minimum aantal verkopers",
+        "sizeMinSalesInvalid": "Voer een geheel getal in, bijvoorbeeld 3 (of laat leeg om niet te filteren).",
         "sizeHint": "Gemeten op LinkedIn voor elke bewaarde persoon. Een onleesbare grootte leidt nooit tot uitsluiting."
       }
     },

@@ -10,6 +10,7 @@ import { collecteServeurDisponible, etatCollecteMaintenant } from './collecte-ma
 import {
   ChampsSourceLinkedIn,
   construireConfigLinkedIn,
+  minCommerciauxInvalide,
   etatChampsLinkedInDepuisConfig,
   type EtatChampsLinkedIn,
   type PersonaChoix,
@@ -88,6 +89,10 @@ export function TiroirSourceLinkedIn({ campagneId, providerId, source, personas 
     setErreur(null);
     if (providerId === 'linkedin_post_engagers' && personas.length > 1 && !etat.personaId) {
       setErreur(t('drawer.personaRequis'));
+      return;
+    }
+    if (minCommerciauxInvalide(etat.minCommerciaux)) {
+      setErreur(t('drawer.sizeMinSalesInvalid'));
       return;
     }
     const config = construireConfigLinkedIn(providerId, etat);
@@ -189,6 +194,7 @@ export function TiroirSourceLinkedIn({ campagneId, providerId, source, personas 
                 grand_compte: t('drawer.sizeGrandCompte'),
               },
               minCommerciaux: t('drawer.sizeMinSales'),
+              minCommerciauxInvalide: t('drawer.sizeMinSalesInvalid'),
               aide: t('drawer.sizeHint'),
             },
             persona: t('drawer.persona'),

@@ -473,7 +473,6 @@
       "launchBlocked": "Not possible: {liste}."
     },
     "contacts": {
-      "size": { "tpe": "Micro", "pme": "SME", "eti": "Mid-cap", "grand_compte": "Enterprise" },
       "filters": {
         "all": "All"
       },
@@ -921,6 +920,7 @@
         "sizeEti": "Mid-cap (ETI)",
         "sizeGrandCompte": "Large account",
         "sizeMinSales": "Minimum number of salespeople",
+        "sizeMinSalesInvalid": "Enter a whole number, for example 3 (or leave empty for no filter).",
         "sizeHint": "Measured on LinkedIn for each person kept. An unreadable size never causes someone to be excluded."
       }
     },

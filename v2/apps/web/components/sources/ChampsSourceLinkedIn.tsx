@@ -83,6 +83,12 @@ function exclusionsDe(etat: EtatChampsLinkedIn): Record<string, unknown> {
   return { exclusions: { intitulesExclus, intitulesObligatoires } };
 }
 
+/** Le minimum de commerciaux saisi est-il inexploitable ? Vide = aucun minimum (valide) ; sinon un entier positif ou nul. */
+export function minCommerciauxInvalide(saisie: string): boolean {
+  const s = saisie.trim();
+  return s !== '' && !/^\d+$/.test(s);
+}
+
 /**
  * Le réglage `taille` de la `config`, commun aux cinq types. Omis quand aucun critère n'est posé :
  * les quatre catégories cochées ne filtrent rien (elles valent « toutes »), et un minimum vide,
@@ -194,6 +200,8 @@ export interface ChampsSourceLinkedInLibelles {
     readonly titre: string;
     readonly categories: Readonly<Record<CategorieTaille, string>>;
     readonly minCommerciaux: string;
+    /** Message affiché sous le champ quand le minimum saisi n'est pas un entier positif. */
+    readonly minCommerciauxInvalide: string;
     readonly aide: string;
   };
   /** Seulement si `personas` est fourni (campagne à plusieurs personas). */
@@ -307,6 +315,8 @@ export function ChampsSourceLinkedIn({
 
   const libTaille = libelles.taille;
   const idAideTaille = `${idPrefix}-taille-aide`;
+  const idErreurTaille = `${idPrefix}-taille-erreur`;
+  const minInvalide = minCommerciauxInvalide(etat.minCommerciaux);
   const reglageTaille = libTaille ? (
     <div className="jr-bloc-filtre">
       <span className="jr-libelle">{libTaille.titre}</span>
@@ -327,16 +337,20 @@ export function ChampsSourceLinkedIn({
         <input
           id={`${idPrefix}-taille-min`}
           name="minCommerciaux"
-          type="number"
+          type="text"
           inputMode="numeric"
-          min={1}
-          step={1}
           value={etat.minCommerciaux}
           onChange={(e) => onChange({ minCommerciaux: e.target.value })}
           disabled={disabled}
-          aria-describedby={idAideTaille}
+          aria-invalid={minInvalide || undefined}
+          aria-describedby={minInvalide ? `${idAideTaille} ${idErreurTaille}` : idAideTaille}
         />
       </Champ>
+      {minInvalide && (
+        <p className="jr-aide-erreur" id={idErreurTaille} role="alert">
+          {libTaille.minCommerciauxInvalide}
+        </p>
+      )}
       <p className="jr-aide" id={idAideTaille}>
         {libTaille.aide}
       </p>
