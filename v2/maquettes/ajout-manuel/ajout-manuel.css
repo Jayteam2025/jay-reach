@@ -1,0 +1,71 @@
+/* Hallmark · app screen (scope app) · system: Jay Reach, docs/08-design-system.md + apps/web/app/styles (tient lieu de DESIGN.md, aucun thème tiré) · signature: l'aperçu qui classe chaque personne avant l'ajout · 2026-12-03 */
+/* critique: un tiroir de l'app existante, mêmes classes jr-*, aucune couleur hors jetons ; la planche autour n'existe que pour la revue */
+
+/* Planche de revue (hors app) */
+html, body { overflow-x: clip; margin: 0; }
+.planche { font-family: var(--jr-police); color: var(--jr-encre); background: var(--jr-filet); padding: 32px 24px 64px; }
+.planche-tete { max-width: 1280px; margin: 0 auto 28px; }
+.planche-tete h1 { font-size: var(--jr-titre); font-weight: 600; margin: 0 0 8px; text-wrap: balance; overflow-wrap: break-word; min-width: 0; }
+.planche-tete p { margin: 0; color: var(--jr-encre); max-width: 72ch; line-height: 1.5; }
+.etat { max-width: 1280px; margin: 0 auto 40px; }
+.etat > h2 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+.etat > p { margin: 0 0 12px; color: var(--jr-encre); font-size: var(--jr-corps); max-width: 72ch; line-height: 1.5; }
+
+/* Cadre : contient le tiroir et le voile, qui sont en position fixe dans l'app */
+.cadre { height: 780px; border: 1px solid var(--jr-filet); border-radius: var(--jr-rayon); overflow: hidden; contain: layout paint; }
+.cadre .jr-app { min-height: 780px; height: 780px; }
+.cadre .jr-barre { height: 780px; }
+
+/* Nouveau : bloc des ajouts en cours, en tête de l'onglet Contacts */
+.jr-ajouts-en-cours .jr-table td:first-child { width: 38%; }
+.jr-ajouts-en-cours .motif { color: var(--jr-secondaire); font-size: var(--jr-petit); display: block; }
+
+/* Nouveau : onglets du tiroir (boutons, pas des liens de page) */
+.jr-onglets-tiroir { display: flex; gap: 2px; border-bottom: 1px solid var(--jr-filet); margin: 0 -24px 16px; padding: 0 24px; overflow-x: auto; }
+.jr-onglets-tiroir button { font: inherit; font-weight: 500; color: var(--jr-secondaire); background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 10px 9px; cursor: pointer; white-space: nowrap; }
+.jr-onglets-tiroir button:hover { color: var(--jr-encre); }
+.jr-onglets-tiroir button:focus-visible { outline: 2px solid var(--jr-accent); outline-offset: -2px; }
+.jr-onglets-tiroir button[aria-selected="true"] { color: var(--jr-accent); border-bottom-color: var(--jr-accent); font-weight: 600; }
+
+/* Nouveau : saisie des profils, une ligne par personne */
+.jr-saisie-profils { display: grid; gap: 8px; }
+.jr-saisie-profils .tete, .jr-saisie-profils .ligne { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 32px; gap: 8px; align-items: center; }
+.jr-saisie-profils .tete { font-size: var(--jr-petit); color: var(--jr-secondaire); }
+.jr-saisie-profils .jr-champ { padding: 7px 10px; font-size: 13.5px; }
+.jr-saisie-profils .jr-champ.erreur + .jr-champ { border-color: var(--jr-filet); }
+.jr-saisie-profils .retirer { font: inherit; font-size: 18px; line-height: 1; color: var(--jr-secondaire); background: none; border: 0; cursor: pointer; width: 32px; height: 32px; border-radius: var(--jr-rayon-controle); }
+.jr-saisie-profils .retirer:hover { background: var(--jr-fond); color: var(--jr-encre); }
+.jr-saisie-profils .retirer:focus-visible { outline: 2px solid var(--jr-accent); outline-offset: 2px; }
+.jr-saisie-profils .erreur-ligne { grid-column: 1 / -1; margin-top: -4px; }
+
+/* Nouveau : lectures restantes */
+.jr-lectures { display: flex; gap: 10px; align-items: baseline; background: var(--jr-linkedin-doux); border-radius: var(--jr-rayon); padding: 10px 14px; margin: 0 0 16px; font-size: 13.5px; }
+.jr-lectures b { font-family: ui-monospace, "Geist Mono", monospace; font-weight: 600; color: var(--jr-linkedin); }
+.jr-lectures span { color: var(--jr-encre); font-size: var(--jr-petit); }
+
+/* Nouveau : l'aperçu, groupé par état */
+.jr-apercu { display: grid; gap: 0; }
+.jr-apercu .groupe { display: flex; justify-content: space-between; align-items: baseline; margin: 18px 0 6px; font-size: var(--jr-petit); font-weight: 600; color: var(--jr-secondaire); }
+.jr-apercu .groupe:first-child { margin-top: 4px; }
+.jr-apercu .groupe b { font-family: ui-monospace, "Geist Mono", monospace; font-weight: 600; color: var(--jr-encre); }
+.jr-apercu .personne { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--jr-filet); align-items: start; }
+.jr-apercu .personne:last-child { border-bottom: 0; }
+.jr-apercu .personne .qui b { font-weight: 600; display: block; overflow-wrap: anywhere; }
+.jr-apercu .personne .qui small { color: var(--jr-secondaire); font-size: var(--jr-petit); display: block; overflow-wrap: anywhere; }
+.jr-apercu .personne .detail { grid-column: 1 / -1; font-size: var(--jr-petit); color: var(--jr-secondaire); }
+.jr-apercu .personne .detail .jr-case { font-size: var(--jr-petit); color: var(--jr-encre); margin-top: 6px; }
+.jr-apercu .personne.inerte .qui b { color: var(--jr-secondaire); font-weight: 500; }
+
+/* Nouveau : mappage CSV */
+.jr-mappage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; align-items: center; font-size: 13.5px; }
+.jr-mappage .col { font-family: ui-monospace, "Geist Mono", monospace; font-size: 12.5px; color: var(--jr-secondaire); overflow-wrap: anywhere; }
+.jr-depot { border: 1px dashed var(--jr-filet); border-radius: var(--jr-rayon); padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+.jr-depot b { font-weight: 600; overflow-wrap: anywhere; }
+
+/* Notification posée dans le cadre (fixe dans l'app) */
+.cadre .jr-notification { z-index: 4; }
+
+@media (prefers-reduced-motion: reduce) { .planche * { transition: none; animation: none; } }
+
+/* Nouveau : avertissement sur une ligne de l aperçu */
+.jr-apercu .personne .detail.jr-texte-attention { color: var(--jr-encre); font-weight: 500; }

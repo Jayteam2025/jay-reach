@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquette : ajouter des personnes à une campagne</title>
+<link rel="stylesheet" href="../../apps/web/app/styles/jetons.css">
+<link rel="stylesheet" href="../../apps/web/app/styles/composants.css">
+<link rel="stylesheet" href="ajout-manuel.css">
+</head>
+<body class="planche">
+<div class="planche-tete">
+  <h1>Ajouter des personnes à une campagne</h1>
+  <p>Maquette de revue, carte 500. Les noms, entreprises, adresses et compteurs sont fictifs. L'écran reprend les classes réelles de l'app.</p>
+</div>
+<section class="etat"><h2>Onglet Contacts, après l'ajout</h2><p>Le bouton « Ajouter des personnes » rejoint la barre de l'onglet. Les demandes que le moteur n'a pas encore traitées restent visibles en tête, avec leur motif, jusqu'à leur inscription.</p>
+<div class="cadre"><div class="jr-app">
+<aside class="jr-barre">
+  <div class="jr-marque"><span class="jr-logo">JR</span>Jay Reach</div>
+  <nav class="jr-nav" aria-label="Navigation principale">
+    <a href="#">Aujourd'hui</a>
+    <a href="#" class="actif">Campagnes</a>
+    <a href="#">Contacts</a>
+    <a href="#">Réception</a>
+    <a href="#">Réglages</a>
+  </nav>
+</aside>
+  <main class="jr-principal">
+<header class="jr-entete-campagne">
+  <div class="jr-fil-ariane">Campagnes</div>
+  <div class="jr-titre"><h1>Directions commerciales, salon de printemps <span class="jr-puce bon"><span class="point"></span>Active</span></h1></div>
+  <div class="jr-expediteurs">Expéditeurs <span class="jr-puce">EMAIL</span><span class="jr-puce li">LINKEDIN</span></div>
+  <nav class="jr-onglets" aria-label="Onglets de la campagne">
+    <a href="#">Vue d'ensemble</a><a href="#" class="actif">Contacts</a><a href="#">File du jour</a><a href="#">Sources</a><a href="#">Posts</a><a href="#">Séquence</a><a href="#">Activité</a><a href="#">Réglages</a>
+  </nav>
+</header>
+    <section class="jr-contenu une-colonne">
+<div class="jr-ligne-entre">
+  <div class="jr-actions"><span class="jr-puce accent">Tous</span><span class="jr-puce">En séquence</span><span class="jr-puce">À contacter</span><span class="jr-puce">A répondu</span></div>
+  <div class="jr-actions">
+    <label class="jr-champ jr-champ-recherche"><input type="search" placeholder="Rechercher un nom, une entreprise, un poste…" aria-label="Rechercher"></label>
+    <button type="button" class="jr-bouton principal">Ajouter des personnes</button>
+  </div>
+</div>
+<div class="jr-carte jr-ajouts-en-cours">
+  <h3>Ajouts en cours <small>37 profils peuvent encore être lus cette semaine</small></h3>
+  <div class="jr-corps">
+  <table class="jr-table">
+    <tbody>
+      <tr><td>linkedin.com/in/camille-exemple</td><td><span class="jr-puce li">Profil à lire</span><span class="motif">Avec un post. Inscrite une fois le profil et le post relevés.</span></td><td class="num"></td></tr>
+      <tr><td>linkedin.com/in/hugo-demo</td><td><span class="jr-puce attention">En attente</span><span class="motif">Plus de lecture libre cette semaine. Repart dès qu'une lecture se libère.</span></td><td class="num"></td></tr>
+      <tr><td>linkedin.com/in/profil-disparu</td><td><span class="jr-puce erreur">Profil introuvable</span><span class="motif">LinkedIn ne renvoie aucune page à cette adresse.</span></td><td class="num"><button type="button" class="jr-bouton petit">Retirer</button></td></tr>
+    </tbody>
+  </table>
+  </div>
+</div>
+<div class="jr-carte">
+  <table class="jr-table">
+    <thead><tr><th>Contact</th><th>Pourquoi lui</th><th>Email</th><th>Étape</th><th>Statut</th></tr></thead>
+    <tbody>
+      <tr><td><b>Camille Exemple</b><br><small class="jr-secondaire">Directrice commerciale, Atelier Fictif</small></td><td class="jr-secondaire">A réagi au post « Recruter sans annonce »</td><td>c.exemple@atelier-fictif.test</td><td>1 / 4</td><td><span class="jr-puce accent">En séquence</span></td></tr>
+      <tr><td><b>Hugo Démo</b><br><small class="jr-secondaire">Head of sales, Société Témoin</small></td><td class="jr-secondaire">Ajout manuel</td><td class="jr-secondaire">À trouver</td><td>1 / 4</td><td><span class="jr-puce">À contacter</span></td></tr>
+      <tr><td><b>Nora Fictive</b><br><small class="jr-secondaire">Directrice des ventes, Maison Modèle</small></td><td class="jr-secondaire">Offre d'emploi publiée le 28/11</td><td>n.fictive@maison-modele.test</td><td>2 / 4</td><td><span class="jr-puce accent">En séquence</span></td></tr>
+    </tbody>
+  </table>
+</div><div class="jr-notification bon" role="status">2 personnes ajoutées. Le moteur lit leur profil, puis les inscrit.</div></section>
+  </main>
+</div></div></section>
+<section class="etat"><h2>1. Profils LinkedIn : la saisie</h2><p>Une ligne par personne, avec son post à côté. Une adresse qui n'est pas un profil est signalée tout de suite, avant toute vérification.</p>
+<div class="cadre"><div class="jr-app">
+<aside class="jr-barre">
+  <div class="jr-marque"><span class="jr-logo">JR</span>Jay Reach</div>
+  <nav class="jr-nav" aria-label="Navigation principale">
+    <a href="#">Aujourd'hui</a>
+    <a href="#" class="actif">Campagnes</a>
+    <a href="#">Contacts</a>
+    <a href="#">Réception</a>
+    <a href="#">Réglages</a>
+  </nav>
+</aside>
+  <main class="jr-principal">
+<header class="jr-entete-campagne">
+  <div class="jr-fil-ariane">Campagnes</div>
+  <div class="jr-titre"><h1>Directions commerciales, salon de printemps <span class="jr-puce bon"><span class="point"></span>Active</span></h1></div>
+  <div class="jr-expediteurs">Expéditeurs <span class="jr-puce">EMAIL</span><span class="jr-puce li">LINKEDIN</span></div>
+  <nav class="jr-onglets" aria-label="Onglets de la campagne">
+    <a href="#">Vue d'ensemble</a><a href="#" class="actif">Contacts</a><a href="#">File du jour</a><a href="#">Sources</a><a href="#">Posts</a><a href="#">Séquence</a><a href="#">Activité</a><a href="#">Réglages</a>
+  </nav>
+</header>
+    <section class="jr-contenu une-colonne">
+<div class="jr-ligne-entre">
+  <div class="jr-actions"><span class="jr-puce accent">Tous</span><span class="jr-puce">En séquence</span><span class="jr-puce">À contacter</span><span class="jr-puce">A répondu</span></div>
+  <div class="jr-actions">
+    <label class="jr-champ jr-champ-recherche"><input type="search" placeholder="Rechercher un nom, une entreprise, un poste…" aria-label="Rechercher"></label>
+    <button type="button" class="jr-bouton principal">Ajouter des personnes</button>
+  </div>
+</div>
+<div class="jr-carte">
+  <table class="jr-table">
+    <thead><tr><th>Contact</th><th>Pourquoi lui</th><th>Email</th><th>Étape</th><th>Statut</th></tr></thead>
+    <tbody>
+      <tr><td><b>Camille Exemple</b><br><small class="jr-secondaire">Directrice commerciale, Atelier Fictif</small></td><td class="jr-secondaire">A réagi au post « Recruter sans annonce »</td><td>c.exemple@atelier-fictif.test</td><td>1 / 4</td><td><span class="jr-puce accent">En séquence</span></td></tr>
+      <tr><td><b>Hugo Démo</b><br><small class="jr-secondaire">Head of sales, Société Témoin</small></td><td class="jr-secondaire">Ajout manuel</td><td class="jr-secondaire">À trouver</td><td>1 / 4</td><td><span class="jr-puce">À contacter</span></td></tr>
+      <tr><td><b>Nora Fictive</b><br><small class="jr-secondaire">Directrice des ventes, Maison Modèle</small></td><td class="jr-secondaire">Offre d'emploi publiée le 28/11</td><td>n.fictive@maison-modele.test</td><td>2 / 4</td><td><span class="jr-puce accent">En séquence</span></td></tr>
+    </tbody>
+  </table>
+</div></section>
+  </main>
+<div class="jr-voile"></div>
+<aside class="jr-tiroir large" aria-label="Ajouter des personnes">
+  <div class="entete"><div><h2>Ajouter des personnes</h2><p>Elles entrent dans cette campagne, sans passer par le score ni le filtre de taille.</p></div><button type="button" class="fermer" aria-label="Fermer">×</button></div>
+  <div class="corps">
+    <div class="jr-onglets-tiroir" role="tablist">
+      <button type="button" role="tab" aria-selected="true">Profils LinkedIn</button><button type="button" role="tab" aria-selected="false">Formulaire</button><button type="button" role="tab" aria-selected="false">Fichier CSV</button>
+    </div>
+    
+<p class="jr-lectures"><b>37</b> profils peuvent encore être lus cette semaine. <span>Les 20 dernières lectures restent pour la relève des réponses.</span></p>
+<div class="jr-saisie-profils">
+  <div class="tete"><span>Profil LinkedIn</span><span>Post (facultatif)</span><span></span></div>
+  <div class="ligne"><label class="jr-champ"><input value="linkedin.com/in/camille-exemple" aria-label="Profil 1"></label><label class="jr-champ"><input value="linkedin.com/posts/atelier-fictif_recruter…" aria-label="Post 1"></label><button type="button" class="retirer" aria-label="Retirer la ligne 1">×</button></div>
+  <div class="ligne"><label class="jr-champ"><input value="linkedin.com/in/hugo-demo" aria-label="Profil 2"></label><label class="jr-champ"><input placeholder="URL du post" aria-label="Post 2"></label><button type="button" class="retirer" aria-label="Retirer la ligne 2">×</button></div>
+  <div class="ligne"><label class="jr-champ erreur"><input value="linkedin.com/company/societe-temoin" aria-label="Profil 3"></label><label class="jr-champ"><input placeholder="URL du post" aria-label="Post 3"></label><button type="button" class="retirer" aria-label="Retirer la ligne 3">×</button>
+    <p class="jr-aide-erreur erreur-ligne">C'est une page d'entreprise. Collez le profil d'une personne (linkedin.com/in/…).</p></div>
+  <div class="ligne"><label class="jr-champ"><input value="linkedin.com/in/nora-fictive" aria-label="Profil 4"></label><label class="jr-champ"><input placeholder="URL du post" aria-label="Post 4"></label><button type="button" class="retirer" aria-label="Retirer la ligne 4">×</button></div>
+  <div class="ligne"><label class="jr-champ"><input value="linkedin.com/in/lou-temoin" aria-label="Profil 5"></label><label class="jr-champ"><input placeholder="URL du post" aria-label="Post 5"></label><button type="button" class="retirer" aria-label="Retirer la ligne 5">×</button></div>
+  <div class="ligne"><label class="jr-champ"><input value="linkedin.com/in/sam-modele" aria-label="Profil 6"></label><label class="jr-champ"><input placeholder="URL du post" aria-label="Post 6"></label><button type="button" class="retirer" aria-label="Retirer la ligne 6">×</button></div>
+  <div class="ligne"><label class="jr-champ"><input placeholder="Collez un ou plusieurs profils" aria-label="Nouveau profil"></label><label class="jr-champ"><input placeholder="URL du post" aria-label="Nouveau post"></label><span></span></div>
+</div>
+<p class="jr-aide">Collez une liste : chaque ligne devient une personne. Le moteur lit le prénom, le poste et l'entreprise sur LinkedIn, puis inscrit la personne.</p>
+  </div>
+  <div class="pied"><button type="button" class="jr-bouton discret">Annuler</button><button type="button" class="jr-bouton principal">Vérifier 6 profils</button></div>
+</aside>
+</div></div></section>
+<section class="etat"><h2>2. L'aperçu, avant d'ajouter</h2><p>Chaque personne est classée. Celles déjà contactées ailleurs attendent votre décision ; les refusées disent pourquoi. Rien n'est ajouté avant ce bouton.</p>
+<div class="cadre"><div class="jr-app">
+<aside class="jr-barre">
+  <div class="jr-marque"><span class="jr-logo">JR</span>Jay Reach</div>
+  <nav class="jr-nav" aria-label="Navigation principale">
+    <a href="#">Aujourd'hui</a>
+    <a href="#" class="actif">Campagnes</a>
+    <a href="#">Contacts</a>
+    <a href="#">Réception</a>
+    <a href="#">Réglages</a>
+  </nav>
+</aside>
+  <main class="jr-principal">
+<header class="jr-entete-campagne">
+  <div class="jr-fil-ariane">Campagnes</div>
+  <div class="jr-titre"><h1>Directions commerciales, salon de printemps <span class="jr-puce bon"><span class="point"></span>Active</span></h1></div>
+  <div class="jr-expediteurs">Expéditeurs <span class="jr-puce">EMAIL</span><span class="jr-puce li">LINKEDIN</span></div>
+  <nav class="jr-onglets" aria-label="Onglets de la campagne">
+    <a href="#">Vue d'ensemble</a><a href="#" class="actif">Contacts</a><a href="#">File du jour</a><a href="#">Sources</a><a href="#">Posts</a><a href="#">Séquence</a><a href="#">Activité</a><a href="#">Réglages</a>
+  </nav>
+</header>
+    <section class="jr-contenu une-colonne">
+<div class="jr-ligne-entre">
+  <div class="jr-actions"><span class="jr-puce accent">Tous</span><span class="jr-puce">En séquence</span><span class="jr-puce">À contacter</span><span class="jr-puce">A répondu</span></div>
+  <div class="jr-actions">
+    <label class="jr-champ jr-champ-recherche"><input type="search" placeholder="Rechercher un nom, une entreprise, un poste…" aria-label="Rechercher"></label>
+    <button type="button" class="jr-bouton principal">Ajouter des personnes</button>
+  </div>
+</div>
+<div class="jr-carte">
+  <table class="jr-table">
+    <thead><tr><th>Contact</th><th>Pourquoi lui</th><th>Email</th><th>Étape</th><th>Statut</th></tr></thead>
+    <tbody>
+      <tr><td><b>Camille Exemple</b><br><small class="jr-secondaire">Directrice commerciale, Atelier Fictif</small></td><td class="jr-secondaire">A réagi au post « Recruter sans annonce »</td><td>c.exemple@atelier-fictif.test</td><td>1 / 4</td><td><span class="jr-puce accent">En séquence</span></td></tr>
+      <tr><td><b>Hugo Démo</b><br><small class="jr-secondaire">Head of sales, Société Témoin</small></td><td class="jr-secondaire">Ajout manuel</td><td class="jr-secondaire">À trouver</td><td>1 / 4</td><td><span class="jr-puce">À contacter</span></td></tr>
+      <tr><td><b>Nora Fictive</b><br><small class="jr-secondaire">Directrice des ventes, Maison Modèle</small></td><td class="jr-secondaire">Offre d'emploi publiée le 28/11</td><td>n.fictive@maison-modele.test</td><td>2 / 4</td><td><span class="jr-puce accent">En séquence</span></td></tr>
+    </tbody>
+  </table>
+</div></section>
+  </main>
+<div class="jr-voile"></div>
+<aside class="jr-tiroir large" aria-label="Ajouter des personnes">
+  <div class="entete"><div><h2>Ajouter des personnes</h2><p>Elles entrent dans cette campagne, sans passer par le score ni le filtre de taille.</p></div><button type="button" class="fermer" aria-label="Fermer">×</button></div>
+  <div class="corps">
+    <div class="jr-onglets-tiroir" role="tablist">
+      <button type="button" role="tab" aria-selected="true">Profils LinkedIn</button><button type="button" role="tab" aria-selected="false">Formulaire</button><button type="button" role="tab" aria-selected="false">Fichier CSV</button>
+    </div>
+    
+<div class="jr-apercu">
+  <div class="groupe"><span>À ajouter</span><b>2</b></div>
+  <div class="personne"><div class="qui"><b>linkedin.com/in/camille-exemple</b><small>Avec le post « Recruter sans annonce »</small></div><span class="jr-puce li">Profil à lire</span></div>
+  <div class="personne"><div class="qui"><b>linkedin.com/in/hugo-demo</b><small>Sans post</small></div><span class="jr-puce li">Profil à lire</span><div class="detail jr-texte-attention">Le premier message de cette campagne cite le post : sans post, il restera en File du jour.</div></div>
+
+  <div class="groupe"><span>Déjà dans une autre campagne</span><b>1</b></div>
+  <div class="personne"><div class="qui"><b>Nora Fictive</b><small>linkedin.com/in/nora-fictive</small></div><span class="jr-puce attention">À décider</span>
+    <div class="detail">Contactée le 18/11 dans « Relance des salons d'automne ».<br><label class="jr-case"><i></i>Ajouter quand même</label></div></div>
+
+  <div class="groupe"><span>Déjà dans cette campagne, ignorée</span><b>1</b></div>
+  <div class="personne inerte"><div class="qui"><b>Lou Témoin</b><small>Ajoutée le 02/12</small></div></div>
+
+  <div class="groupe"><span>Refusées</span><b>2</b></div>
+  <div class="personne inerte"><div class="qui"><b>Sam Modèle</b><small>A répondu le 02/10. Une personne qui a répondu ne reçoit plus rien.</small></div></div>
+  <div class="personne inerte"><div class="qui"><b>linkedin.com/company/societe-temoin</b><small>Ce n'est pas le profil d'une personne.</small></div></div>
+</div>
+  </div>
+  <div class="pied"><button type="button" class="jr-bouton">Modifier la saisie</button><button type="button" class="jr-bouton principal">Ajouter 2 personnes</button></div>
+</aside>
+</div></div></section>
+<section class="etat"><h2>3. Formulaire</h2><p>Pour une personne rencontrée hors de LinkedIn. Même aperçu ensuite.</p>
+<div class="cadre"><div class="jr-app">
+<aside class="jr-barre">
+  <div class="jr-marque"><span class="jr-logo">JR</span>Jay Reach</div>
+  <nav class="jr-nav" aria-label="Navigation principale">
+    <a href="#">Aujourd'hui</a>
+    <a href="#" class="actif">Campagnes</a>
+    <a href="#">Contacts</a>
+    <a href="#">Réception</a>
+    <a href="#">Réglages</a>
+  </nav>
+</aside>
+  <main class="jr-principal">
+<header class="jr-entete-campagne">
+  <div class="jr-fil-ariane">Campagnes</div>
+  <div class="jr-titre"><h1>Directions commerciales, salon de printemps <span class="jr-puce bon"><span class="point"></span>Active</span></h1></div>
+  <div class="jr-expediteurs">Expéditeurs <span class="jr-puce">EMAIL</span><span class="jr-puce li">LINKEDIN</span></div>
+  <nav class="jr-onglets" aria-label="Onglets de la campagne">
+    <a href="#">Vue d'ensemble</a><a href="#" class="actif">Contacts</a><a href="#">File du jour</a><a href="#">Sources</a><a href="#">Posts</a><a href="#">Séquence</a><a href="#">Activité</a><a href="#">Réglages</a>
+  </nav>
+</header>
+    <section class="jr-contenu une-colonne">
+<div class="jr-ligne-entre">
+  <div class="jr-actions"><span class="jr-puce accent">Tous</span><span class="jr-puce">En séquence</span><span class="jr-puce">À contacter</span><span class="jr-puce">A répondu</span></div>
+  <div class="jr-actions">
+    <label class="jr-champ jr-champ-recherche"><input type="search" placeholder="Rechercher un nom, une entreprise, un poste…" aria-label="Rechercher"></label>
+    <button type="button" class="jr-bouton principal">Ajouter des personnes</button>
+  </div>
+</div>
+<div class="jr-carte">
+  <table class="jr-table">
+    <thead><tr><th>Contact</th><th>Pourquoi lui</th><th>Email</th><th>Étape</th><th>Statut</th></tr></thead>
+    <tbody>
+      <tr><td><b>Camille Exemple</b><br><small class="jr-secondaire">Directrice commerciale, Atelier Fictif</small></td><td class="jr-secondaire">A réagi au post « Recruter sans annonce »</td><td>c.exemple@atelier-fictif.test</td><td>1 / 4</td><td><span class="jr-puce accent">En séquence</span></td></tr>
+      <tr><td><b>Hugo Démo</b><br><small class="jr-secondaire">Head of sales, Société Témoin</small></td><td class="jr-secondaire">Ajout manuel</td><td class="jr-secondaire">À trouver</td><td>1 / 4</td><td><span class="jr-puce">À contacter</span></td></tr>
+      <tr><td><b>Nora Fictive</b><br><small class="jr-secondaire">Directrice des ventes, Maison Modèle</small></td><td class="jr-secondaire">Offre d'emploi publiée le 28/11</td><td>n.fictive@maison-modele.test</td><td>2 / 4</td><td><span class="jr-puce accent">En séquence</span></td></tr>
+    </tbody>
+  </table>
+</div></section>
+  </main>
+<div class="jr-voile"></div>
+<aside class="jr-tiroir large" aria-label="Ajouter des personnes">
+  <div class="entete"><div><h2>Ajouter des personnes</h2><p>Elles entrent dans cette campagne, sans passer par le score ni le filtre de taille.</p></div><button type="button" class="fermer" aria-label="Fermer">×</button></div>
+  <div class="corps">
+    <div class="jr-onglets-tiroir" role="tablist">
+      <button type="button" role="tab" aria-selected="false">Profils LinkedIn</button><button type="button" role="tab" aria-selected="true">Formulaire</button><button type="button" role="tab" aria-selected="false">Fichier CSV</button>
+    </div>
+    
+<form class="jr-formulaire" onsubmit="return false">
+  <div class="ligne">
+    <div><label class="jr-libelle" for="f-prenom">Prénom</label><div class="jr-champ"><input id="f-prenom" value="Inès"></div></div>
+    <div><label class="jr-libelle" for="f-nom">Nom</label><div class="jr-champ"><input id="f-nom" value="Fictif"></div></div>
+  </div>
+  <div class="ligne">
+    <div><label class="jr-libelle" for="f-ent">Entreprise</label><div class="jr-champ"><input id="f-ent" value="Coopérative Exemple"></div></div>
+    <div><label class="jr-libelle" for="f-titre">Poste</label><div class="jr-champ"><input id="f-titre" value="Directrice commerciale"></div></div>
+  </div>
+  <div><label class="jr-libelle" for="f-email">Email</label><div class="jr-champ"><input id="f-email" value="ines.fictif@cooperative-exemple.test"></div></div>
+  <div><label class="jr-libelle" for="f-li">Profil LinkedIn</label><div class="jr-champ"><input id="f-li" placeholder="linkedin.com/in/…"></div></div>
+  <div><label class="jr-libelle" for="f-post">Post auquel elle a réagi (facultatif)</label><div class="jr-champ"><input id="f-post" placeholder="linkedin.com/posts/…"></div></div>
+  <p class="jr-aide">Il faut un email ou un profil LinkedIn. Rien n'est lu sur LinkedIn : votre saisie fait foi.</p>
+</form>
+  </div>
+  <div class="pied"><button type="button" class="jr-bouton discret">Annuler</button><button type="button" class="jr-bouton principal">Vérifier</button></div>
+</aside>
+</div></div></section>
+<section class="etat"><h2>4. Fichier CSV</h2><p>L'import existant, avec une colonne de post facultative et le même aperçu avant l'ajout.</p>
+<div class="cadre"><div class="jr-app">
+<aside class="jr-barre">
+  <div class="jr-marque"><span class="jr-logo">JR</span>Jay Reach</div>
+  <nav class="jr-nav" aria-label="Navigation principale">
+    <a href="#">Aujourd'hui</a>
+    <a href="#" class="actif">Campagnes</a>
+    <a href="#">Contacts</a>
+    <a href="#">Réception</a>
+    <a href="#">Réglages</a>
+  </nav>
+</aside>
+  <main class="jr-principal">
+<header class="jr-entete-campagne">
+  <div class="jr-fil-ariane">Campagnes</div>
+  <div class="jr-titre"><h1>Directions commerciales, salon de printemps <span class="jr-puce bon"><span class="point"></span>Active</span></h1></div>
+  <div class="jr-expediteurs">Expéditeurs <span class="jr-puce">EMAIL</span><span class="jr-puce li">LINKEDIN</span></div>
+  <nav class="jr-onglets" aria-label="Onglets de la campagne">
+    <a href="#">Vue d'ensemble</a><a href="#" class="actif">Contacts</a><a href="#">File du jour</a><a href="#">Sources</a><a href="#">Posts</a><a href="#">Séquence</a><a href="#">Activité</a><a href="#">Réglages</a>
+  </nav>
+</header>
+    <section class="jr-contenu une-colonne">
+<div class="jr-ligne-entre">
+  <div class="jr-actions"><span class="jr-puce accent">Tous</span><span class="jr-puce">En séquence</span><span class="jr-puce">À contacter</span><span class="jr-puce">A répondu</span></div>
+  <div class="jr-actions">
+    <label class="jr-champ jr-champ-recherche"><input type="search" placeholder="Rechercher un nom, une entreprise, un poste…" aria-label="Rechercher"></label>
+    <button type="button" class="jr-bouton principal">Ajouter des personnes</button>
+  </div>
+</div>
+<div class="jr-carte">
+  <table class="jr-table">
+    <thead><tr><th>Contact</th><th>Pourquoi lui</th><th>Email</th><th>Étape</th><th>Statut</th></tr></thead>
+    <tbody>
+      <tr><td><b>Camille Exemple</b><br><small class="jr-secondaire">Directrice commerciale, Atelier Fictif</small></td><td class="jr-secondaire">A réagi au post « Recruter sans annonce »</td><td>c.exemple@atelier-fictif.test</td><td>1 / 4</td><td><span class="jr-puce accent">En séquence</span></td></tr>
+      <tr><td><b>Hugo Démo</b><br><small class="jr-secondaire">Head of sales, Société Témoin</small></td><td class="jr-secondaire">Ajout manuel</td><td class="jr-secondaire">À trouver</td><td>1 / 4</td><td><span class="jr-puce">À contacter</span></td></tr>
+      <tr><td><b>Nora Fictive</b><br><small class="jr-secondaire">Directrice des ventes, Maison Modèle</small></td><td class="jr-secondaire">Offre d'emploi publiée le 28/11</td><td>n.fictive@maison-modele.test</td><td>2 / 4</td><td><span class="jr-puce accent">En séquence</span></td></tr>
+    </tbody>
+  </table>
+</div></section>
+  </main>
+<div class="jr-voile"></div>
+<aside class="jr-tiroir large" aria-label="Ajouter des personnes">
+  <div class="entete"><div><h2>Ajouter des personnes</h2><p>Elles entrent dans cette campagne, sans passer par le score ni le filtre de taille.</p></div><button type="button" class="fermer" aria-label="Fermer">×</button></div>
+  <div class="corps">
+    <div class="jr-onglets-tiroir" role="tablist">
+      <button type="button" role="tab" aria-selected="false">Profils LinkedIn</button><button type="button" role="tab" aria-selected="false">Formulaire</button><button type="button" role="tab" aria-selected="true">Fichier CSV</button>
+    </div>
+    
+<div class="jr-depot"><div><b>salon-printemps.csv</b><br><span class="jr-secondaire">48 lignes lues</span></div><button type="button" class="jr-bouton petit">Changer de fichier</button></div>
+<h4>Colonnes du fichier</h4>
+<div class="jr-mappage">
+  <span class="col">first_name</span><select class="jr-champ" aria-label="first_name"><option>Prénom</option></select>
+  <span class="col">last_name</span><select class="jr-champ" aria-label="last_name"><option>Nom</option></select>
+  <span class="col">company</span><select class="jr-champ" aria-label="company"><option>Entreprise</option></select>
+  <span class="col">email</span><select class="jr-champ" aria-label="email"><option>Email</option></select>
+  <span class="col">linkedin</span><select class="jr-champ" aria-label="linkedin"><option>Profil LinkedIn</option></select>
+  <span class="col">post_url</span><select class="jr-champ" aria-label="post_url"><option>Post auquel la personne a réagi</option></select>
+</div>
+<p class="jr-aide">Le fichier crée sa propre liste, comme aujourd'hui. Les lignes avec un post sont inscrites une fois le post relevé par le moteur.</p>
+  </div>
+  <div class="pied"><button type="button" class="jr-bouton discret">Annuler</button><button type="button" class="jr-bouton principal">Vérifier 48 lignes</button></div>
+</aside>
+</div></div></section>
+</body>
+</html>
