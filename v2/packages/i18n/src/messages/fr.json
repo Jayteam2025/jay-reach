@@ -2187,6 +2187,11 @@
   "mentionOrigine": {
     "engageurLinkedin": "Vous recevez ce message parce que vous avez réagi à une publication LinkedIn publique ou l'avez commentée. Vos coordonnées professionnelles proviennent de LinkedIn et de notre enrichissement de contacts. Pour vous opposer à ce traitement et ne plus être contacté, répondez simplement à ce message."
   },
+  "ajoutManuel": {
+    "erreurLead": "Cette personne n'a pas pu être ajoutée. Réessayez ; si cela se répète, contactez l'administrateur.",
+    "retraitEnAttente": "Une demande en attente ne peut pas être retirée : le serveur la traite.",
+    "demandeIntrouvable": "Cette demande n'existe plus."
+  },
   "jobs": {
     "q": {
       "retentionPurge": "File de la purge de rétention : efface les personnes collectées jamais contactées au terme de la durée de conservation.",

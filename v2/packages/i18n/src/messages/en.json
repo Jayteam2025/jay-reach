@@ -2187,6 +2187,11 @@
   "mentionOrigine": {
     "engageurLinkedin": "You are receiving this message because you reacted to or commented on a public LinkedIn post. Your professional details come from LinkedIn and from our contact enrichment. To object to this processing and stop being contacted, simply reply to this message."
   },
+  "ajoutManuel": {
+    "erreurLead": "This person could not be added. Try again; if it keeps happening, contact your administrator.",
+    "retraitEnAttente": "A pending request cannot be removed: the server is processing it.",
+    "demandeIntrouvable": "This request no longer exists."
+  },
   "jobs": {
     "q": {
       "retentionPurge": "Retention purge queue: deletes collected people who were never contacted once the retention period has elapsed.",

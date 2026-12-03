@@ -35,6 +35,7 @@ import {
   lirePlafondLinkedIn,
   lireSessionLinkedIn,
   prendreVerrouLinkedIn,
+  RESERVE_VISITES_AJOUT_MANUEL,
   sourceManuelleDeCampagne,
   sqlPredicatUniciteDePersonne,
   tracerResolutionProfil,
@@ -71,8 +72,8 @@ export type BilanAjoutManuel = {
   reportees: number;
 };
 
-/** Visites de profil laissées à la collecte et à l'envoi : la lecture manuelle ne mange jamais cette réserve. */
-export const RESERVE_VISITES_AJOUT_MANUEL = 20;
+/** Source unique dans le cœur (la lecture du budget côté web la partage) ; réexportée pour les appelants du worker. */
+export { RESERVE_VISITES_AJOUT_MANUEL };
 /** Visites que coûte la lecture d'UNE personne : résolution d'une adresse à URN, puis la page du profil. */
 const VISITES_PAR_PERSONNE = 2;
 /** Demandes traitées au plus par passage : le reste attend le passage suivant. */

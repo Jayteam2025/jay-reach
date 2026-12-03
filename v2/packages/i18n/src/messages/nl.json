@@ -2187,6 +2187,11 @@
   "mentionOrigine": {
     "engageurLinkedin": "U ontvangt dit bericht omdat u hebt gereageerd op een openbare LinkedIn-publicatie of erop hebt gereageerd met een opmerking. Uw professionele gegevens komen van LinkedIn en van onze contactverrijking. Om bezwaar te maken tegen deze verwerking en niet langer gecontacteerd te worden, antwoordt u gewoon op dit bericht."
   },
+  "ajoutManuel": {
+    "erreurLead": "Deze persoon kon niet worden toegevoegd. Probeer het opnieuw; blijft het misgaan, neem dan contact op met de beheerder.",
+    "retraitEnAttente": "Een lopend verzoek kan niet worden verwijderd: de server verwerkt het.",
+    "demandeIntrouvable": "Dit verzoek bestaat niet meer."
+  },
   "jobs": {
     "q": {
       "retentionPurge": "Wachtrij voor de bewaartermijnopruiming: wist verzamelde personen die nooit zijn gecontacteerd na afloop van de bewaartermijn.",

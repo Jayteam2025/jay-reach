@@ -20,6 +20,10 @@ import {
   lancerPassage,
   lancerTache,
   sourceManuelleDeCampagne,
+  listerDemandesAjout,
+  retirerDemandeAjout,
+  visitesProfilRestantes,
+  RESERVE_VISITES_AJOUT_MANUEL,
 } from './_ajout-manuel-bundle.mjs';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 12 });
@@ -445,7 +449,82 @@ async function csv() {
   check('6c. une ligne avec post n est pas inscrite maintenant', pasInscrits === 0);
 }
 
-await jouer(concurrence, lanceurs, boutons, apercu, enregistrement, csv);
+async function demandes() {
+  console.log('7. lecture et retrait des demandes, budget de visites');
+  const m = await monde();
+  const op = avecRole(m.ctx);
+  const viewer = { ...m.ctx, role: 'viewer' };
+  const c = await m.campagne();
+  const autreCampagne = await m.campagne();
+  const ct = (await q(`insert into contacts (organization_id, email, first_name) values ($1, 'Mail.Demande@Exemple.Test', 'Ana') returning id`, [m.org])).rows[0].id;
+  const ins = async (camp, { url = null, contact = null, status = 'en_attente', motif = null, tentatives = 0, post = null, at = 'now()' }) =>
+    (await q(
+      `insert into ajouts_manuels (organization_id, campaign_id, contact_id, linkedin_url, post_url, status, motif, tentatives, created_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, ${at}) returning id`,
+      [m.org, camp, contact, url, post, status, motif, tentatives],
+    )).rows[0].id;
+  const idAttente = await ins(c, { url: 'https://www.linkedin.com/in/demande-a', status: 'en_attente', motif: 'session_absente', at: "now() - interval '3 minutes'" });
+  const idEchec = await ins(c, { contact: ct, status: 'echec', motif: 'adresse_de_profil_absente', tentatives: 3, at: "now() - interval '2 minutes'" });
+  const idRefuse = await ins(c, { url: 'https://www.linkedin.com/in/demande-r', status: 'refuse', motif: 'exclusion', post: 'https://www.linkedin.com/posts/exemple-9', at: "now() - interval '1 minute'" });
+  await ins(c, { url: 'https://www.linkedin.com/in/demande-i', status: 'inscrit' });
+  await ins(autreCampagne, { url: 'https://www.linkedin.com/in/demande-autre', status: 'echec' });
+  const liste = await listerDemandesAjout(viewer, c);
+  check('7a. la liste rend en_attente, echec, refuse (pas inscrit), de cette campagne, la plus recente d abord',
+    liste.length === 3 && liste.map((d) => d.id).join() === [idRefuse, idEchec, idAttente].join(), JSON.stringify(liste.map((d) => d.status)));
+  check('7b. cle = adresse de profil, sinon email du contact en minuscules ; motif, tentatives, post, date',
+    liste[0].cle === 'https://www.linkedin.com/in/demande-r' && liste[0].postUrl === 'https://www.linkedin.com/posts/exemple-9'
+      && liste[1].cle === 'mail.demande@exemple.test' && liste[1].tentatives === 3 && liste[1].motif === 'adresse_de_profil_absente'
+      && liste[2].motif === 'session_absente' && typeof liste[2].createdAt === 'string' && !Number.isNaN(Date.parse(liste[2].createdAt)), JSON.stringify(liste));
+  const etranger = await monde();
+  const vide = await listerDemandesAjout({ ...etranger.ctx, role: 'viewer' }, c);
+  check('7c. une autre organisation ne voit rien de cette campagne', vide.length === 0, String(vide.length));
+
+  let refusRole = null;
+  try { await retirerDemandeAjout(viewer, idEchec); } catch (e) { refusRole = e; }
+  check('7d. un lecteur ne peut pas retirer (ForbiddenError)', refusRole?.name === 'ForbiddenError', refusRole?.name);
+  const rAttente = await retirerDemandeAjout(op, idAttente);
+  const encoreLa = (await q(`select count(*)::int n from ajouts_manuels where id = $1`, [idAttente])).rows[0].n;
+  check('7e. une demande en attente n est pas retirable : refus type, ligne intacte', rAttente.retiree === false && rAttente.motif === 'en_attente' && encoreLa === 1, JSON.stringify(rAttente));
+  const rEtranger = await retirerDemandeAjout(avecRole(etranger.ctx), idEchec);
+  const echecLa = (await q(`select count(*)::int n from ajouts_manuels where id = $1`, [idEchec])).rows[0].n;
+  check('7f. une demande d une autre organisation est introuvable, rien n est supprime', rEtranger.retiree === false && rEtranger.motif === 'introuvable' && echecLa === 1, JSON.stringify(rEtranger));
+  const rEchec = await retirerDemandeAjout(op, idEchec);
+  const rRefuse = await retirerDemandeAjout(op, idRefuse);
+  const contactGarde = (await q(`select count(*)::int n from contacts where id = $1`, [ct])).rows[0].n;
+  const restantes = (await listerDemandesAjout(viewer, c)).map((d) => d.id);
+  check('7g. echec et refuse se retirent, le contact est conserve, il ne reste que la demande en attente',
+    rEchec.retiree === true && rRefuse.retiree === true && contactGarde === 1 && restantes.join() === idAttente, JSON.stringify(restantes));
+  const rInconnu = await retirerDemandeAjout(op, '00000000-0000-4000-8000-000000000000');
+  check('7h. un identifiant inconnu est introuvable', rInconnu.retiree === false && rInconnu.motif === 'introuvable');
+
+  // Budget : plafond - visites de la fenetre de 7 jours - reserve, plancher 0.
+  const b = await monde();
+  const bv = { ...b.ctx, role: 'viewer' };
+  const reg = (v) => q(`insert into organization_settings (organization_id, key, value) values ($1, 'linkedin_visites_profil_par_semaine', $2::jsonb)
+                        on conflict (organization_id, key) do update set value = excluded.value`, [b.org, String(v)]);
+  const src = (await q(`insert into sources (organization_id, provider_id, name, config, is_active) values ($1, 'test_provider', 'S', '{}'::jsonb, false) returning id`, [b.org])).rows[0].id;
+  const run = (await q(`insert into source_runs (source_id) values ($1) returning id`, [src])).rows[0].id;
+  const visites = (kind, age, n) => q(`insert into linkedin_requetes (organization_id, kind, source_run_id, requested_at)
+    select $1, $2, case when $2 = 'profil' then $5::uuid end, now() - $3::interval from generate_series(1, $4)`, [b.org, kind, age, n, run]);
+  await reg(100);
+  const base = await visitesProfilRestantes(bv);
+  check('7i. sans visite : plafond - reserve', RESERVE_VISITES_AJOUT_MANUEL === 20 && base === 80, String(base));
+  await visites('profil', '1 day', 5);
+  await visites('resolution_profil', '2 days', 3);
+  await visites('messagerie', '1 day', 40);
+  await visites('profil', '8 days', 50);
+  const mid = await visitesProfilRestantes(bv);
+  check('7j. visites de la fenetre (profil + resolution) retranchees ; messagerie et hors fenetre ignorees', mid === 72, String(mid));
+  await visites('profil', '1 hour', 90);
+  const plancher = await visitesProfilRestantes(bv);
+  check('7k. jamais negatif : plancher 0', plancher === 0, String(plancher));
+  await reg(10);
+  check('7l. plafond sous la reserve : 0', (await visitesProfilRestantes(bv)) === 0);
+  const autreOrg = await visitesProfilRestantes({ ...(await monde()).ctx, role: 'viewer' });
+  check('7m. les visites d une autre organisation ne comptent pas (defaut 100 - 20)', autreOrg === 80, String(autreOrg));
+}
+
+await jouer(concurrence, lanceurs, boutons, apercu, enregistrement, csv, demandes);
 await pool.end();
 console.log(failures === 0 ? '\nTOUS LES CONTROLES PASSENT' : `\n${failures} CONTROLE(S) EN ECHEC`);
 process.exit(failures === 0 ? 0 : 1);

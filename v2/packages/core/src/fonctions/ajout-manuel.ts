@@ -23,6 +23,7 @@ import { creerDemandeAjout } from './ajout-manuel-demande.js';
 import { inscrireAvecGarde } from './inscription-gardee.js';
 import { sourceManuelleDeCampagne } from './ajout-manuel-source.js';
 import { normaliserUrlProfil } from './sources.js';
+import { compterVisitesProfilLinkedIn, lirePlafondLinkedIn } from './plafonds.js';
 
 export type LeadManuel = {
   linkedinUrl?: string;
@@ -443,4 +444,86 @@ export async function ajouterManuellement(
     }
   }
   return resultat;
+}
+
+/** Visites de profil laissées à la collecte et à l'envoi : la lecture manuelle ne mange jamais cette réserve. Source unique, le worker l'importe d'ici. */
+export const RESERVE_VISITES_AJOUT_MANUEL = 20;
+const JOUR_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Visites de profil que la lecture manuelle peut encore consommer : plafond hebdomadaire, moins les visites de la
+ * fenêtre glissante de sept jours (comptées comme le worker), moins la réserve ; jamais négatif.
+ */
+export async function visitesProfilRestantes(ctx: Contexte): Promise<number> {
+  exiger(ctx, 'viewer');
+  const [plafond, visites] = await Promise.all([
+    lirePlafondLinkedIn(ctx, 'linkedin_visites_profil_par_semaine'),
+    compterVisitesProfilLinkedIn(ctx, new Date(Date.now() - 7 * JOUR_MS)),
+  ]);
+  return Math.max(0, plafond - visites - RESERVE_VISITES_AJOUT_MANUEL);
+}
+
+export type DemandeAjout = {
+  id: string;
+  cle: string | null;
+  status: 'en_attente' | 'echec' | 'refuse';
+  motif: string | null;
+  tentatives: number;
+  postUrl: string | null;
+  createdAt: string;
+};
+
+/** Les demandes d'une campagne qui ne sont pas inscrites (en attente, échec, refus), la plus récente d'abord. */
+export async function listerDemandesAjout(ctx: Contexte, campagneId: string): Promise<DemandeAjout[]> {
+  exiger(ctx, 'viewer');
+  const { campagneId: id } = valider(z.object({ campagneId: z.string().uuid() }), { campagneId });
+  const res = await ctx.ex.query<{
+    id: string;
+    cle: string | null;
+    status: DemandeAjout['status'];
+    motif: string | null;
+    tentatives: number;
+    post_url: string | null;
+    created_at: Date | string;
+  }>(
+    `select am.id, coalesce(am.linkedin_url, lower(ct.email)) as cle, am.status, am.motif, am.tentatives,
+            am.post_url, am.created_at /* jr:ajout_demandes_lister */
+       from ajouts_manuels am
+       left join contacts ct on ct.id = am.contact_id and ct.organization_id = am.organization_id
+      where am.organization_id = $1 and am.campaign_id = $2 and am.status in ('en_attente', 'echec', 'refuse')
+      order by am.created_at desc, am.id`,
+    [ctx.organisationId, id],
+  );
+  return res.rows.map((r) => ({
+    id: r.id,
+    cle: r.cle,
+    status: r.status,
+    motif: r.motif,
+    tentatives: r.tentatives,
+    postUrl: r.post_url,
+    createdAt: new Date(r.created_at).toISOString(),
+  }));
+}
+
+/**
+ * Retire une demande en échec ou refusée. Une demande en attente n'est pas retirable (le worker la traite) : refus
+ * typé. Le contact est conservé. Filtrée par organisation : l'identifiant d'une autre organisation est « introuvable ».
+ */
+export async function retirerDemandeAjout(
+  ctx: Contexte,
+  demandeId: string,
+): Promise<{ retiree: true } | { retiree: false; motif: 'en_attente' | 'introuvable' }> {
+  exiger(ctx, 'operator');
+  const { demandeId: id } = valider(z.object({ demandeId: z.string().uuid() }), { demandeId });
+  const del = await ctx.ex.query(
+    `delete from ajouts_manuels /* jr:ajout_demande_retirer */
+      where id = $1 and organization_id = $2 and status in ('echec', 'refuse')`,
+    [id, ctx.organisationId],
+  );
+  if (del.rowCount === 1) return { retiree: true };
+  const reste = await ctx.ex.query<{ status: string }>(
+    `select status from ajouts_manuels where id = $1 and organization_id = $2`,
+    [id, ctx.organisationId],
+  );
+  return { retiree: false, motif: reste.rows[0]?.status === 'en_attente' ? 'en_attente' : 'introuvable' };
 }
