@@ -38,6 +38,12 @@ describe('decrireTaille', () => {
     expect(decrireTaille({ ...mesuree, tranche: { min: 10001, max: null }, categorie: 'grand_compte' }).tranche).toEqual({ min: 10001, max: null, ouverte: true });
   });
 
+  it('comptage illisible sans tranche : la note « non mesuré » s’affiche aussi', () => {
+    const d = decrireTaille({ ...mesuree, tranche: null, categorie: null, commerciaux: null, motif: 'comptage_illisible' });
+    expect(d.tranche).toBeNull();
+    expect(d.commerciauxNonMesures).toBe(true);
+  });
+
   it('comptage illisible : tranche gardée, note « non mesuré », pas de Ventes', () => {
     const d = decrireTaille({ ...mesuree, commerciaux: null, motif: 'comptage_illisible' });
     expect(d).toMatchObject({ commerciaux: null, commerciauxNonMesures: true, motif: 'comptage_illisible' });

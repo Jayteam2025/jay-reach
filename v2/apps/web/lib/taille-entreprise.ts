@@ -34,7 +34,7 @@ export function decrireTaille(taille: FicheTaille): TailleAffichee {
     categorie: inconnue ? null : taille.categorie,
     tranche,
     commerciaux: inconnue ? null : taille.commerciaux,
-    commerciauxNonMesures: !inconnue && tranche !== null && taille.commerciaux === null && motif === 'comptage_illisible',
+    commerciauxNonMesures: !inconnue && taille.commerciaux === null && motif === 'comptage_illisible',
     motif: inconnue || motif === 'comptage_illisible' ? motif : null,
     mesureeLe: date && !Number.isNaN(date.getTime()) ? date : null,
   };
