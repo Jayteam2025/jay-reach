@@ -66,17 +66,27 @@ export function lireReglageTaille(config: unknown): ReglageTaille | undefined {
 }
 
 /**
- * « Cette personne attend la mesure de sa taille » : la source porte un réglage (`categories` non vide
- * OU `minCommerciaux` posé) ET le signal n'est pas résolu. UNE écriture, DEUX lectures : le producteur
- * d'inscriptions retient la personne, le job de mesure la choisit pour candidate. Même prédicat des deux
- * côtés, donc une personne ne peut pas être retenue par l'un pendant que l'autre l'ignore (un réglage
- * que Zod refuse est RÉSOLU par le job, pas laissé en attente).
+ * Le réglage de taille de la source est actif (`categories` non vide OU `minCommerciaux` posé) ET le signal
+ * n'est pas résolu : la SÉLECTION du job de mesure, sans statut ni âge. Le job lit aussi les signaux périmés
+ * pour les résoudre ; un réglage que Zod refuse est résolu par lui, pas laissé en attente.
  * Les alias sont ceux de la requête appelante ; une source absente (jointure à gauche) ne retient personne.
  */
-export function sqlAttendLaMesureDeTaille(signal: string, source: string): string {
+export function sqlReglageDeTailleSansResolution(signal: string, source: string): string {
   const reglage = `${source}.config -> 'taille'`;
   return `(${signal}.taille_resolue_le is null
       and coalesce(jsonb_typeof(${reglage}) = 'object'
         and ((jsonb_typeof(${reglage} -> 'categories') = 'array' and ${reglage} -> 'categories' <> '[]'::jsonb)
              or coalesce(jsonb_typeof(${reglage} -> 'minCommerciaux'), 'null') <> 'null'), false))`;
+}
+
+/**
+ * « Cette personne attend la mesure de sa taille » : le réglage de sa source est actif, son signal n'est pas
+ * résolu, il est `qualified` ET noté depuis moins de `DELAI_MAX_TAILLE_JOURS` jours. Passé ce délai, ou hors
+ * `qualified`, le producteur d'inscriptions la libère SEUL, sans attendre le job (qui résout le signal périmé
+ * de son côté). Les alias sont ceux de la requête appelante.
+ */
+export function sqlAttendLaMesureDeTaille(signal: string, source: string): string {
+  return `(${sqlReglageDeTailleSansResolution(signal, source)}
+      and ${signal}.status = 'qualified'
+      and coalesce(${signal}.scored_at, ${signal}.created_at) >= now() - make_interval(days => ${DELAI_MAX_TAILLE_JOURS}))`;
 }

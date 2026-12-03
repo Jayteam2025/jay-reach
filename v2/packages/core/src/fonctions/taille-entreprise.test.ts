@@ -5,7 +5,9 @@ import {
   lireReglageTaille,
   reglageTaille,
   reglageTailleActif,
+  DELAI_MAX_TAILLE_JOURS,
   sqlAttendLaMesureDeTaille,
+  sqlReglageDeTailleSansResolution,
 } from './taille-entreprise.js';
 import {
   configLinkedInChangementPoste,
@@ -113,5 +115,19 @@ describe('sqlAttendLaMesureDeTaille', () => {
     expect(sql).toContain("src.config -> 'taille'");
     expect(sql).toContain('sg.taille_resolue_le is null');
     expect(sql).not.toMatch(/\b(so|s)\./);
+  });
+
+  it('ne retient qu un signal qualified, note depuis moins de DELAI_MAX_TAILLE_JOURS jours (constante du core)', () => {
+    const sql = sqlAttendLaMesureDeTaille('sg', 'src');
+    expect(sql).toContain("sg.status = 'qualified'");
+    expect(sql).toContain('coalesce(sg.scored_at, sg.created_at)');
+    expect(sql).toContain(`make_interval(days => ${DELAI_MAX_TAILLE_JOURS})`);
+  });
+
+  it('la selection du job (sans statut ni age) ne porte ni l un ni l autre', () => {
+    const sql = sqlReglageDeTailleSansResolution('sg', 'src');
+    expect(sql).toContain('sg.taille_resolue_le is null');
+    expect(sql).not.toContain('status');
+    expect(sql).not.toContain('scored_at');
   });
 });

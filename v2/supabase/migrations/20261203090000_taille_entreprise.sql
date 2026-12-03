@@ -119,6 +119,7 @@ begin
     select 1 from pg_indexes
      where schemaname = 'public' and tablename = 'signals' and indexname = 'signals_taille_a_traiter_idx'
        and indexdef like '%(organization_id)%' and indexdef like '%taille_resolue_le IS NULL%'
+       and indexdef like '%status = ''qualified''%'
   ) then
     raise exception 'index signals_taille_a_traiter_idx manquant ou de forme inattendue';
   end if;
