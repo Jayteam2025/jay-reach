@@ -7,14 +7,19 @@
  */
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Pool } from 'pg';
+import { Pool } from 'pg';
+import { z } from 'zod';
 import type { Pilote } from '../linkedin/navigateur.js';
 
 const m = vi.hoisted(() => ({
   notifier: vi.fn(),
   tracer: vi.fn(),
   ecarter: vi.fn(),
+  tracerResolution: vi.fn(),
+  verrou: vi.fn(),
   budgetRestant: { v: 60 },
+  visitesFaites: { v: 0 },
+  plafondVisites: { v: 100 },
 }));
 
 vi.mock('@jay-reach/core', async (importOriginal) => {
@@ -23,11 +28,13 @@ vi.mock('@jay-reach/core', async (importOriginal) => {
     ...original,
     notifier: m.notifier,
     tracerRequeteLinkedIn: m.tracer,
-    prendreVerrouLinkedIn: vi.fn(async () => true),
+    tracerResolutionProfil: m.tracerResolution,
+    prendreVerrouLinkedIn: m.verrou,
+    compterVisitesProfilLinkedIn: vi.fn(async () => m.visitesFaites.v),
     lireSessionLinkedIn: vi.fn(async () => ({ etat: 'active', ipAttendue: '1.2.3.4' })),
     lireHeuresEnvoiLinkedIn: vi.fn(async () => ({ fuseau: 'Europe/Paris', debutHeure: 9, finHeure: 18 })),
     lireFuseauLinkedIn: vi.fn(async () => 'Europe/Paris'),
-    lirePlafondLinkedIn: vi.fn(async () => 60),
+    lirePlafondLinkedIn: vi.fn(async (_ctx: unknown, cle: string) => (cle === 'linkedin_visites_profil_par_semaine' ? m.plafondVisites.v : 60)),
     compterRequetesLinkedIn: vi.fn(async () => 60 - m.budgetRestant.v),
   };
 });
@@ -42,11 +49,11 @@ const MAINTENANT = new Date('2026-12-08T10:00:00Z');
 const charger = (nom: string): string => readFileSync(new URL(`../linkedin/fixtures/taille/${nom}`, import.meta.url), 'utf8');
 const EMPLOYEUR = { statut: 200, corps: charger('positionGroups-deux-postes.json') };
 const COMPTAGE = { statut: 200, corps: charger('comptage-ventes.json') };
-const COMPTAGE_MORT = JSON.parse(charger('comptage-queryid-mort.json')) as { statut: number; corps: string };
+const COMPTAGE_MORT = z.object({ statut: z.number(), corps: z.string() }).parse(JSON.parse(charger('comptage-queryid-mort.json')));
 
 type Ligne = Record<string, unknown>;
 type Reglage = Record<string, unknown>;
-const candidat = (i: number, o: { reglage?: Reglage; scoredLe?: Date; tentatives?: number } = {}): Ligne => ({
+const candidat = (i: number, o: { reglage?: Reglage; scoredLe?: Date; tentatives?: number; dejaInscrit?: boolean; url?: string } = {}): Ligne => ({
   signal_id: `s${i}`,
   scored_at: o.scoredLe ?? new Date(MAINTENANT.getTime() - 3_600_000),
   taille_tentatives: o.tentatives ?? 0,
@@ -54,16 +61,18 @@ const candidat = (i: number, o: { reglage?: Reglage; scoredLe?: Date; tentatives
   source_run_id: 'run',
   config: { taille: o.reglage ?? { categories: ['eti'] } },
   contact_id: `c${i}`,
-  contact_url: `https://www.linkedin.com/in/personne-${i}`,
+  contact_url: o.url ?? `https://www.linkedin.com/in/personne-${i}`,
   account_id: null,
   account_url: null,
+  deja_inscrit: o.dejaInscrit ?? false,
 });
 
-function monde(lignes: Ligne[], opts: { compteFrais?: boolean; dejaNotifie?: boolean; tentativesApres?: number } = {}) {
+function monde(lignes: Ligne[], opts: { compteFrais?: boolean; dejaNotifie?: boolean; tentativesApres?: number; panne?: string } = {}) {
   const sqls: string[] = [];
   const query = vi.fn(async (sql: string) => {
     const tag = /jr:(\w+)/.exec(sql)?.[1] ?? '';
     sqls.push(tag);
+    if (opts.panne === tag) throw new Error('connexion perdue');
     if (tag === 'taille_candidats') return { rows: lignes, rowCount: lignes.length };
     if (tag === 'taille_compte_lire') {
       return opts.compteFrais
@@ -77,26 +86,35 @@ function monde(lignes: Ligne[], opts: { compteFrais?: boolean; dejaNotifie?: boo
     if (tag === 'taille_tentative') return { rows: [{ taille_tentatives: opts.tentativesApres ?? 1 }], rowCount: 1 };
     return { rows: [], rowCount: 0 };
   });
-  const pool = {
+  // Un vrai `Pool` sans connexion (jamais ouvert) dont seules `query` et `connect` sont remplacees : aucun `as`.
+  const pool: Pool = Object.assign(Object.create(Pool.prototype), {
     query,
     connect: async () => ({ query: async (sql: string) => query(sql), release: () => undefined }),
-  };
-  return { pool: pool as unknown as Pool, sqls };
+  });
+  return { pool, sqls };
 }
 
 function pilote(reponses: (url: string) => { statut: number; corps: string }) {
   const appels: string[] = [];
-  const base = {
-    aller: vi.fn(async () => undefined),
-    url: vi.fn(async () => 'https://www.linkedin.com/feed/'),
+  let courante = 'https://www.linkedin.com/feed/';
+  const p: Pilote = {
+    aller: vi.fn(async (u: string) => {
+      // Une adresse a URN redirige vers le nom public, comme LinkedIn.
+      courante = /\/in\/ACoA/.test(u) ? 'https://www.linkedin.com/in/nom-public-fictif/' : u;
+    }),
+    url: vi.fn(async () => courante),
+    saisir: vi.fn(async () => undefined),
+    presserEntree: vi.fn(async () => undefined),
+    texte: vi.fn(async () => ''),
+    attendre: vi.fn(async () => false),
+    effacerCookies: vi.fn(async () => undefined),
     fermer: vi.fn(async () => undefined),
     requete: vi.fn(async (url: string) => {
       appels.push(url);
       return reponses(url);
     }),
   };
-  // Le handler ne touche que ces quatre methodes : le reste du type n'a pas d'objet a doubler.
-  return { p: base as unknown as Pilote, appels };
+  return { p, appels };
 }
 const parUrl = (url: string): { statut: number; corps: string } => (url.includes('positionGroups') ? EMPLOYEUR : COMPTAGE);
 const sansComptage = (url: string): { statut: number; corps: string } => (url.includes('positionGroups') ? EMPLOYEUR : COMPTAGE_MORT);
@@ -107,7 +125,7 @@ function dependances(pool: Pool, p: Pilote, maintenant: Date = MAINTENANT): Depe
     pool,
     env: { JAY_REACH_LINKEDIN: '1' },
     ouvrirNavigateur: vi.fn(async () => p),
-    releverSortie: vi.fn(async () => ({ ip: '1.2.3.4' }) as never),
+    releverSortie: vi.fn(async () => ({ ip: '1.2.3.4' })),
     pause: vi.fn(async () => undefined),
     maintenant: () => maintenant,
   };
@@ -116,6 +134,9 @@ function dependances(pool: Pool, p: Pilote, maintenant: Date = MAINTENANT): Depe
 beforeEach(() => {
   vi.clearAllMocks();
   m.budgetRestant.v = 60;
+  m.visitesFaites.v = 0;
+  m.plafondVisites.v = 100;
+  m.verrou.mockResolvedValue(true);
   m.ecarter.mockResolvedValue('efface');
 });
 
@@ -225,9 +246,9 @@ describe('traiterTailleLinkedIn', () => {
     expect(sqls).not.toContain('taille_tentative');
   });
 
-  it('notee il y a six jours : taille inconnue sans aucune requete ni navigateur', async () => {
+  it('notee il y a six jours APRES une tentative : taille inconnue sans aucune requete ni navigateur', async () => {
     const vieux = new Date(MAINTENANT.getTime() - 6 * 86_400_000);
-    const { pool, sqls } = monde([candidat(1, { scoredLe: vieux })]);
+    const { pool, sqls } = monde([candidat(1, { scoredLe: vieux, tentatives: 1 })]);
     const { p, appels } = pilote(parUrl);
     const d = dependances(pool, p);
     const b = await traiterTailleLinkedIn(d, { organizationId: ORG });
@@ -250,5 +271,100 @@ describe('traiterTailleLinkedIn', () => {
     expect(sqls).not.toContain('taille_contact_inconnu');
     expect(sqls).not.toContain('taille_contact_mesure');
     expect(b).toMatchObject({ mesurees: 0, ecartees: 0, inconnues: 0 });
+  });
+
+  it('notee il y a six jours SANS aucune tentative : liberee, rien d ecrit sur la fiche', async () => {
+    const vieux = new Date(MAINTENANT.getTime() - 6 * 86_400_000);
+    const { pool, sqls } = monde([candidat(1, { scoredLe: vieux, tentatives: 0 })]);
+    const { p, appels } = pilote(parUrl);
+    const b = await traiterTailleLinkedIn(dependances(pool, p), { organizationId: ORG });
+    expect(appels).toHaveLength(0);
+    expect(sqls).toContain('taille_signal_resoudre');
+    expect(sqls).not.toContain('taille_contact_inconnu');
+    expect(b.inconnues).toBe(0);
+  });
+
+  it('contact deja inscrit : signal resolu sans requete ni ecriture sur le contact', async () => {
+    const { pool, sqls } = monde([candidat(1, { dejaInscrit: true })]);
+    const { p, appels } = pilote(parUrl);
+    const d = dependances(pool, p);
+    const b = await traiterTailleLinkedIn(d, { organizationId: ORG });
+    expect(sqls).toContain('taille_signal_deja_inscrit');
+    expect(appels).toHaveLength(0);
+    expect(d.ouvrirNavigateur).not.toHaveBeenCalled();
+    expect(sqls).not.toContain('taille_contact_inconnu');
+    expect(m.ecarter).not.toHaveBeenCalled();
+    expect(b).toMatchObject({ mesurees: 0, inconnues: 0, ecartees: 0 });
+  });
+
+  it('un motif de personne n atteint jamais un compte : la fiche du contact seule porte « inconnue »', async () => {
+    const { pool, sqls } = monde([candidat(1, { tentatives: 2 })], { tentativesApres: 3 });
+    await traiterTailleLinkedIn(dependances(pool, pilote(illisible).p), { organizationId: ORG });
+    expect(sqls).toContain('taille_contact_inconnu');
+    expect(sqls).not.toContain('taille_compte_inconnu');
+  });
+
+  describe('URN : la resolution est une visite de profil', () => {
+    const urn = 'https://www.linkedin.com/in/ACoAAfictif123';
+    const nomPublic = (): { statut: number; corps: string } => parUrl('positionGroups');
+
+    it('plafond hebdomadaire atteint : personne reportee, aucune requete, aucune tentative, aucune trace', async () => {
+      m.plafondVisites.v = 5;
+      m.visitesFaites.v = 5;
+      const { pool, sqls } = monde([candidat(1, { url: urn })]);
+      const { p, appels } = pilote(nomPublic);
+      const b = await traiterTailleLinkedIn(dependances(pool, p), { organizationId: ORG });
+      expect(appels).toHaveLength(0);
+      expect(p.aller).not.toHaveBeenCalledWith(expect.stringContaining('ACoAAfictif123'));
+      expect(m.tracerResolution).not.toHaveBeenCalled();
+      expect(m.tracer).not.toHaveBeenCalled();
+      expect(sqls).not.toContain('taille_tentative');
+      expect(b.reportees).toBe(1);
+    });
+
+    it('plafond hebdomadaire atteint : une personne a nom public passe quand meme, la suivante a URN attend', async () => {
+      m.plafondVisites.v = 5;
+      m.visitesFaites.v = 5;
+      const { pool } = monde([candidat(1, { url: urn }), candidat(2)]);
+      const { p, appels } = pilote(parUrl);
+      const b = await traiterTailleLinkedIn(dependances(pool, p), { organizationId: ORG });
+      expect(appels.every((u) => !u.includes('ACoA'))).toBe(true);
+      expect(p.aller).not.toHaveBeenCalledWith(expect.stringContaining('ACoAAfictif123'));
+      expect(b.reportees).toBe(1);
+      expect(b.mesurees).toBe(1);
+    });
+
+    it('sous le plafond : la resolution est tracee resolution_profil (pas taille), l employeur et le comptage restent taille', async () => {
+      const { pool } = monde([candidat(1, { url: urn })]);
+      const { p } = pilote(parUrl);
+      await traiterTailleLinkedIn(dependances(pool, p), { organizationId: ORG });
+      expect(m.tracerResolution).toHaveBeenCalledTimes(1);
+      expect(m.tracer.mock.calls.map((c) => c[2])).toEqual(['taille', 'taille']);
+    });
+  });
+
+  it('une panne d infrastructure arrete le passage sans consommer de tentative', async () => {
+    const { pool, sqls } = monde([candidat(1), candidat(2)], { panne: 'taille_compte_lire' });
+    const { p } = pilote(parUrl);
+    const b = await traiterTailleLinkedIn(dependances(pool, p), { organizationId: ORG });
+    expect(sqls).not.toContain('taille_tentative');
+    expect(sqls.filter((t) => t === 'taille_compte_lire')).toHaveLength(1);
+    expect(b.reportees).toBe(2);
+  });
+
+  it('le verrou est renouvele avant chaque requete ; un verrou perdu arrete le passage sans requete', async () => {
+    const { pool } = monde([candidat(1)]);
+    const { p, appels } = pilote(parUrl);
+    await traiterTailleLinkedIn(dependances(pool, p), { organizationId: ORG });
+    // une prise + un renouvellement par requete (employeur, comptage) + la liberation
+    expect(m.verrou.mock.calls.length).toBe(1 + appels.length + 1);
+
+    m.verrou.mockReset();
+    m.verrou.mockResolvedValueOnce(true).mockResolvedValue(false);
+    const perdu = monde([candidat(1)]);
+    const sans = pilote(parUrl);
+    await traiterTailleLinkedIn(dependances(perdu.pool, sans.p), { organizationId: ORG });
+    expect(sans.appels).toHaveLength(0);
+    expect(perdu.sqls).not.toContain('taille_tentative');
   });
 });
