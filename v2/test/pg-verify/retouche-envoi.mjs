@@ -16,7 +16,8 @@
 //   6. traitements.ts, rejeu des attentes : enfiler `corps.texte` au lieu du corps nul — 9b rougit.
 //   7. email-salesblink.ts, rendu de l'unité de crédit (#198), chacune de ses sorties retirée seule :
 //      gel à 0 ligne — 10a ; variable manquante après gel — 10b ; `ErreurSalesBlink` `limite` — 10c ;
-//      `client` — 10d ; exception avant l'appel réseau — 10f. Rendre AUSSI sur `serveur` : 10e (unité gardée) rougit.
+//      `client` — 10d ; exception avant l'appel réseau — 10f. Rendre AUSSI sur `serveur` : 10e (unité gardée) rougit ;
+//      rendre aussi sur une exception d'après l'appel réseau (retirer `!envoiLance`) — 10g rougit.
 import pg from 'pg';
 import {
   retoucherEnvoi, SQL_RETOUCHER_ENVOI, apercuEnvoi, relancerEnvoi, ErreurConflit, reprendreInscription, actionIdempotencyKey,
@@ -652,6 +653,12 @@ async function section10g() {
   // 10g. témoins : un envoi réussi garde son unité ; et le rendu ne descend jamais sous zéro ni ne touche un autre jour.
   const g = await envoyerEtMesurer({ client: clientFactice() });
   check('10g. envoi réussi : unité gardée (avant 0, après 1), action dispatched', g.avant === 0 && g.apres === 1 && g.action.status === 'dispatched', JSON.stringify({ avant: g.avant, apres: g.apres, status: g.action.status }));
+  // Exception APRÈS l'appel réseau (le suivi en base échoue alors que le lead est parti) : unité GARDÉE, l'erreur remonte.
+  const clientP = clientFactice();
+  const panne = poolIntercepte(async () => { throw new Error('panne après pousserLeads'); }, 'mark_action_dispatched');
+  const p = await envoyerEtMesurer({ client: clientP, pool: panne.proxy });
+  check('10g. exception après pousserLeads (email remis) : elle remonte, unité GARDÉE (avant 0, après 1), un lead poussé',
+    p.erreur?.message === 'panne après pousserLeads' && p.avant === 0 && p.apres === 1 && clientP.leads.length === 1, JSON.stringify({ avant: p.avant, apres: p.apres, erreur: p.erreur?.message, leads: clientP.leads.length }));
   const h = await organisation();
   await q(`insert into provider_daily_usage (organization_id, provider_id, usage_date, used, daily_cap) values ($1, 'salesblink', current_date - 1, 5, 100), ($1, 'salesblink', current_date, 0, 100)`, [h.org]);
   await q(SQL_RENDRE_CREDIT_EMAIL, [h.org, 'salesblink', new Date().toISOString().slice(0, 10)]);
