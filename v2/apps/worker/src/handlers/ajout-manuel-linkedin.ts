@@ -171,7 +171,7 @@ export async function traiterAjoutManuelLinkedIn(d: DependancesAjoutManuel, job:
   };
 
   /** Le navigateur, ouvert à la première lecture seulement. null = impossible pour ce passage (motif posé dans `lectureSuspendue`). */
-  const obtenirPilote = async (): Promise<Pilote | null> => {
+  const ouvrir = async (): Promise<Pilote | null> => {
     if (pilote) return pilote;
     if (d.env.JAY_REACH_LINKEDIN !== '1') {
       console.warn('[ajout-manuel] canal LinkedIn non autorisé sur cette instance');
@@ -221,6 +221,21 @@ export async function traiterAjoutManuelLinkedIn(d: DependancesAjoutManuel, job:
       return null;
     }
     return pilote;
+  };
+
+  /**
+   * Toute panne d'ouverture (session, plafond, verrou, navigateur, proxy) arrête la lecture pour ce passage SANS
+   * compter d'essai : elle ne tient à aucune personne. Un navigateur pas prêt après un redéploiement ne doit jamais
+   * user les essais de la demande en tête de file.
+   */
+  const obtenirPilote = async (): Promise<Pilote | null> => {
+    try {
+      return await ouvrir();
+    } catch (err) {
+      console.error(`[ajout-manuel] ouverture du canal LinkedIn impossible (${nomDe(err)}), passage suivant`);
+      lectureSuspendue = 'arret';
+      return null;
+    }
   };
 
   /** Tout ce qui précède une requête LinkedIn : plafond de l'heure, pause, verrou renouvelé, page LinkedIn, trace. */

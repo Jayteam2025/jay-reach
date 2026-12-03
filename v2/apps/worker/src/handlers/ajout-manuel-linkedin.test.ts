@@ -14,6 +14,7 @@ const m = vi.hoisted(() => ({
   inscrire: vi.fn(),
   session: { v: { etat: 'active', ipAttendue: '1.2.3.4' } as { etat: string; ipAttendue: string } | null },
   visites: { v: 0 },
+  sessionErreur: { v: false },
   plafond: { v: 100 },
   lireProfil: vi.fn(),
   resoudre: vi.fn(),
@@ -29,7 +30,7 @@ vi.mock('@jay-reach/core', async (importOriginal) => {
     tracerTailleManuelle: m.tracerTaille,
     inscrireAvecGarde: m.inscrire,
     sourceManuelleDeCampagne: vi.fn(async () => ({ sourceId: 'src-manuelle', listId: 'liste-manuelle' })),
-    lireSessionLinkedIn: vi.fn(async () => m.session.v),
+    lireSessionLinkedIn: vi.fn(async () => { if (m.sessionErreur.v) throw new Error('connexion perdue'); return m.session.v; }),
     lireHeuresEnvoiLinkedIn: vi.fn(async () => ({ fuseau: 'Europe/Paris', debutHeure: 9, finHeure: 18 })),
     lirePlafondLinkedIn: vi.fn(async (_c: unknown, cle: string) => (cle === 'linkedin_visites_profil_par_semaine' ? m.plafond.v : 60)),
     compterVisitesProfilLinkedIn: vi.fn(async () => m.visites.v),
@@ -103,6 +104,7 @@ beforeEach(() => {
   m.verrou.mockResolvedValue(true);
   m.session.v = { etat: 'active', ipAttendue: '1.2.3.4' };
   m.visites.v = 0;
+  m.sessionErreur.v = false;
   m.plafond.v = 100;
   m.lireProfil.mockResolvedValue({ nom: 'Jean Test Exemple', intitule: 'Directeur commercial' });
   m.resoudre.mockResolvedValue('jean-test');
@@ -206,5 +208,21 @@ describe('traiterAjoutManuelLinkedIn', () => {
     const b = await traiterAjoutManuelLinkedIn(dependances(pool, pilote()), { organizationId: ORG });
     expect(b).toMatchObject({ echecs: 1, inscrits: 1 });
     expect(JSON.stringify(parametres)).not.toMatch(/duplicate key/);
+  });
+
+  describe('une panne qui ne tient pas a UNE personne ne compte aucun essai', () => {
+    const sansEssai = async (rendre: (d: DependancesAjoutManuel) => void): Promise<void> => {
+      const { pool, tags } = monde([demande(1)]);
+      const d = dependances(pool, pilote());
+      rendre(d);
+      const b = await traiterAjoutManuelLinkedIn(d, { organizationId: ORG });
+      expect(tags).not.toContain('ajout_manuel_tentative');
+      expect(tags).not.toContain('ajout_manuel_fermer');
+      expect(b).toMatchObject({ echecs: 0, inscrits: 0, reportees: 1 });
+    };
+    it('navigateur qui ne demarre pas', () => sansEssai((d) => { d.ouvrirNavigateur = vi.fn(async () => { throw new Error('Failed to launch the browser process'); }); }));
+    it('releve de sortie qui plante', () => sansEssai((d) => { d.releverSortie = vi.fn(async () => { throw new Error('proxy injoignable'); }); }));
+    it('verrou LinkedIn qui plante', () => sansEssai(() => { m.verrou.mockRejectedValue(new Error('connexion perdue')); }));
+    it('lecture de la session qui plante', () => sansEssai(() => { m.sessionErreur.v = true; }));
   });
 });

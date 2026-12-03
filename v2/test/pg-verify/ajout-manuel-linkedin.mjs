@@ -340,6 +340,19 @@ async function echecPersistant() {
   check('11c. la demande suivante passe ensuite', (await dem(suivante)).status === 'inscrit', JSON.stringify(await dem(suivante)));
 }
 
+async function navigateurIndisponible() {
+  console.log('12. un navigateur pas pret n use aucun essai');
+  const m = await monde();
+  const id = await demande(m, { contactId: await contact(m), lire: true });
+  for (let i = 1; i <= 3; i += 1) {
+    await traiterAjoutManuelLinkedIn(deps(pilote(), { ouvrirNavigateur: async () => { throw new Error('Failed to launch the browser process'); } }), job(m.org));
+  }
+  const d = await dem(id);
+  check('12a. trois passages sans navigateur : en_attente, tentatives 0, motif nul', d.status === 'en_attente' && d.tentatives === 0 && d.motif === null, JSON.stringify(d));
+  await traiterAjoutManuelLinkedIn(deps(pilote()), job(m.org));
+  check('12b. navigateur revenu : la demande est traitee', (await dem(id)).status === 'inscrit');
+}
+
 async function enfilage() {
   console.log('8. enfilage : une organisation par demande en attente');
   const m = await monde();
@@ -350,7 +363,7 @@ async function enfilage() {
   check('8a. un job pour l organisation qui attend, aucun pour l autre', envoyes.some((e) => e[1] === m.org && e[0] === 'linkedin.ajout-manuel' && e[2] === m.org) && !envoyes.some((e) => e[1] === v.org), JSON.stringify(envoyes.filter((e) => e[1] === m.org)));
 }
 
-await jouer(postAvecAccroche, fichesEtTick, lectureDeProfil, budget, introuvableEtSession, refusDeLaGarde, isolation, enfilage, mesureExistanteIntacte, famine, echecPersistant);
+await jouer(postAvecAccroche, fichesEtTick, lectureDeProfil, budget, introuvableEtSession, refusDeLaGarde, isolation, enfilage, mesureExistanteIntacte, famine, echecPersistant, navigateurIndisponible);
 await pool.end();
 console.log(failures === 0 ? 'ALL OK' : `${failures} FAIL`);
 process.exit(failures === 0 ? 0 : 1);
