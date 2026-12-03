@@ -132,3 +132,10 @@ ou sans R4.5 (variante `completed`), P7 sans R5. Vitest : chaînes d'erreur, cho
   jusqu'à la réclamation puis `enregistrerResultat(sent)` ; asserter `current_step = R + 1` et `next_action_at` posé
   (variante `paused`), `completed` inchangé (variante dernière étape). P5 bis : variante absence (I1) refusée. P7 : les
   deux sorties (gel à 0 ligne, retouche retirée après gel), un 429, et une exception avant l'appel réseau.
+
+## Revue finale de la branche (03/12) : rectifications
+- R3 : « une reprise d'absence LinkedIn attend enfin son heure » ne vaut que pour une action `blocked` sans ligne de file.
+  Une action LinkedIn `failed` reprise par `reprendreAbsencesEchues` ne reçoit pas `reprise_le` et ne repart pas : défaut
+  antérieur, issue #207.
+- R4.5 : `reprendreInscription` et R4 ne sont pas les seuls chemins de déblocage ; le retour d'absence en est un troisième,
+  qui ne pose pas la marque (même issue).

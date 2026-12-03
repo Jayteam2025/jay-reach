@@ -101,6 +101,15 @@ Versionnement sémantique.
   déjà appliquée : elle échoue si la RLS reste inactive ou si un des deux rôles garde un droit.
 
 ### Corrigé
+- **« Reporter » un envoi LinkedIn le décale vraiment (#196).** Le report décale aussi sa ligne dans la file LinkedIn, qui
+  décide seule de l'heure de départ ; un envoi pas encore en file (en attente d'accord puis approuvé) y entre à l'heure
+  reportée ; un envoi retenu depuis la veille est reporté d'un jour à partir de maintenant, plus à partir de son heure
+  d'origine déjà passée. Un message déjà en cours d'envoi répond « Trop tard : ce message part déjà. ».
+- **« Réessayer » un envoi LinkedIn en échec le fait vraiment repartir (#197).** La relance était défaite à la minute
+  suivante : le balayage des envois orphelins remettait l'action en échec. Elle marque désormais la ligne de file comme
+  reprise et réactive l'inscription mise en pause par cet échec, comme « Reprendre ». Elle refuse, avec un message qui dit
+  pourquoi, un envoi peut-être déjà parti, un envoi annulé, une séquence en pause pour une autre raison, arrêtée, ou
+  passée à une autre étape ; et elle repasse par l'approbation quand la campagne l'exige.
 - **Un email qui ne part pas ne consomme plus d'unité du plafond SalesBlink du jour (#198).** L'unité est rendue quand rien
   n'a été remis à SalesBlink : action écartée ou retouche retirée entre la prise du crédit et le gel du texte, erreur avant
   l'appel réseau, refus de SalesBlink (429 « trop de requêtes », ou requête refusée). Un 429 se rejouait jusqu'ici en reprenant
