@@ -28,3 +28,4 @@ export * from './linkedin-connexion.js';
 export * from './posts.js';
 export type { CanalEtapeLu, CanalEtapeSequence } from './etapes-sql.js';
 export * from './ajout-manuel-source.js';
+export * from './ajout-manuel.js';

@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import type { Executeur } from '../executeur.js';
+import { ForbiddenError } from '../roles.js';
+import { ErreurEntree, ErreurIntrouvable, type Contexte } from './contexte.js';
+import { apercuAjoutManuel, cleUrlProfil, schemaApercuAjout } from './ajout-manuel.js';
+
+const CAMPAGNE = '11111111-1111-4111-8111-111111111111';
+const ORG = '22222222-2222-4222-8222-222222222222';
+
+type Rep = Record<string, unknown[]>;
+function faux(reponses: Rep) {
+  const appels: { texte: string; params: unknown[] }[] = [];
+  const ex: Executeur = {
+    query: async <T,>(texte: string, params: unknown[] = []) => {
+      appels.push({ texte, params });
+      const marque = /jr:(\w+)/.exec(texte)?.[1] ?? '';
+      const rows = (reponses[marque] ?? []) as T[];
+      return { rows, rowCount: rows.length };
+    },
+  };
+  return { ex, appels };
+}
+const ctx = (ex: Executeur, role: Contexte['role'] = 'viewer'): Contexte => ({ ex, organisationId: ORG, utilisateurId: null, role });
+const base = { ne_plus_contacter: false, exclusion_date: null, a_repondu: false, repondu_le: null, deja_ici: false, ailleurs_campagne: null, ailleurs_depuis: null, ailleurs_contacte: null };
+
+describe('cleUrlProfil', () => {
+  it('meme profil, memes URL', () => {
+    expect(cleUrlProfil('https://LinkedIn.com/in/Jean-Test/')).toBe('https://www.linkedin.com/in/jean-test');
+    expect(cleUrlProfil('linkedin.com/in/jean-test?utm=x')).toBe('https://www.linkedin.com/in/jean-test');
+  });
+  it('refuse ce qui n est pas un profil', () => {
+    expect(cleUrlProfil('https://www.linkedin.com/company/x')).toBeNull();
+    expect(cleUrlProfil('https://www.linkedin.com/in/')).toBeNull();
+    expect(cleUrlProfil('https://exemple.fr')).toBeNull();
+  });
+});
+
+describe('schemaApercuAjout', () => {
+  it('1 a 200 leads', () => {
+    const lead = { email: 'a@exemple.test' };
+    expect(schemaApercuAjout.safeParse({ campagneId: CAMPAGNE, leads: [] }).success).toBe(false);
+    expect(schemaApercuAjout.safeParse({ campagneId: CAMPAGNE, leads: Array(201).fill(lead) }).success).toBe(false);
+    expect(schemaApercuAjout.safeParse({ campagneId: CAMPAGNE, leads: Array(200).fill(lead) }).success).toBe(true);
+  });
+});
+
+describe('apercuAjoutManuel', () => {
+  it('classe les problemes de saisie sans requete de classement, et fusionne les doublons', async () => {
+    const { ex, appels } = faux({ apercu_campagne: [{ nomme: true }] });
+    const r = await apercuAjoutManuel(ctx(ex), {
+      campagneId: CAMPAGNE,
+      leads: [
+        { linkedinUrl: 'https://www.linkedin.com/company/x' },
+        { linkedinUrl: 'https://exemple.fr', email: 'a@exemple.test', prenom: 'A' },
+        {},
+        { email: 'seul@exemple.test' },
+        { email: 'Seul@Exemple.test' },
+      ],
+    });
+    const motifs = r.lignes.map((l) => (l.classe.etat === 'refuse' ? l.classe.motif : l.classe.etat));
+    expect(motifs).toEqual(['url_invalide', 'url_invalide', 'sans_identite', 'prenom_manquant']);
+    expect(r.lignes[3]?.cle).toBe('seul@exemple.test');
+    expect(r.campagneNommeUnPost).toBe(true);
+    expect(appels.filter((a) => a.texte.includes('jr:apercu_classer'))).toHaveLength(0);
+  });
+
+  it('une requete de lecture pour tous les leads, ordre des motifs respecte', async () => {
+    const { ex, appels } = faux({
+      apercu_campagne: [{ nomme: false }],
+      apercu_classer: [
+        { i: 1, ...base, ne_plus_contacter: true, deja_ici: true },
+        { i: 2, ...base, exclusion_date: '2026-11-01T10:00:00Z', a_repondu: true },
+        { i: 3, ...base, a_repondu: true, repondu_le: '2026-11-02T10:00:00Z', ailleurs_campagne: 'X' },
+        { i: 4, ...base, deja_ici: true, ailleurs_campagne: 'X', ailleurs_depuis: '2026-11-03T10:00:00Z', ailleurs_contacte: true },
+        { i: 5, ...base, ailleurs_campagne: 'Autre', ailleurs_depuis: '2026-11-04T10:00:00Z', ailleurs_contacte: false },
+        { i: 6, ...base },
+      ],
+    });
+    const leads = [1, 2, 3, 4, 5, 6].map((n) => ({ linkedinUrl: `https://www.linkedin.com/in/p${n}`, prenom: 'P' }));
+    const r = await apercuAjoutManuel(ctx(ex), { campagneId: CAMPAGNE, leads });
+    expect(appels.filter((a) => a.texte.includes('jr:apercu_classer'))).toHaveLength(1);
+    expect(r.lignes.map((l) => l.classe)).toEqual([
+      { etat: 'refuse', motif: 'ne_plus_contacter' },
+      { etat: 'refuse', motif: 'exclusion', date: '2026-11-01T10:00:00.000Z' },
+      { etat: 'refuse', motif: 'a_repondu', date: '2026-11-02T10:00:00.000Z' },
+      { etat: 'deja_ici' },
+      { etat: 'deja_ailleurs', campagne: 'Autre', depuis: '2026-11-04T10:00:00.000Z', contacte: false },
+      { etat: 'ajoutable' },
+    ]);
+  });
+
+  it('une URL sans prenom est ajoutable', async () => {
+    const { ex } = faux({ apercu_campagne: [{ nomme: false }], apercu_classer: [{ i: 1, ...base }] });
+    const r = await apercuAjoutManuel(ctx(ex), { campagneId: CAMPAGNE, leads: [{ linkedinUrl: 'linkedin.com/in/x' }] });
+    expect(r.lignes[0]?.classe).toEqual({ etat: 'ajoutable' });
+  });
+
+  it('viewer suffit ; hors organisation : introuvable ; entree invalide : ErreurEntree', async () => {
+    const { ex } = faux({});
+    await expect(apercuAjoutManuel(ctx(ex), { campagneId: CAMPAGNE, leads: [{ email: 'a@b.test' }] })).rejects.toBeInstanceOf(ErreurIntrouvable);
+    await expect(apercuAjoutManuel(ctx(ex), { campagneId: 'x', leads: [] })).rejects.toBeInstanceOf(ErreurEntree);
+    await expect(apercuAjoutManuel(ctx(ex, null), { campagneId: CAMPAGNE, leads: [{ email: 'a@b.test' }] })).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});

@@ -6,9 +6,11 @@
 //   2. migration : retirer `lists_manual_par_campagne_idx` -> 1a rougit (le `on conflict` echoue ou deux listes) ;
 //   3. producer.ts : retirer un `provider_id is distinct from 'manual'` -> 2a (collecte), 2b (demande) ou 2c (tour) rougit ;
 //   4. moteur.ts / sources.ts : idem -> 3a / 3b.
+//   5. ajout-manuel.ts : retirer la portee `linkedin` des suppressions -> 4b rougit (verifie par mutation le 03/12).
 import pg from 'pg';
 import {
   activerSessionLinkedIn,
+  apercuAjoutManuel,
   enqueueDiscoverForActiveSources,
   enqueueLinkedInTours,
   enqueueRequestedRuns,
@@ -168,7 +170,98 @@ async function boutons() {
   check('3b. lancer un passage sur la source manuelle est refuse', refus?.name === 'ErreurIntrouvable' && pose === false, refus?.name);
 }
 
-await jouer(concurrence, lanceurs, boutons);
+async function apercu() {
+  console.log('4. apercu : classement des leads (une seule lecture)');
+  const m = await monde();
+  const ici = await m.campagne();
+  const ailleurs = await m.campagne();
+  await q(`update campaigns set name = 'Campagne Ailleurs' where id = $1`, [ailleurs]);
+  const contact = async (url, extra = {}) =>
+    (await q(
+      `insert into contacts (organization_id, first_name, linkedin_url, email, status) values ($1, 'T', $2, $3, $4) returning id`,
+      [m.org, url, extra.email ?? null, extra.status ?? 'active'],
+    )).rows[0].id;
+  const inscrire = async (campagne, c, statut, fin = null) =>
+    (await q(
+      `insert into enrollments (organization_id, campaign_id, contact_id, status, ended_at) values ($1, $2, $3, $4, $5) returning id`,
+      [m.org, campagne, c, statut, fin],
+    )).rows[0].id;
+  const P = (n) => `https://www.linkedin.com/in/apercu-${n}`;
+
+  await contact(P('dnc'), { status: 'do_not_contact' });
+  await q(`insert into suppressions (organization_id, scope, value, reason, origin) values ($1, 'linkedin', $2, 't', 'manual')`, [m.org, 'https://linkedin.com/in/apercu-supp/']);
+  await q(`insert into suppressions (organization_id, scope, value, reason, origin, expires_at) values ($1, 'linkedin', $2, 't', 'manual', now() - interval '1 day')`, [m.org, P('expiree')]);
+  const rep = await contact(P('rep'));
+  await inscrire(ailleurs, rep, 'replied', '2026-11-05T09:00:00Z');
+  const enCours = await contact(P('encours'));
+  await inscrire(ailleurs, enCours, 'active');
+  const parti = await contact(P('parti'));
+  const ep = await inscrire(ailleurs, parti, 'active');
+  await q(`insert into actions (organization_id, enrollment_id, channel, status, dispatched_at, idempotency_key) values
+           ($1, $2::uuid, 'email', 'dispatched', '2026-11-01T08:00:00Z', 'k1-' || $2::text), ($1, $2::uuid, 'email', 'delivered', '2026-11-08T08:00:00Z', 'k2-' || $2::text),
+           ($1, $2::uuid, 'email', 'scheduled', null, 'k3-' || $2::text)`, [m.org, ep]);
+  const termine = await contact(P('termine'));
+  await inscrire(ailleurs, termine, 'completed', '2026-11-02T09:00:00Z');
+  const dansCette = await contact(P('ici'));
+  await inscrire(ici, dansCette, 'active');
+  const parEmail = await contact(null, { email: 'dejavu@exemple.test' });
+  await inscrire(ici, parEmail, 'paused');
+  await contact(P('libre'));
+
+  const lead = (u, extra = {}) => ({ linkedinUrl: u, prenom: 'P', ...extra });
+  const r = await apercuAjoutManuel(m.ctx = { ...m.ctx, role: 'viewer' }, {
+    campagneId: ici,
+    leads: [
+      lead(P('dnc')),
+      lead('https://LinkedIn.com/in/Apercu-Supp?utm=1'),
+      lead(P('rep')),
+      lead(P('encours')),
+      lead(P('parti')),
+      lead(P('termine')),
+      lead(P('ici')),
+      { email: 'DejaVu@exemple.test', prenom: 'P' },
+      lead(P('libre')),
+      lead(P('neuf')),
+      lead(P('expiree')),
+      {},
+      { email: 'sans-prenom@exemple.test' },
+      lead('LinkedIn.com/in/Apercu-Neuf/?utm=1'),
+    ],
+  });
+  const par = (cle) => r.lignes.find((l) => l.cle === cle)?.classe;
+  const cle = (n) => `https://www.linkedin.com/in/apercu-${n}`;
+  check('4a. do_not_contact : refuse/ne_plus_contacter', par(cle('dnc'))?.motif === 'ne_plus_contacter', JSON.stringify(par(cle('dnc'))));
+  check('4b. suppression LinkedIn active : refuse/exclusion (url saisie en autre forme) ; expiree : ajoutable',
+    par(cle('supp'))?.motif === 'exclusion' && par(cle('expiree'))?.etat === 'ajoutable', JSON.stringify([par(cle('supp')), par(cle('expiree'))]));
+  const c4 = par(cle('rep'));
+  check('4c. replied ailleurs : refuse/a_repondu avec la date de fin', c4?.motif === 'a_repondu' && new Date(c4.date).toISOString() === '2026-11-05T09:00:00.000Z', JSON.stringify(c4));
+  const c4d = par(cle('encours'));
+  check('4d. active ailleurs sans depart : deja_ailleurs, contacte=false, nom de la campagne', c4d?.etat === 'deja_ailleurs' && c4d.contacte === false && c4d.campagne === 'Campagne Ailleurs', JSON.stringify(c4d));
+  const c4e = par(cle('parti'));
+  check('4e. dispatched/delivered ailleurs : contacte=true, depuis = dernier depart', c4e?.etat === 'deja_ailleurs' && c4e.contacte === true && new Date(c4e.depuis).toISOString() === '2026-11-08T08:00:00.000Z', JSON.stringify(c4e));
+  check('4f. inscription terminee ailleurs sans depart : ajoutable', par(cle('termine'))?.etat === 'ajoutable', JSON.stringify(par(cle('termine'))));
+  check('4g. inscription dans cette campagne : deja_ici (url, et email d un contact sans url)', par(cle('ici'))?.etat === 'deja_ici' && par('dejavu@exemple.test')?.etat === 'deja_ici');
+  check('4h. contact connu sans inscription / lead inconnu : ajoutable', par(cle('libre'))?.etat === 'ajoutable' && par(cle('neuf'))?.etat === 'ajoutable');
+  check('4i. ni email ni URL : sans_identite ; email seul sans prenom : prenom_manquant',
+    r.lignes.some((l) => l.classe.motif === 'sans_identite') && par('sans-prenom@exemple.test')?.motif === 'prenom_manquant');
+  check('4j. deux saisies du meme profil : une seule ligne', r.lignes.filter((l) => l.cle === cle('neuf')).length === 1 && r.lignes.length === 13, `${r.lignes.length} lignes`);
+  check('4k. campagneNommeUnPost est un booleen (campagne sans etape : faux)', r.campagneNommeUnPost === false);
+  const nomme = await m.campagne();
+  const gabarit = (await q(`insert into message_templates (organization_id, name, channel, locale, body) values ($1, 'G', 'linkedin_message', 'fr', 'Bravo pour votre post sur {{post_sujet}}') returning id`, [m.org])).rows[0].id;
+  await q(`insert into sequence_steps (campaign_id, position, channel, template_parent_id) values ($1, 1, 'linkedin_message', $2)`, [nomme, gabarit]);
+  const rn = await apercuAjoutManuel(m.ctx, { campagneId: nomme, leads: [lead(P('libre'))] });
+  check('4n. campagne dont une etape nomme le post : campagneNommeUnPost vrai', rn.campagneNommeUnPost === true);
+  let refus = null;
+  try { await apercuAjoutManuel({ ...(await monde()).ctx, role: 'viewer' }, { campagneId: ici, leads: [lead(P('x'))] }); } catch (e) { refus = e; }
+  check('4l. campagne d une autre organisation : introuvable', refus?.name === 'ErreurIntrouvable', refus?.name);
+  const autre = await monde();
+  const dansAutre = await autre.campagne();
+  const intrus = (await q(`insert into contacts (organization_id, linkedin_url, status) values ($1, $2, 'do_not_contact') returning id`, [autre.org, P('libre')])).rows[0].id;
+  const r2 = await apercuAjoutManuel(m.ctx, { campagneId: ici, leads: [lead(P('libre'))] });
+  check('4m. un contact d une autre organisation n influence pas le classement', r2.lignes[0]?.classe.etat === 'ajoutable' && !!intrus && !!dansAutre);
+}
+
+await jouer(concurrence, lanceurs, boutons, apercu);
 await pool.end();
 console.log(failures === 0 ? '\nTOUS LES CONTROLES PASSENT' : `\n${failures} CONTROLE(S) EN ECHEC`);
 process.exit(failures === 0 ? 0 : 1);
