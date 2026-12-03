@@ -60,6 +60,15 @@ export const SQL_GELER_CORPS_EMAIL = `update actions set body_frozen_at = coales
   where id = $1 and organization_id = $2 and status in ('scheduled', 'approved') returning body_override`;
 
 /**
+ * Rend l'unité de crédit SalesBlink prise par `app.consume_provider_credit` quand rien n'est parti (#198). Le jour
+ * est celui qui a servi à la prise (`$3`), jamais recalculé : passé minuit, un rendu au « nouveau » jour
+ * décrémenterait la ligne d'un autre jour. `used >= 1` : le compteur ne passe jamais sous zéro.
+ * Prouvée sur Postgres (pg-verify), pas par les tests à pool factice.
+ */
+export const SQL_RENDRE_CREDIT_EMAIL = `update provider_daily_usage /* jr:rendre_credit_email */ set used = used - 1, updated_at = now()
+  where organization_id = $1 and provider_id = $2 and usage_date = $3::date and used >= 1`;
+
+/**
  * Blocage « variable manquante dans le corps » d'avant crédit, CONDITIONNEL en une instruction : une retouche
  * enregistrée entre la lecture de `body_override` et ce blocage (`body_override is null` faux) l'empêche, 0 ligne.
  */
@@ -631,47 +640,64 @@ export async function envoyerEmailSalesBlink(
   // résolue) est bloquée plus haut et ne doit jamais coûter une unité du
   // quota quotidien pour un envoi qui n'aura jamais lieu.
   const plafond = await lirePlafondFournisseur(pool, job.organizationId, SALESBLINK_PROVIDER, PLAFOND_SALESBLINK_ILLIMITE);
-  const credit = await pool.query<{ ok: boolean }>(`select app.consume_provider_credit($1, $2, $3, $4) as ok`, [
-    job.organizationId,
-    SALESBLINK_PROVIDER,
-    plafond,
-    1,
-  ]);
+  // Le jour est calculé UNE fois et passé à la prise ET au rendu (#198) : `current_date` est stable dans
+  // l'instruction, donc `jour` est exactement la ligne de `provider_daily_usage` qui vient d'être incrémentée.
+  const credit = await pool.query<{ ok: boolean; jour: string }>(
+    `select to_char(current_date, 'YYYY-MM-DD') as jour,
+            app.consume_provider_credit($1, $2, $3, $4, to_char(current_date, 'YYYY-MM-DD')::date) as ok`,
+    [job.organizationId, SALESBLINK_PROVIDER, plafond, 1],
+  );
   if (credit.rows[0]?.ok !== true) {
     console.warn(`[email-salesblink] action ${actionId} en attente : plafond SalesBlink atteint (${plafond}/jour)`);
     return;
   }
-
-  // 5 bis. Gel du texte (note de concurrence du 02/12) : juste avant l'appel réseau, en UNE instruction qui pose
-  // `body_frozen_at` et lit la retouche. Une retouche de l'app arrivée avant est lue ici ; arrivée après, elle
-  // est refusée (« trop tard »). 0 ligne : l'action a changé d'état (écartée, rejetée...), rien ne part ; elle
-  // n'est pas touchée, c'est l'option la plus prudente. Le crédit déjà pris n'est pas rendu (cas rare, hors
-  // périmètre, cf. note, décision 7). La composition du corps vient APRÈS le gel, avec ce que le gel a rendu.
-  const gel = await pool.query<{ body_override: string | null }>(SQL_GELER_CORPS_EMAIL, [actionId, job.organizationId]);
-  if (gel.rows.length === 0) {
-    console.warn(`[email-salesblink] action ${actionId} laissée telle quelle : plus envoyable au moment du gel du corps`);
-    return;
-  }
-  const retoucheGelee = gel.rows[0]?.body_override ?? null;
-  if (retoucheGelee === null && renduCorps.missing.length > 0) {
-    // La retouche qui corrigeait la variable manquante a été retirée entre-temps (« Revenir au texte du modèle ») :
-    // le corps du modèle ne part jamais avec un trou. Crédit perdu, cas rare et accepté ; aucun appel SalesBlink.
-    await pool.query(
-      `update actions set status = 'blocked', block_reason = 'missing_variable',
-              payload = coalesce(payload, '{}'::jsonb) || $3::jsonb
-        where id = $1 and organization_id = $2 and status in ('scheduled', 'approved')`,
-      [actionId, job.organizationId, JSON.stringify({ missingVariables: manquantes })],
-    );
-    console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s) après gel (retouche retirée)`);
-    return;
-  }
-  const texteBase = retoucheGelee ?? renduCorps.text;
-  const texteRendu = mention ? `${texteBase}\n\n${mention}` : texteBase;
-  const corps = corpsPourSalesBlink(texteRendu);
+  const jourCredit = credit.rows[0]?.jour ?? null;
+  // Rend l'unité (#198). Échec journalisé et avalé : rien n'est parti, un compteur ne vaut pas un nouvel essai
+  // pg-boss. Chaque sortie l'appelle au plus une fois.
+  const rendreCredit = async (): Promise<void> => {
+    if (jourCredit === null) return;
+    try {
+      await pool.query(SQL_RENDRE_CREDIT_EMAIL, [job.organizationId, SALESBLINK_PROVIDER, jourCredit]);
+    } catch (err) {
+      console.error(`[email-salesblink] action ${actionId} : unité de crédit non rendue (#198)`, err);
+    }
+  };
+  // Vrai dès que l'appel réseau qui peut livrer l'email (`pousserLeads` / `repondreDansLeFil`) est lancé : à partir
+  // de là SalesBlink a peut-être reçu, l'unité est gardée (sauf refus net `limite` / `client`).
+  let envoiLance = false;
 
   try {
+    // 5 bis. Gel du texte (note de concurrence du 02/12) : juste avant l'appel réseau, en UNE instruction qui pose
+    // `body_frozen_at` et lit la retouche. Une retouche de l'app arrivée avant est lue ici ; arrivée après, elle
+    // est refusée (« trop tard »). 0 ligne : l'action a changé d'état (écartée, rejetée...), rien ne part ; elle
+    // n'est pas touchée, c'est l'option la plus prudente. Le crédit déjà pris est rendu (#198) : rien ne part. La composition du corps vient APRÈS le gel, avec ce que le gel a rendu.
+    const gel = await pool.query<{ body_override: string | null }>(SQL_GELER_CORPS_EMAIL, [actionId, job.organizationId]);
+    if (gel.rows.length === 0) {
+      await rendreCredit();
+      console.warn(`[email-salesblink] action ${actionId} laissée telle quelle : plus envoyable au moment du gel du corps`);
+      return;
+    }
+    const retoucheGelee = gel.rows[0]?.body_override ?? null;
+    if (retoucheGelee === null && renduCorps.missing.length > 0) {
+      // La retouche qui corrigeait la variable manquante a été retirée entre-temps (« Revenir au texte du modèle ») :
+      // le corps du modèle ne part jamais avec un trou. Crédit rendu (#198) ; aucun appel SalesBlink.
+      await pool.query(
+        `update actions set status = 'blocked', block_reason = 'missing_variable',
+                payload = coalesce(payload, '{}'::jsonb) || $3::jsonb
+          where id = $1 and organization_id = $2 and status in ('scheduled', 'approved')`,
+        [actionId, job.organizationId, JSON.stringify({ missingVariables: manquantes })],
+      );
+      await rendreCredit();
+      console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s) après gel (retouche retirée)`);
+      return;
+    }
+    const texteBase = retoucheGelee ?? renduCorps.text;
+    const texteRendu = mention ? `${texteBase}\n\n${mention}` : texteBase;
+    const corps = corpsPourSalesBlink(texteRendu);
+
     let payloadSucces: Record<string, unknown>;
     if (mode.mode === 'relance') {
+      envoiLance = true;
       const { idTache } = await client.repondreDansLeFil(mode.messageId, corps, cle);
       payloadSucces = {
         subject: objet,
@@ -706,6 +732,7 @@ export async function envoyerEmailSalesBlink(
         ...(ligne.last_name ? { last_name: ligne.last_name } : {}),
         ...(ligne.company_name ? { company_name: ligne.company_name } : {}),
       };
+      envoiLance = true;
       await client.pousserLeads(objets.listId, [lead], cle);
       payloadSucces = {
         subject: objetEnvoye,
@@ -780,7 +807,17 @@ export async function envoyerEmailSalesBlink(
     // 8. Erreur SalesBlink : nouvel essai ou échec définitif selon le code et
     // le nombre d'essais déjà comptés. Toute autre erreur (SQL, bug) remonte
     // telle quelle — pg-boss applique alors son propre backoff sur le job.
-    if (!(err instanceof ErreurSalesBlink)) throw err;
+    //
+    // Unité de crédit (#198) : rendue quand rien n'est parti. Exception quelconque AVANT l'appel réseau qui
+    // livre l'email (`envoiLance` faux) : rendue, puis elle remonte. Après (échec du suivi en base d'un email déjà
+    // remis) : gardée, l'email est chez SalesBlink. `ErreurSalesBlink` `limite` / `client` : SalesBlink a refusé,
+    // rien n'est parti, rendue (un 429 se rejoue et reconsommerait à chaque essai). `serveur` / `reseau` : il a
+    // peut-être reçu, gardée.
+    if (!(err instanceof ErreurSalesBlink)) {
+      if (!envoiLance) await rendreCredit();
+      throw err;
+    }
+    if (err.code === 'limite' || err.code === 'client') await rendreCredit();
 
     const essaisRes = await pool.query<{ essais: string | null }>(
       `select payload ->> 'essais' as essais from actions where id = $1`,
@@ -797,9 +834,8 @@ export async function envoyerEmailSalesBlink(
       console.warn(`[email-salesblink] action ${actionId} : nouvel essai après erreur ${err.code}`);
       return;
     }
-    // Le crédit consommé au 3. n'est pas remboursé (fonction atomique,
-    // irréversible) : un échec après plafond compte quand même dans le quota
-    // du jour. Accepté et documenté (brief tâche 5).
+    // Crédit (#198) : déjà rendu ci-dessus pour `limite` / `client` ; gardé pour `serveur` / `reseau` (l'email a
+    // peut-être été reçu), il compte dans le quota du jour.
     await pool.query(`update actions set status = 'failed', error = $2 where id = $1`, [
       actionId,
       messageErreurGenerique(err),
