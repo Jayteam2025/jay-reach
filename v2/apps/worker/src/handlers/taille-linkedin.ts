@@ -307,17 +307,38 @@ async function ecrireMesure(pool: Pool, org: string, c: Candidat, e: Employeur, 
       [org, e.companyId],
     );
     const e0 = existant.rows[0]?.id ?? null;
-    let porteur: string;
-    if (c.accountId !== null && (e0 === null || e0 === c.accountId) && c.accountUrl !== null && memePageEntreprise(c.accountUrl, e)) {
+    // Un compte du même nom (insensible à la casse) sans siren : l'index `accounts_nom_unique_si_non_resolu_idx`
+    // refuserait l'insertion (23505) et bloquerait la file. Cherché seulement si aucun compte ne porte déjà l'entreprise
+    // (sinon le `on conflict` ci-dessous arbitre et n'insère rien).
+    type Homonyme = { id: string; linkedin_company_id: string | null; linkedin_url: string | null };
+    let homonyme: Homonyme | null = null;
+    if (e0 === null) {
+      const h = await tx.query<Homonyme>(
+        `select id, linkedin_company_id, linkedin_url from accounts /* jr:taille_compte_homonyme */
+          where organization_id = $1 and lower(name) = lower($2) and siren is null for update`,
+        [org, e.nom],
+      );
+      homonyme = h.rows[0] ?? null;
+    }
+    const ecrireSur = async (compteId: string): Promise<string> => {
       await tx.query(
         `update accounts set linkedin_company_id = $3, linkedin_url = coalesce(linkedin_url, $4), /* jr:taille_compte_ecrire */
                 taille_tranche_min = $5, taille_tranche_max = $6, commerciaux_linkedin = $7,
                 taille_statut = 'mesuree', taille_motif = $8, taille_mesuree_le = now()
           where id = $2 and organization_id = $1`,
-        [org, c.accountId, e.companyId, urlPageEntreprise(e), ...valeurs],
+        [org, compteId, e.companyId, urlPageEntreprise(e), ...valeurs],
       );
-      porteur = c.accountId;
+      return compteId;
+    };
+    let porteur: string;
+    if (c.accountId !== null && (e0 === null || e0 === c.accountId) && c.accountUrl !== null && memePageEntreprise(c.accountUrl, e)) {
+      porteur = await ecrireSur(c.accountId);
+    } else if (homonyme !== null && homonyme.linkedin_company_id === null && (homonyme.linkedin_url === null || memePageEntreprise(homonyme.linkedin_url, e))) {
+      // L'homonyme n'est lié à aucune autre page : c'est le compte de cette entreprise, adopté comme porteur.
+      porteur = await ecrireSur(homonyme.id);
     } else {
+      // Vrai homonyme (autre page, autre identifiant) : nom désambiguïsé, l'homonyme reste intact.
+      const nom = homonyme !== null ? `${e.nom} (LinkedIn ${e.companyId})` : e.nom;
       const res = await tx.query<{ id: string }>(
         `insert into accounts (organization_id, name, linkedin_url, linkedin_company_id, /* jr:taille_compte_upsert */
                                taille_tranche_min, taille_tranche_max, commerciaux_linkedin,
@@ -328,7 +349,7 @@ async function ecrireMesure(pool: Pool, org: string, c: Candidat, e: Employeur, 
                        commerciaux_linkedin = excluded.commerciaux_linkedin, taille_statut = 'mesuree',
                        taille_motif = excluded.taille_motif, taille_mesuree_le = now()
          returning id`,
-        [org, e.nom, urlPageEntreprise(e), e.companyId, ...valeurs],
+        [org, nom, urlPageEntreprise(e), e.companyId, ...valeurs],
       );
       porteur = res.rows[0]?.id ?? '';
     }

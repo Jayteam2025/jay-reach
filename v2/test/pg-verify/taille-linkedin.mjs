@@ -257,6 +257,46 @@ async function rattachementDesComptes() {
   { const rq5 = await requetes(m5.org); check('3l. A4 : la resolution est tracee resolution_profil (1) ; employeur et comptage restent taille (2)', rq5.filter((r) => r.kind === 'resolution_profil').length === 1 && rq5.filter((r) => r.kind === 'taille').length === 2); }
 }
 
+async function homonymesDeNom() {
+  console.log('3bis. C1 : un compte du meme nom sans siren ne bloque pas la file (index nom unique)');
+  const NOM = 'Entreprise fictive 7001';
+  // (a) le contact est rattache a un compte homonyme sans adresse : adopte, aucun autre compte, le contact le garde
+  const ma = await monde();
+  const Aa = await source(ma.org, { taille: { categories: ['eti'] } });
+  const homA = (await q(`insert into accounts (organization_id, name) values ($1,$2) returning id`, [ma.org, NOM])).rows[0].id;
+  const pa = await personne(ma.org, Aa, { compte: homA });
+  await traiterTailleLinkedIn(deps(pilote(normal)), job(ma.org));
+  const ca = await comptes(ma.org);
+  check('C1a. compte homonyme sans adresse du contact : adopte (identifiant, mesure), aucun autre compte', ca.length === 1 && ca[0].id === homA && ca[0].linkedin_company_id === '7001' && ca[0].commerciaux_linkedin === 95 && ca[0].taille_statut === 'mesuree');
+  check('C1a2. le contact le garde, signal resolu', (await contact(pa.c)).account_id === homA && (await signal(pa.s)).taille_resolue_le !== null);
+  // (b) contact sans compte, homonyme sans adresse : adopte, contact rattache
+  const mb = await monde();
+  const Ab = await source(mb.org, { taille: { categories: ['eti'] } });
+  const homB = (await q(`insert into accounts (organization_id, name) values ($1,$2) returning id`, [mb.org, NOM.toUpperCase()])).rows[0].id;
+  const pb = await personne(mb.org, Ab);
+  await traiterTailleLinkedIn(deps(pilote(normal)), job(mb.org));
+  const cb = await comptes(mb.org);
+  check('C1b. homonyme (casse differente) adopte, aucun autre compte, contact rattache', cb.length === 1 && cb[0].id === homB && cb[0].linkedin_company_id === '7001' && (await contact(pb.c)).account_id === homB);
+  // (c) homonyme portant une AUTRE page : nouveau compte au nom desambigue, homonyme intact
+  const mc = await monde();
+  const Ac = await source(mc.org, { taille: { categories: ['eti'] } });
+  const homC = (await q(`insert into accounts (organization_id, name, linkedin_url, linkedin_company_id) values ($1,$2,'https://www.linkedin.com/company/une-autre-page/','9999') returning id`, [mc.org, NOM])).rows[0].id;
+  const pc = await personne(mc.org, Ac);
+  await traiterTailleLinkedIn(deps(pilote(normal)), job(mc.org));
+  const cc = await comptes(mc.org);
+  const hc = cc.find((x) => x.id === homC);
+  const nouveau = cc.find((x) => x.linkedin_company_id === '7001');
+  check('C1c. vrai homonyme intact', hc.linkedin_company_id === '9999' && hc.taille_statut === null && hc.name === NOM);
+  check('C1c2. nouveau compte au nom desambigue, mesure ecrite, contact rattache', cc.length === 2 && nouveau !== undefined && nouveau.name === `${NOM} (LinkedIn 7001)` && nouveau.commerciaux_linkedin === 95 && (await contact(pc.c)).account_id === nouveau.id);
+  // (d) un compte porte deja ce meme identifiant : le on conflict s applique
+  const md = await monde();
+  const Ad = await source(md.org, { taille: { categories: ['eti'] } });
+  await q(`insert into accounts (organization_id, name, linkedin_company_id) values ($1,$2,'7001')`, [md.org, NOM]);
+  await personne(md.org, Ad);
+  await traiterTailleLinkedIn(deps(pilote(normal)), job(md.org));
+  check('C1d. meme identifiant : un seul compte, mesure ecrite (on conflict)', (await comptes(md.org)).length === 1 && (await comptes(md.org))[0].taille_statut === 'mesuree');
+}
+
 async function comptageIllisible() {
   console.log('4. comptage illisible : suspendu, jamais d ecart, une notification par jour');
   const m = await monde();
@@ -453,7 +493,7 @@ async function changementDePosteDejaProspecte() {
 }
 
 async function main() {
-  await jouer(selection, mesureUpsertRattachement, rattachementDesComptes, comptageIllisible, plafondEtFenetre, perimeSansRequete, reglagePoseApresCoup, visitesDeLaSemaine, changementDePosteDejaProspecte);
+  await jouer(selection, mesureUpsertRattachement, rattachementDesComptes, homonymesDeNom, comptageIllisible, plafondEtFenetre, perimeSansRequete, reglagePoseApresCoup, visitesDeLaSemaine, changementDePosteDejaProspecte);
   await pool.end();
   console.log(failures === 0 ? 'TOUS LES CONTROLES PASSENT' : `${failures} CONTROLE(S) EN ECHEC`);
   process.exit(failures === 0 ? 0 : 1);
