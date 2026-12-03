@@ -931,6 +931,7 @@ with lignes as (
        c.first_name, c.last_name, c.job_title, c.email, c.linkedin_url,
        coalesce(ac.name, s.company_hint) as entreprise,
        ac.taille_tranche_min as taille_min,
+       ac.taille_tranche_max as taille_max,
        e.current_step,
        s.score,
        s.title as pourquoi,
@@ -982,6 +983,7 @@ interface LigneContactGlobalBrut {
   linkedin_url: string | null;
   entreprise: string | null;
   taille_min: number | null;
+  taille_max: number | null;
   current_step: number | null;
   statut: StatutContactCampagne;
   score: number | null;
@@ -1037,6 +1039,7 @@ async function collecterContactsGlobaux(
       poste: r.job_title,
       entreprise: r.entreprise,
       categorieTaille: typeof r.taille_min === 'number' ? categorieDeTranche({ min: r.taille_min, max: null }) : null,
+      trancheTaille: typeof r.taille_min === 'number' ? { min: r.taille_min, max: r.taille_max ?? null } : null,
       email: r.email,
       linkedinUrl: r.linkedin_url ?? null,
       statut: r.statut,
