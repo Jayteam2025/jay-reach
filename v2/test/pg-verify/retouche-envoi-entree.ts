@@ -13,6 +13,7 @@ export {
   enregistrerResultat,
 } from '../../packages/core/src/linkedin/file.js';
 export { runLinkedInDispatch } from '../../apps/worker/src/handlers/dispatch.js';
+export { SQL_ENFILER_ACTION_LINKEDIN } from '../../apps/worker/src/db.js';
 export {
   rejouerActionsLinkedInEnAttente,
   rejouerActionsLinkedInReprises,

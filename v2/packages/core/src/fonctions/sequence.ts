@@ -1007,7 +1007,7 @@ interface LigneInscriptionReprise {
   campaign_id: string;
 }
 
-async function ecrireEvenementReprise(
+export async function ecrireEvenementReprise(
   ctx: Contexte,
   contactId: string | null,
   campagneId: string,

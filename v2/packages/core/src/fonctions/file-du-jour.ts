@@ -11,6 +11,7 @@ import type { Contexte } from './contexte.js';
 import { exiger, valider, ErreurIntrouvable } from './contexte.js';
 import { ErreurConflit } from './campagnes.js';
 import { ecrireEvenement } from '../journal.js';
+import { ecrireEvenementReprise } from './sequence.js';
 import { shiftIntoBusinessHours, type BusinessHours } from '../sequencer/scheduling.js';
 import { renderTemplate, lireValeursContact } from '../messages/index.js';
 import type { EtatEnvoi } from './aujourdhui.js';
@@ -78,13 +79,23 @@ async function ecrireEvenementEnvoi(
 // reporterEnvoi
 // ---------------------------------------------------------------------------
 
-interface LigneEnvoiAReporter {
+export interface LigneEnvoiAReporter {
   id: string;
   scheduled_for: string | null;
   dispatch_after: string | null;
   sender_id: string | null;
   contact_id: string | null;
-  channel?: string;
+  channel: string;
+}
+
+/** Ligne de `SQL_REPORTER_FILE_PRISE`. */
+export interface LigneFilePrise {
+  prise: boolean;
+}
+
+/** Ligne de `SQL_REPORTER_FENETRE_ENFILAGE`. */
+export interface LigneFenetreEnfilage {
+  fenetre: boolean;
 }
 
 /**
@@ -163,11 +174,11 @@ export async function reporterEnvoi(ctx: Contexte, entree: unknown): Promise<voi
       decalageFuseauMinutes(sender?.timezone ?? null, maintenant),
     );
     const nouvelInstant = new Date(decale).toISOString();
-    const estLinkedin = ligne.channel !== undefined && CANAUX_LINKEDIN.includes(ligne.channel);
+    const estLinkedin = CANAUX_LINKEDIN.includes(ligne.channel);
 
     if (estLinkedin) {
       await tx.query(SQL_REPORTER_FILE, [actionId, ctx.organisationId, nouvelInstant]);
-      const prise = await tx.query<{ prise: boolean }>(SQL_REPORTER_FILE_PRISE, [actionId, ctx.organisationId]);
+      const prise = await tx.query<LigneFilePrise>(SQL_REPORTER_FILE_PRISE, [actionId, ctx.organisationId]);
       if (prise.rows[0]?.prise === true) throw new ErreurConflit('Trop tard : ce message part déjà.');
     }
 
@@ -192,7 +203,7 @@ export async function reporterEnvoi(ctx: Contexte, entree: unknown): Promise<voi
     if (ecriture.rowCount === 0) throw new ErreurIntrouvable('Envoi');
 
     if (estLinkedin) {
-      const fenetre = await tx.query<{ fenetre: boolean }>(SQL_REPORTER_FENETRE_ENFILAGE, [actionId, ctx.organisationId, nouvelInstant]);
+      const fenetre = await tx.query<LigneFenetreEnfilage>(SQL_REPORTER_FENETRE_ENFILAGE, [actionId, ctx.organisationId, nouvelInstant]);
       if (fenetre.rows[0]?.fenetre === true) throw new ErreurConflit('Envoi en cours de mise en file : réessayez.');
     }
     return ligne.contact_id;
@@ -347,6 +358,33 @@ export async function relancerEnvoi(ctx: Contexte, entree: unknown): Promise<voi
   await ecrireEvenementEnvoi(ctx, 'action_retried', ligne.contact_id, 'Envoi relancé.');
 }
 
+/** Ligne de `SQL_RELANCER_FILE_LIRE`. */
+export interface LigneFileRelance {
+  id: string;
+  status: string;
+  error_code: string | null;
+}
+
+/** Ligne de `SQL_RELANCER_INSCRIPTION_LIRE`. */
+export interface LigneInscriptionRelance {
+  id: string;
+  status: string;
+  stop_reason: string | null;
+  current_step: number;
+  rang: number | null;
+}
+
+/** Ligne de `SQL_RELANCER_ACTION_LINKEDIN`. */
+export interface LigneActionRelancee {
+  contact_id: string | null;
+}
+
+/** Ligne de `SQL_RELANCER_INSCRIPTION_REACTIVER`. */
+export interface LigneInscriptionReactivee {
+  contact_id: string | null;
+  campaign_id: string;
+}
+
 /** Les lignes de file de l'action, la plus récente en tête, VERROUILLÉES (file d'abord : ordre file, action, inscription). */
 export const SQL_RELANCER_FILE_LIRE = `select q.id, q.status::text as status, q.error_code
      from linkedin_action_queue q /* jr:relancer_file_lire */
@@ -387,7 +425,8 @@ export const SQL_RELANCER_INSCRIPTION_LIRE = `select e.id, e.status::text as sta
  */
 export const SQL_RELANCER_INSCRIPTION_REACTIVER = `update enrollments /* jr:relancer_inscription_reactiver */
         set status = 'active', stop_reason = null, resume_at = null, ended_at = null, next_action_at = null
-      where id = $1 and organization_id = $2 and status = 'paused' and stop_reason like 'linkedin_refus:%'`;
+      where id = $1 and organization_id = $2 and status = 'paused' and stop_reason like 'linkedin_refus:%'
+  returning contact_id, campaign_id`;
 
 /**
  * Marque la ligne refusée comme REPRISE par un humain : seule une ligne marquée est réenfilée par
@@ -409,8 +448,8 @@ export const SQL_RELANCER_MARQUE_FILE = `update linkedin_action_queue /* jr:rela
  * réponse ou un arrêt ne repartent pas : relancer ferait partir un message hors séquence.
  */
 async function relancerEnvoiLinkedin(ctx: Contexte, actionId: string): Promise<void> {
-  const contactId = await dansUneTransaction(ctx.ex, async (tx) => {
-    const lignes = await tx.query<{ id: string; status: string; error_code: string | null }>(SQL_RELANCER_FILE_LIRE, [
+  const { contactId, reprise } = await dansUneTransaction(ctx.ex, async (tx) => {
+    const lignes = await tx.query<LigneFileRelance>(SQL_RELANCER_FILE_LIRE, [
       actionId,
       ctx.organisationId,
     ]);
@@ -420,11 +459,14 @@ async function relancerEnvoiLinkedin(ctx: Contexte, actionId: string): Promise<v
         (l.status === 'failed' && l.error_code === 'resultat_indetermine'),
     );
     const recente = lignes.rows[0];
+    if (!prise && recente?.status === 'cancelled') {
+      throw new ErreurConflit('Cet envoi a été annulé : il ne peut pas être relancé.');
+    }
     if (prise || (recente !== undefined && recente.status !== 'failed')) {
       throw new ErreurConflit('Cet envoi est peut-être déjà parti : il ne peut pas être relancé.');
     }
 
-    const res = await tx.query<{ contact_id: string | null }>(SQL_RELANCER_ACTION_LINKEDIN, [actionId, ctx.organisationId]);
+    const res = await tx.query<LigneActionRelancee>(SQL_RELANCER_ACTION_LINKEDIN, [actionId, ctx.organisationId]);
     const ligne = res.rows[0];
     if (!ligne) {
       const dejaParti = await tx.query<{ id: string }>(
@@ -436,7 +478,7 @@ async function relancerEnvoiLinkedin(ctx: Contexte, actionId: string): Promise<v
       throw new ErreurIntrouvable('Envoi en échec');
     }
 
-    const insc = await tx.query<{ id: string; status: string; stop_reason: string | null; current_step: number; rang: number | null }>(
+    const insc = await tx.query<LigneInscriptionRelance>(
       SQL_RELANCER_INSCRIPTION_LIRE,
       [actionId, ctx.organisationId],
     );
@@ -445,19 +487,27 @@ async function relancerEnvoiLinkedin(ctx: Contexte, actionId: string): Promise<v
       throw new ErreurConflit('La séquence de ce contact est arrêtée : l’envoi ne peut pas repartir.');
     };
     if (!i || i.rang === null) return refuse();
-    if (i.status === 'paused' && (i.stop_reason ?? '').startsWith('linkedin_refus:') && i.current_step === i.rang) {
-      const reactivee = await tx.query(SQL_RELANCER_INSCRIPTION_REACTIVER, [i.id, ctx.organisationId]);
-      if (reactivee.rowCount === 0) return refuse();
+    let reprise: { contactId: string | null; campagneId: string } | undefined;
+    const motifRefus = (i.stop_reason ?? '').startsWith('linkedin_refus:');
+    if (i.status === 'paused_absence' || (i.status === 'paused' && !motifRefus)) {
+      throw new ErreurConflit('La séquence de ce contact est en pause : reprenez-la depuis sa fiche.');
+    }
+    if (i.status === 'paused' && i.current_step === i.rang) {
+      const reactivee = await tx.query<LigneInscriptionReactivee>(SQL_RELANCER_INSCRIPTION_REACTIVER, [i.id, ctx.organisationId]);
+      const r = reactivee.rows[0];
+      if (!r) return refuse();
+      reprise = { contactId: r.contact_id, campagneId: r.campaign_id };
     } else if (!(i.status === 'completed' && i.rang === i.current_step - 1)) {
       return refuse();
     }
 
     // Aucune ligne de file : rien à marquer, le rejeu des attentes la reprend.
     if (recente) await tx.query(SQL_RELANCER_MARQUE_FILE, [recente.id, ctx.organisationId]);
-    return ligne.contact_id;
+    return { contactId: ligne.contact_id, reprise };
   });
 
   await ecrireEvenementEnvoi(ctx, 'action_retried', contactId, 'Envoi relancé.');
+  if (reprise) await ecrireEvenementReprise(ctx, reprise.contactId, reprise.campagneId);
 }
 
 // ---------------------------------------------------------------------------
