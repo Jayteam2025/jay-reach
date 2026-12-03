@@ -101,6 +101,15 @@ Versionnement sémantique.
   déjà appliquée : elle échoue si la RLS reste inactive ou si un des deux rôles garde un droit.
 
 ### Corrigé
+- **« Reporter » un envoi LinkedIn le décale vraiment (#196).** Le report décale aussi sa ligne dans la file LinkedIn, qui
+  décide seule de l'heure de départ ; un envoi pas encore en file (en attente d'accord puis approuvé) y entre à l'heure
+  reportée ; un envoi retenu depuis la veille est reporté d'un jour à partir de maintenant, plus à partir de son heure
+  d'origine déjà passée. Un message déjà en cours d'envoi répond « Trop tard : ce message part déjà. ».
+- **« Réessayer » un envoi LinkedIn en échec le fait vraiment repartir (#197).** La relance était défaite à la minute
+  suivante : le balayage des envois orphelins remettait l'action en échec. Elle marque désormais la ligne de file comme
+  reprise et réactive l'inscription mise en pause par cet échec, comme « Reprendre ». Elle refuse, avec un message qui dit
+  pourquoi, un envoi peut-être déjà parti, un envoi annulé, une séquence en pause pour une autre raison, arrêtée, ou
+  passée à une autre étape ; et elle repasse par l'approbation quand la campagne l'exige.
 - **« Créer et lancer » ne refuse plus une campagne dont la clé SalesBlink est pourtant configurée.** La garde de lancement
   lisait le statut du fournisseur sur `credentials_public`, une vue filtrée par `app.user_orgs()` (donc par `auth.uid()`) :
   vide pour le pool de service (`ctx.ex`), qui n'a jamais de session Supabase Auth, elle renvoyait toujours zéro ligne et le
