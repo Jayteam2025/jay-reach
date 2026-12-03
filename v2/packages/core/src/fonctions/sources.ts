@@ -1276,7 +1276,7 @@ export async function lancerPassage(ctx: Contexte, entree: unknown): Promise<voi
 
   const res = await ctx.ex.query(
     `update sources /* jr:sources_lancer_passage */ set run_requested_at = now()
-      where id = $1 and organization_id = $2 and is_active = true`,
+      where id = $1 and organization_id = $2 and is_active = true and provider_id is distinct from 'manual'`,
     [sourceId, ctx.organisationId],
   );
   if (res.rowCount === 0) throw new ErreurIntrouvable('Source active');

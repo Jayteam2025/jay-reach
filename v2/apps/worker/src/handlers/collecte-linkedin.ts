@@ -247,6 +247,7 @@ async function lireConfigCollecte(pool: Pool, job: CollecteLinkedInJob): Promise
        join campaign_sources cs on cs.source_id = so.id
        join campaigns c on c.id = cs.campaign_id
       where so.id = $2 and so.organization_id = $1
+        and so.provider_id is distinct from 'manual'
         and so.config->>'sourceType' = any($3::text[])
         and c.status = 'active'
       limit 1`,
