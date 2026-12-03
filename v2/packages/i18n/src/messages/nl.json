@@ -552,6 +552,30 @@
         "empty": "Nog geen uitwisseling.",
         "outbound": "Bericht verzonden"
       },
+      "company": {
+        "title": "Bedrijf",
+        "name": "Naam",
+        "size": "Grootte",
+        "unknown": "Grootte onbekend",
+        "headcount": "Personeelsbestand",
+        "range": "{min, number}-{max, number} medewerkers",
+        "rangeOpen": "{min, number} medewerkers of meer",
+        "sales": "Verkopers",
+        "salesValue": "{n, number} in Sales op LinkedIn",
+        "measuredOn": "gemeten op {date}",
+        "category": {
+          "tpe": "Micro (geschat)",
+          "pme": "KMO (geschat)",
+          "eti": "Middelgroot (geschat)",
+          "grand_compte": "Grootbedrijf (geschat)"
+        },
+        "reason": {
+          "sans_poste_en_cours": "Geen huidige functie op LinkedIn: het bedrijf kon niet worden geïdentificeerd.",
+          "entreprise_sans_page": "Het bedrijf heeft geen bruikbare LinkedIn-pagina.",
+          "mesure_impossible": "De meting kon niet worden afgerond.",
+          "comptage_illisible": "Aantal verkopers niet gemeten."
+        }
+      },
       "contactInfo": {
         "email": "E-mail",
         "emailVerified": "geverifieerd",
@@ -889,7 +913,15 @@
         "excludedTitles": "Functietitels om uit te sluiten",
         "excludedTitlesHint": "Wie een van deze termen in zijn functietitel heeft, valt af vóór elke scoring, dus zonder kosten. Scheid met komma's. Kies een precieze term: “consultant” zou ook “Directeur, voormalig consultant” laten afvallen.",
         "requiredTitles": "Verplichte functietitels",
-        "requiredTitlesHint": "Vul je er in, dan worden alleen mensen bewaard met een van deze termen in hun functietitel. Laat leeg om alleen met de lijst hierboven te filteren."
+        "requiredTitlesHint": "Vul je er in, dan worden alleen mensen bewaard met een van deze termen in hun functietitel. Laat leeg om alleen met de lijst hierboven te filteren.",
+        "sizeTitle": "Bedrijfsgrootte",
+        "sizeTpe": "Micro (TPE)",
+        "sizePme": "KMO (PME)",
+        "sizeEti": "Middelgroot (ETI)",
+        "sizeGrandCompte": "Grootaccount",
+        "sizeMinSales": "Minimum aantal verkopers",
+        "sizeMinSalesInvalid": "Voer een geheel getal in, bijvoorbeeld 3 (of laat leeg om niet te filteren).",
+        "sizeHint": "Gemeten op LinkedIn voor elke bewaarde persoon. Een onleesbare grootte leidt nooit tot uitsluiting."
       }
     },
     "sequence": {
@@ -1240,7 +1272,8 @@
       "retenues": {
         "titre": "Teruggehouden personen",
         "sansSource": "Het bericht schrijft een postvariabele, maar de campagne heeft geen bron die van een post uitgaat: niemand komt in de sequentie.",
-        "inexploitable": "tot {n, plural, one {# persoon wordt} other {# personen worden}} teruggehouden: het postdossier mist iets wat het bericht schrijft (auteur, onderwerp, datum)."
+        "inexploitable": "tot {n, plural, one {# persoon wordt} other {# personen worden}} teruggehouden: het postdossier mist iets wat het bericht schrijft (auteur, onderwerp, datum).",
+        "enAttenteDeTaille": "{n, plural, one {# persoon wacht} other {# personen wachten}} op de meting van hun bedrijfsgrootte: ze komen in de sequentie zodra de grootte bekend is, of worden geschrapt als die buiten uw doelgroep valt."
       }
     }
   },
@@ -2157,7 +2190,8 @@
     "q": {
       "retentionPurge": "Wachtrij voor de bewaartermijnopruiming: wist verzamelde personen die nooit zijn gecontacteerd na afloop van de bewaartermijn.",
       "linkedinFichePost": "Wachtrij voor het aanvullen van postfiches: opent een post opnieuw waarvan de fiche (auteur, tekst, datum) onvolledig bleef.",
-      "linkedinReleve": "Wachtrij voor het ophalen van LinkedIn-antwoorden: leest de inbox van het gekoppelde account en registreert de antwoorden van contacten."
+      "linkedinReleve": "Wachtrij voor het ophalen van LinkedIn-antwoorden: leest de inbox van het gekoppelde account en registreert de antwoorden van contacten.",
+      "linkedinTaille": "Wachtrij voor het meten van de bedrijfsgrootte van LinkedIn-betrokkenen: bepaalt de werkgever, telt verkopers en sluit personen buiten de doelgroep uit."
     }
   },
   "motifsPause": {

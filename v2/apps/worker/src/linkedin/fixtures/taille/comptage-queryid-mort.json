@@ -1,0 +1,4 @@
+{
+  "statut": 500,
+  "corps": "{\"status\":500,\"message\":\"fictif\"}"
+}

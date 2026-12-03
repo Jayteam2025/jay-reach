@@ -974,6 +974,24 @@ describe('listerContactsCampagne', () => {
     expect(ORDRE_STATUTS.indexOf('interesse')).toBeLessThan(ORDRE_STATUTS.indexOf('a_repondu'));
   });
 
+  it('rend la catégorie de taille d’après la borne basse, nulle sans taille, et ne joint que les comptes de l’organisation', async () => {
+    const base = { signal_id: 'sig-1', first_name: 'A', last_name: 'B', job_title: null, email: null, entreprise: 'X', current_step: null, statut: 'a_contacter' as const };
+    const ctx = faux({
+      ...verifieeDansLOrganisation,
+      'jr:compteurs_contacts_campagne': [{ statut: 'a_contacter', n: 3 }],
+      'jr:lignes_contacts_campagne': [
+        { ...base, contact_id: 'c1', taille_min: 51 },
+        { ...base, contact_id: 'c2', taille_min: 10001 },
+        { ...base, contact_id: 'c3', taille_min: null },
+      ],
+    });
+    const r = await listerContactsCampagne(ctx, { campagneId });
+    expect(r.lignes.map((l) => l.categorieTaille)).toEqual(['pme', 'grand_compte', null]);
+    const appels = (ctx.ex.query as unknown as ReturnType<typeof vi.fn>).mock.calls as unknown[][];
+    const sql = String(appels.find((a) => /jr:lignes_contacts_campagne/i.test(String(a[0])))?.[0]);
+    expect(sql).toMatch(/ac\.organization_id = c\.organization_id/);
+  });
+
   it('renseigne score et pourquoi depuis le signal d’origine (R33)', async () => {
     const ctx = faux({
       ...verifieeDansLOrganisation,

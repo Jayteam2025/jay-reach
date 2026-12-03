@@ -1,0 +1,308 @@
+{
+  "data": {
+    "$type": "com.linkedin.restli.common.CollectionResponse",
+    "entityUrn": "urn:li:collectionResponse:fictif",
+    "paging": {
+      "count": 20,
+      "start": 0,
+      "total": 15,
+      "links": []
+    },
+    "*elements": []
+  },
+  "included": [
+    {
+      "$type": "com.linkedin.voyager.entities.shared.MiniCompany",
+      "entityUrn": "urn:li:fs_miniCompany:7001",
+      "universalName": "entreprise-fictive-7001",
+      "name": "Entreprise fictive 7001",
+      "active": true,
+      "showcase": false
+    },
+    {
+      "$type": "com.linkedin.voyager.entities.shared.MiniCompany",
+      "entityUrn": "urn:li:fs_miniCompany:7002",
+      "universalName": "entreprise-fictive-7002",
+      "name": "Entreprise fictive 7002",
+      "active": true,
+      "showcase": false
+    },
+    {
+      "$type": "com.linkedin.voyager.entities.shared.MiniCompany",
+      "entityUrn": "urn:li:fs_miniCompany:7003",
+      "universalName": "entreprise-fictive-7003",
+      "name": "Entreprise fictive 7003",
+      "active": true,
+      "showcase": false
+    },
+    {
+      "$type": "com.linkedin.voyager.entities.shared.MiniCompany",
+      "entityUrn": "urn:li:fs_miniCompany:7004",
+      "universalName": "entreprise-fictive-7004",
+      "name": "Entreprise fictive 7004",
+      "active": true,
+      "showcase": false
+    },
+    {
+      "$type": "com.linkedin.voyager.entities.shared.MiniCompany",
+      "entityUrn": "urn:li:fs_miniCompany:7005",
+      "universalName": "entreprise-fictive-7005",
+      "name": "Entreprise fictive 7005",
+      "active": true,
+      "showcase": false
+    },
+    {
+      "$type": "com.linkedin.voyager.entities.shared.MiniCompany",
+      "entityUrn": "urn:li:fs_miniCompany:7006",
+      "universalName": "entreprise-fictive-7006",
+      "name": "Entreprise fictive 7006",
+      "active": true,
+      "showcase": false
+    },
+    {
+      "$type": "com.linkedin.voyager.identity.profile.Position",
+      "entityUrn": "urn:li:fs_position:(PROFIL-FICTIF-B,101)",
+      "title": "Poste fictif 1",
+      "timePeriod": {
+        "startDate": {
+          "month": 3,
+          "year": 2023,
+          "$type": "com.linkedin.common.Date"
+        },
+        "$type": "com.linkedin.voyager.common.DateRange"
+      },
+      "companyUrn": "urn:li:fs_miniCompany:7004",
+      "companyName": "Entreprise fictive 7004",
+      "company": {
+        "$type": "com.linkedin.voyager.identity.profile.PositionCompany",
+        "employeeCountRange": {
+          "start": 11,
+          "end": 50,
+          "$type": "com.linkedin.voyager.identity.profile.EmployeeCountRange"
+        },
+        "*miniCompany": "urn:li:fs_miniCompany:7004"
+      }
+    },
+    {
+      "$type": "com.linkedin.voyager.identity.profile.Position",
+      "entityUrn": "urn:li:fs_position:(PROFIL-FICTIF-B,102)",
+      "title": "Poste fictif 2",
+      "timePeriod": {
+        "endDate": {
+          "month": 12,
+          "year": 2017,
+          "$type": "com.linkedin.common.Date"
+        },
+        "startDate": {
+          "month": 11,
+          "year": 2012,
+          "$type": "com.linkedin.common.Date"
+        },
+        "$type": "com.linkedin.voyager.common.DateRange"
+      },
+      "companyUrn": "urn:li:fs_miniCompany:7001",
+      "companyName": "Entreprise fictive 7001",
+      "company": {
+        "$type": "com.linkedin.voyager.identity.profile.PositionCompany",
+        "employeeCountRange": {
+          "start": 11,
+          "end": 50,
+          "$type": "com.linkedin.voyager.identity.profile.EmployeeCountRange"
+        },
+        "*miniCompany": "urn:li:fs_miniCompany:7001"
+      }
+    },
+    {
+      "$type": "com.linkedin.voyager.identity.profile.Position",
+      "entityUrn": "urn:li:fs_position:(PROFIL-FICTIF-B,103)",
+      "title": "Poste fictif 3",
+      "timePeriod": {
+        "endDate": {
+          "month": 5,
+          "year": 2010,
+          "$type": "com.linkedin.common.Date"
+        },
+        "startDate": {
+          "month": 5,
+          "year": 2006,
+          "$type": "com.linkedin.common.Date"
+        },
+        "$type": "com.linkedin.voyager.common.DateRange"
+      },
+      "companyUrn": "urn:li:fs_miniCompany:7002",
+      "companyName": "Entreprise fictive 7002",
+      "company": {
+        "$type": "com.linkedin.voyager.identity.profile.PositionCompany",
+        "employeeCountRange": {
+          "start": 10001,
+          "$type": "com.linkedin.voyager.identity.profile.EmployeeCountRange"
+        },
+        "*miniCompany": "urn:li:fs_miniCompany:7002"
+      }
+    },
+    {
+      "$type": "com.linkedin.voyager.identity.profile.Position",
+      "entityUrn": "urn:li:fs_position:(PROFIL-FICTIF-B,104)",
+      "title": "Poste fictif 4",
+      "timePeriod": {
+        "endDate": {
+          "month": 5,
+          "year": 2006,
+          "$type": "com.linkedin.common.Date"
+        },
+        "startDate": {
+          "month": 12,
+          "year": 2004,
+          "$type": "com.linkedin.common.Date"
+        },
+        "$type": "com.linkedin.voyager.common.DateRange"
+      },
+      "companyUrn": "urn:li:fs_miniCompany:7006",
+      "companyName": "Entreprise fictive 7006",
+      "company": {
+        "$type": "com.linkedin.voyager.identity.profile.PositionCompany",
+        "employeeCountRange": {
+          "start": 51,
+          "end": 200,
+          "$type": "com.linkedin.voyager.identity.profile.EmployeeCountRange"
+        },
+        "*miniCompany": "urn:li:fs_miniCompany:7006"
+      }
+    },
+    {
+      "$type": "com.linkedin.voyager.identity.profile.Position",
+      "entityUrn": "urn:li:fs_position:(PROFIL-FICTIF-B,105)",
+      "title": "Poste fictif 5",
+      "timePeriod": {
+        "endDate": {
+          "month": 12,
+          "year": 2019,
+          "$type": "com.linkedin.common.Date"
+        },
+        "startDate": {
+          "month": 1,
+          "year": 2018,
+          "$type": "com.linkedin.common.Date"
+        },
+        "$type": "com.linkedin.voyager.common.DateRange"
+      },
+      "companyUrn": "urn:li:fs_miniCompany:7001",
+      "companyName": "Entreprise fictive 7001",
+      "company": {
+        "$type": "com.linkedin.voyager.identity.profile.PositionCompany",
+        "employeeCountRange": {
+          "start": 11,
+          "end": 50,
+          "$type": "com.linkedin.voyager.identity.profile.EmployeeCountRange"
+        },
+        "*miniCompany": "urn:li:fs_miniCompany:7001"
+      }
+    },
+    {
+      "$type": "com.linkedin.voyager.identity.profile.Position",
+      "entityUrn": "urn:li:fs_position:(PROFIL-FICTIF-B,106)",
+      "title": "Poste fictif 6",
+      "timePeriod": {
+        "endDate": {
+          "month": 6,
+          "year": 2022,
+          "$type": "com.linkedin.common.Date"
+        },
+        "startDate": {
+          "month": 1,
+          "year": 2020,
+          "$type": "com.linkedin.common.Date"
+        },
+        "$type": "com.linkedin.voyager.common.DateRange"
+      },
+      "companyUrn": "urn:li:fs_miniCompany:7001",
+      "companyName": "Entreprise fictive 7001",
+      "company": {
+        "$type": "com.linkedin.voyager.identity.profile.PositionCompany",
+        "employeeCountRange": {
+          "start": 11,
+          "end": 50,
+          "$type": "com.linkedin.voyager.identity.profile.EmployeeCountRange"
+        },
+        "*miniCompany": "urn:li:fs_miniCompany:7001"
+      }
+    },
+    {
+      "$type": "com.linkedin.voyager.identity.profile.Position",
+      "entityUrn": "urn:li:fs_position:(PROFIL-FICTIF-B,107)",
+      "title": "Poste fictif 7",
+      "timePeriod": {
+        "endDate": {
+          "month": 6,
+          "year": 2011,
+          "$type": "com.linkedin.common.Date"
+        },
+        "startDate": {
+          "month": 1,
+          "year": 2011,
+          "$type": "com.linkedin.common.Date"
+        },
+        "$type": "com.linkedin.voyager.common.DateRange"
+      },
+      "companyUrn": "urn:li:fs_miniCompany:7005",
+      "companyName": "Entreprise fictive 7005",
+      "company": {
+        "$type": "com.linkedin.voyager.identity.profile.PositionCompany",
+        "employeeCountRange": {
+          "start": 201,
+          "end": 500,
+          "$type": "com.linkedin.voyager.identity.profile.EmployeeCountRange"
+        },
+        "*miniCompany": "urn:li:fs_miniCompany:7005"
+      }
+    },
+    {
+      "$type": "com.linkedin.voyager.identity.profile.Position",
+      "entityUrn": "urn:li:fs_position:(PROFIL-FICTIF-B,108)",
+      "title": "Poste fictif 8",
+      "timePeriod": {
+        "endDate": {
+          "month": 7,
+          "year": 2012,
+          "$type": "com.linkedin.common.Date"
+        },
+        "startDate": {
+          "month": 10,
+          "year": 2011,
+          "$type": "com.linkedin.common.Date"
+        },
+        "$type": "com.linkedin.voyager.common.DateRange"
+      },
+      "companyName": "Activite fictive 8"
+    },
+    {
+      "$type": "com.linkedin.voyager.identity.profile.Position",
+      "entityUrn": "urn:li:fs_position:(PROFIL-FICTIF-B,109)",
+      "title": "Poste fictif 9",
+      "timePeriod": {
+        "endDate": {
+          "month": 12,
+          "year": 2004,
+          "$type": "com.linkedin.common.Date"
+        },
+        "startDate": {
+          "month": 3,
+          "year": 2003,
+          "$type": "com.linkedin.common.Date"
+        },
+        "$type": "com.linkedin.voyager.common.DateRange"
+      },
+      "companyUrn": "urn:li:fs_miniCompany:7003",
+      "companyName": "Entreprise fictive 7003",
+      "company": {
+        "$type": "com.linkedin.voyager.identity.profile.PositionCompany",
+        "employeeCountRange": {
+          "start": 5001,
+          "end": 10000,
+          "$type": "com.linkedin.voyager.identity.profile.EmployeeCountRange"
+        },
+        "*miniCompany": "urn:li:fs_miniCompany:7003"
+      }
+    }
+  ]
+}

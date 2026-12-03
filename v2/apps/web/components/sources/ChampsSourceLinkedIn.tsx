@@ -1,6 +1,6 @@
 'use client';
 
-import { EXCLUSIONS_INTITULE_PAR_DEFAUT } from '@jay-reach/core';
+import { CATEGORIES_TAILLE, EXCLUSIONS_INTITULE_PAR_DEFAUT, lireReglageTaille, MIN_COMMERCIAUX_MAX, type CategorieTaille } from '@jay-reach/core';
 import { Champ } from '../ui';
 import { CaseACocher } from './CaseACocher';
 
@@ -24,6 +24,9 @@ export interface EtatChampsLinkedIn {
   /** Filtre d'intitulé (issue #164), commun aux cinq types : saisi en texte, stocké en liste. */
   readonly intitulesExclus: string;
   readonly intitulesObligatoires: string;
+  /** Réglage « taille d'entreprise » : catégories cochées, et minimum de commerciaux saisi (vide = aucun). */
+  readonly taillesCategories: readonly CategorieTaille[];
+  readonly minCommerciaux: string;
 }
 
 function listeVersTexte(v: unknown): string {
@@ -63,6 +66,8 @@ export function etatChampsLinkedInDepuisConfig(config: Record<string, unknown> =
       ? listeVersTexte(exclusions.intitulesExclus)
       : exclusDefaut,
     intitulesObligatoires: listeVersTexte(exclusions.intitulesObligatoires),
+    taillesCategories: lireReglageTaille(config)?.categories ?? [],
+    minCommerciaux: String(lireReglageTaille(config)?.minCommerciaux ?? ''),
   };
 }
 
@@ -78,6 +83,30 @@ function exclusionsDe(etat: EtatChampsLinkedIn): Record<string, unknown> {
   return { exclusions: { intitulesExclus, intitulesObligatoires } };
 }
 
+/** Le minimum de commerciaux saisi est-il inexploitable ? Vide = aucun minimum (valide) ; sinon un entier entre 0 et la borne du serveur. */
+export function minCommerciauxInvalide(saisie: string): boolean {
+  const s = saisie.trim();
+  if (s === '') return false;
+  if (!/^\d+$/.test(s)) return true;
+  const n = Number(s);
+  return !Number.isSafeInteger(n) || n > MIN_COMMERCIAUX_MAX;
+}
+
+/**
+ * Le réglage `taille` de la `config`, commun aux cinq types. Omis quand aucun critère n'est posé :
+ * les quatre catégories cochées ne filtrent rien (elles valent « toutes »), et un minimum vide,
+ * nul ou non entier vaut « aucun minimum » (jamais 0 en base : le schéma exige 1 au moins).
+ */
+function tailleDe(etat: EtatChampsLinkedIn): Record<string, unknown> {
+  const categories = CATEGORIES_TAILLE.filter((c) => etat.taillesCategories.includes(c));
+  const saisie = etat.minCommerciaux.trim();
+  const minimum = /^\d+$/.test(saisie) ? Number(saisie) : 0;
+  const reglage: { categories?: CategorieTaille[]; minCommerciaux?: number } = {};
+  if (categories.length > 0 && categories.length < CATEGORIES_TAILLE.length) reglage.categories = categories;
+  if (minimum >= 1) reglage.minCommerciaux = minimum;
+  return Object.keys(reglage).length === 0 ? {} : { taille: reglage };
+}
+
 /** Construit la `config` envoyée à `creerSource`/`modifierSource` (schémas `configLinkedIn*`, `packages/core/src/fonctions/sources.ts`) : uniquement les clés du sous-type choisi, jamais celles des trois autres. */
 export function construireConfigLinkedIn(providerId: TypeLinkedIn, etat: EtatChampsLinkedIn): Record<string, unknown> {
   switch (providerId) {
@@ -86,7 +115,7 @@ export function construireConfigLinkedIn(providerId: TypeLinkedIn, etat: EtatCha
       if (etat.garderCommente) garder.push('commente');
       if (etat.garderReagi) garder.push('reagi');
       // Ni compte ni cadence : l'exécution est côté serveur, le post suffit.
-      return { urlPost: etat.urlPost, garder, ...exclusionsDe(etat), ...(etat.personaId ? { personaId: etat.personaId } : {}) };
+      return { urlPost: etat.urlPost, garder, ...exclusionsDe(etat), ...tailleDe(etat), ...(etat.personaId ? { personaId: etat.personaId } : {}) };
     }
     case 'linkedin_competitor_posts': {
       // Mêmes besoins que le post : c'est le même collecteur d'engageurs derrière, seule la
@@ -97,7 +126,7 @@ export function construireConfigLinkedIn(providerId: TypeLinkedIn, etat: EtatCha
       return {
         pagesConcurrentes: texteVersListe(etat.pagesConcurrentes),
         garder,
-        ...exclusionsDe(etat),
+        ...exclusionsDe(etat), ...tailleDe(etat),
         ...(etat.personaId ? { personaId: etat.personaId } : {}),
       };
     }
@@ -109,16 +138,16 @@ export function construireConfigLinkedIn(providerId: TypeLinkedIn, etat: EtatCha
       return {
         profilsCreateurs: texteVersListe(etat.profilsCreateurs),
         garder,
-        ...exclusionsDe(etat),
+        ...exclusionsDe(etat), ...tailleDe(etat),
         ...(etat.personaId ? { personaId: etat.personaId } : {}),
       };
     }
     case 'linkedin_keywords':
       // Même collecteur côté serveur : ni compte ni cadence, des mots-clés et le persona.
-      return { sujets: texteVersListe(etat.sujets), ...exclusionsDe(etat), ...(etat.personaId ? { personaId: etat.personaId } : {}) };
+      return { sujets: texteVersListe(etat.sujets), ...exclusionsDe(etat), ...tailleDe(etat), ...(etat.personaId ? { personaId: etat.personaId } : {}) };
     case 'linkedin_job_change':
       // Aucun réglage propre : la source relit les contacts déjà connus, au rythme des plafonds.
-      return { ...exclusionsDe(etat), ...(etat.personaId ? { personaId: etat.personaId } : {}) };
+      return { ...exclusionsDe(etat), ...tailleDe(etat), ...(etat.personaId ? { personaId: etat.personaId } : {}) };
   }
 }
 
@@ -169,6 +198,15 @@ export interface ChampsSourceLinkedInLibelles {
   readonly excludedTitlesHint: string;
   readonly requiredTitles: string;
   readonly requiredTitlesHint: string;
+  /** Réglage « taille d'entreprise » : absent, la section n'est pas affichée (l'assistant de création ne la porte pas). */
+  readonly taille?: {
+    readonly titre: string;
+    readonly categories: Readonly<Record<CategorieTaille, string>>;
+    readonly minCommerciaux: string;
+    /** Message affiché sous le champ quand le minimum saisi n'est pas un entier positif. */
+    readonly minCommerciauxInvalide: string;
+    readonly aide: string;
+  };
   /** Seulement si `personas` est fourni (campagne à plusieurs personas). */
   readonly persona?: string;
   readonly personaChoisir?: string;
@@ -278,6 +316,50 @@ export function ChampsSourceLinkedIn({
     </div>
   );
 
+  const libTaille = libelles.taille;
+  const idAideTaille = `${idPrefix}-taille-aide`;
+  const idErreurTaille = `${idPrefix}-taille-erreur`;
+  const minInvalide = minCommerciauxInvalide(etat.minCommerciaux);
+  const reglageTaille = libTaille ? (
+    <div className="jr-bloc-filtre">
+      <span className="jr-libelle">{libTaille.titre}</span>
+      {CATEGORIES_TAILLE.map((c) => (
+        <CaseACocher
+          key={c}
+          coche={etat.taillesCategories.includes(c)}
+          onChange={(v) =>
+            onChange({
+              taillesCategories: v ? [...etat.taillesCategories, c] : etat.taillesCategories.filter((x) => x !== c),
+            })
+          }
+        >
+          {libTaille.categories[c]}
+        </CaseACocher>
+      ))}
+      <Champ libelle={libTaille.minCommerciaux} id={`${idPrefix}-taille-min`}>
+        <input
+          id={`${idPrefix}-taille-min`}
+          name="minCommerciaux"
+          type="text"
+          inputMode="numeric"
+          value={etat.minCommerciaux}
+          onChange={(e) => onChange({ minCommerciaux: e.target.value })}
+          disabled={disabled}
+          aria-invalid={minInvalide || undefined}
+          aria-describedby={minInvalide ? `${idAideTaille} ${idErreurTaille}` : idAideTaille}
+        />
+      </Champ>
+      {minInvalide && (
+        <p className="jr-aide-erreur" id={idErreurTaille} role="alert">
+          {libTaille.minCommerciauxInvalide}
+        </p>
+      )}
+      <p className="jr-aide" id={idAideTaille}>
+        {libTaille.aide}
+      </p>
+    </div>
+  ) : null;
+
   return (
     <>
       {providerId === 'linkedin_post_engagers' && (
@@ -295,6 +377,7 @@ export function ChampsSourceLinkedIn({
           {quiGarder}
           <p className="jr-aide">{libelles.postOneCampaign}</p>
           {filtreIntitule}
+{reglageTaille}
           {choixPersona}
         </>
       )}
@@ -313,6 +396,7 @@ export function ChampsSourceLinkedIn({
           <p className="jr-aide">{libelles.competitorPagesHint}</p>
           {quiGarder}
           {filtreIntitule}
+{reglageTaille}
           {choixPersona}
         </>
       )}
@@ -331,6 +415,7 @@ export function ChampsSourceLinkedIn({
           <p className="jr-aide">{libelles.creatorProfilesHint}</p>
           {quiGarder}
           {filtreIntitule}
+{reglageTaille}
           {choixPersona}
         </>
       )}
@@ -348,6 +433,7 @@ export function ChampsSourceLinkedIn({
           </Champ>
           <p className="jr-aide">{libelles.topicsHint}</p>
           {filtreIntitule}
+{reglageTaille}
           {choixPersona}
         </>
       )}
@@ -355,6 +441,7 @@ export function ChampsSourceLinkedIn({
         <>
           <p className="jr-aide">{libelles.jobChangeHint}</p>
           {filtreIntitule}
+{reglageTaille}
           {choixPersona}
         </>
       )}

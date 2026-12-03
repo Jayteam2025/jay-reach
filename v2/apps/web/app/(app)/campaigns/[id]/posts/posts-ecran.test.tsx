@@ -80,6 +80,7 @@ const RETENUES: RetenuesParPost = {
   aUneSourceDePost: true,
   enAttenteDeValidation: 47,
   postInexploitable: 0,
+  enAttenteDeTaille: 0,
 };
 
 /** L'apostrophe des libellés français sort échappée du rendu statique. */
@@ -127,6 +128,19 @@ describe('la barre et les lignes ne se contredisent pas', () => {
     expect(html).toContain('posts attendent votre relecture');
     expect(html).toContain('Tout valider (2)');
     expect(html).toMatch(/<button[^>]*>Valider<\/button>/);
+  });
+});
+
+describe('les personnes en attente de la mesure de taille', () => {
+  it('sont comptees dans « Personnes retenues », meme quand la campagne ne nomme aucun post', async () => {
+    etat.retenues = { ...RETENUES, nommeUnPost: false, enAttenteDeTaille: 3 };
+    const html = await rendre();
+    expect(html).toContain(fr.campagne.posts.retenues.titre);
+    expect(html).toContain('3 personnes attendent la mesure de la taille de leur entreprise');
+  });
+
+  it('ne disent rien quand personne attend', async () => {
+    expect(await rendre()).not.toContain('la mesure de la taille');
   });
 });
 

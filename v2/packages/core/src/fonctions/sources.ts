@@ -28,6 +28,7 @@ import type { Contexte } from './contexte.js';
 import { exiger, valider, ErreurIntrouvable, ErreurEntree } from './contexte.js';
 import { ecrireEvenement } from '../journal.js';
 import { lireReglages } from './plafonds.js';
+import { reglageTaille } from './taille-entreprise.js';
 import { sourcesNonScorables, type MotifNonScorable } from './scorabilite.js';
 import { LONGUEUR_MIN_CONSIGNE_NOTATION, sqlEstSourceOffres, TYPES_LINKEDIN_COLLECTES } from './sources-offres.js';
 
@@ -244,6 +245,7 @@ export const configLinkedInPost = z
     /** Présent seulement si la campagne porte plusieurs personas (obligatoire alors, vérifié par `creerSource`). */
     personaId: z.string().min(1).optional(),
     exclusions: exclusionsSource.optional(),
+    taille: reglageTaille.optional(),
   })
   .strict();
 export type ConfigLinkedInPost = z.infer<typeof configLinkedInPost>;
@@ -267,6 +269,7 @@ export const configLinkedInConcurrent = z
     /** Présent seulement si la campagne porte plusieurs personas (obligatoire alors, vérifié par `creerSource`). */
     personaId: z.string().min(1).optional(),
     exclusions: exclusionsSource.optional(),
+    taille: reglageTaille.optional(),
   })
   .strict();
 export type ConfigLinkedInConcurrent = z.infer<typeof configLinkedInConcurrent>;
@@ -283,6 +286,7 @@ export const configLinkedInCreateur = z
     /** Présent seulement si la campagne porte plusieurs personas (obligatoire alors, vérifié par `creerSource`). */
     personaId: z.string().min(1).optional(),
     exclusions: exclusionsSource.optional(),
+    taille: reglageTaille.optional(),
   })
   .strict();
 export type ConfigLinkedInCreateur = z.infer<typeof configLinkedInCreateur>;
@@ -299,6 +303,7 @@ export const configLinkedInMotsCles = z
     /** Présent seulement si la campagne porte plusieurs personas (obligatoire alors, vérifié par `creerSource`). */
     personaId: z.string().min(1).optional(),
     exclusions: exclusionsSource.optional(),
+    taille: reglageTaille.optional(),
   })
   .strict();
 export type ConfigLinkedInMotsCles = z.infer<typeof configLinkedInMotsCles>;
@@ -317,6 +322,7 @@ export const configLinkedInChangementPoste = z
     /** Présent seulement si la campagne porte plusieurs personas (obligatoire alors, vérifié par `creerSource`). */
     personaId: z.string().min(1).optional(),
     exclusions: exclusionsSource.optional(),
+    taille: reglageTaille.optional(),
   })
   .strict();
 export type ConfigLinkedInChangementPoste = z.infer<typeof configLinkedInChangementPoste>;

@@ -90,8 +90,9 @@ function qsFiltres(args: {
 
 export default async function ContactsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const ctx = await contexteCourant();
-  const [t, tMotifs, sp, campagnesRes, reglages] = await Promise.all([
+  const [t, tCampagne, tMotifs, sp, campagnesRes, reglages] = await Promise.all([
     getTranslations('contacts'),
+    getTranslations('campagne'),
     getTranslations('motifsPause'),
     searchParams,
     listerCampagnesPourFiltre(ctx),
@@ -325,6 +326,14 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
                 colonneAction: t('columns.status'),
                 emailVerifie: t('email.verified'),
                 emailATrouver: t('email.toFind'),
+                taille: {
+                  tpe: tCampagne('fiche.company.category.tpe'),
+                  pme: tCampagne('fiche.company.category.pme'),
+                  eti: tCampagne('fiche.company.category.eti'),
+                  grand_compte: tCampagne('fiche.company.category.grand_compte'),
+                },
+                trancheTaille: (min: number, max: number | null) =>
+                  max === null ? tCampagne('fiche.company.rangeOpen', { min }) : tCampagne('fiche.company.range', { min, max }),
                 sansEtape: t('noStep'),
                 statut: libellesStatut,
                 chercherEmail: t('actions.enrich'),
