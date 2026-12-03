@@ -1,0 +1,210 @@
+/**
+ * Ajout manuel de leads, tache 4 : L'ENCHAINEMENT des decisions du passage (budget, session, 404, nom, ordre des
+ * ecritures d'un post). Le pool est factice : le SQL reel (fiche selectionnee, signal, inscription, tick) se prouve
+ * dans `test/pg-verify/ajout-manuel-linkedin.mjs`.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Pool } from 'pg';
+import type { Pilote } from '../linkedin/navigateur.js';
+
+const m = vi.hoisted(() => ({
+  verrou: vi.fn(),
+  tracerResolution: vi.fn(),
+  tracerTaille: vi.fn(),
+  inscrire: vi.fn(),
+  session: { v: { etat: 'active', ipAttendue: '1.2.3.4' } as { etat: string; ipAttendue: string } | null },
+  visites: { v: 0 },
+  plafond: { v: 100 },
+  lireProfil: vi.fn(),
+  resoudre: vi.fn(),
+  employeur: vi.fn(),
+}));
+
+vi.mock('@jay-reach/core', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@jay-reach/core')>();
+  return {
+    ...original,
+    prendreVerrouLinkedIn: m.verrou,
+    tracerResolutionProfil: m.tracerResolution,
+    tracerTailleManuelle: m.tracerTaille,
+    inscrireAvecGarde: m.inscrire,
+    sourceManuelleDeCampagne: vi.fn(async () => ({ sourceId: 'src-manuelle', listId: 'liste-manuelle' })),
+    lireSessionLinkedIn: vi.fn(async () => m.session.v),
+    lireHeuresEnvoiLinkedIn: vi.fn(async () => ({ fuseau: 'Europe/Paris', debutHeure: 9, finHeure: 18 })),
+    lirePlafondLinkedIn: vi.fn(async (_c: unknown, cle: string) => (cle === 'linkedin_visites_profil_par_semaine' ? m.plafond.v : 60)),
+    compterVisitesProfilLinkedIn: vi.fn(async () => m.visites.v),
+    compterRequetesLinkedIn: vi.fn(async () => 0),
+    contactDuLead: vi.fn(async () => 'contact-neuf'),
+    plafondDuJour: vi.fn(async () => 28),
+  };
+});
+vi.mock('../linkedin/controle-sortie.js', () => ({ controlerSortie: vi.fn(async () => ({ ok: true })) }));
+vi.mock('../linkedin/profils.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../linkedin/profils.js')>()),
+  lireProfil: m.lireProfil,
+  resoudreNomPublic: m.resoudre,
+}));
+vi.mock('../linkedin/taille-entreprise.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../linkedin/taille-entreprise.js')>()),
+  releverEmployeur: m.employeur,
+}));
+
+import { RESERVE_VISITES_AJOUT_MANUEL, separerNom, traiterAjoutManuelLinkedIn, type DependancesAjoutManuel } from './ajout-manuel-linkedin.js';
+
+const ORG = 'org-1';
+const MAINTENANT = new Date('2026-12-08T10:00:00Z');
+type Ligne = Record<string, unknown>;
+const demande = (i: number, o: Partial<Ligne> = {}): Ligne => ({
+  id: `d${i}`, campaign_id: 'camp', contact_id: `c${i}`, list_id: null,
+  linkedin_url: `https://www.linkedin.com/in/personne-${i}`, post_url: null, lire_profil: true, ...o,
+});
+
+function monde(demandes: Ligne[], opts: { refus?: string } = {}) {
+  const tags: string[] = [];
+  const sqls: string[] = [];
+  const parametres: Record<string, unknown[]> = {};
+  const query = vi.fn(async (sql: string, params?: unknown[]) => {
+    const tag = /insert into linkedin_posts/.test(sql) ? 'FICHE' : /insert into signals/.test(sql) ? 'SIGNAL' : /update signals set linkedin_post_id/.test(sql) ? 'RATTACHER' : (/jr:(\w+)/.exec(sql)?.[1] ?? '');
+    tags.push(tag);
+    sqls.push(sql);
+    parametres[tag] = params ?? [];
+    if (tag === 'ajout_manuel_demandes') return { rows: demandes, rowCount: demandes.length };
+    if (tag === 'ajout_manuel_contact') return { rows: [{ id: params?.[0], linkedin_url: 'https://www.linkedin.com/in/x' }], rowCount: 1 };
+    if (tag === 'ajout_manuel_liste') return { rows: [{}], rowCount: 1 };
+    if (tag === 'FICHE') return { rows: [{ id: 'fiche-1', nouvelle: true }], rowCount: 1 };
+    if (tag === 'SIGNAL') return { rows: [{ id: 'signal-1' }], rowCount: 1 };
+    return { rows: [], rowCount: 0 };
+  });
+  const pool: Pool = Object.assign(Object.create(Pool.prototype), {
+    query,
+    connect: async () => ({ query: async (s: string, p?: unknown[]) => query(s, p), release: () => undefined }),
+  });
+  m.inscrire.mockImplementation(async () => (opts.refus ? { inscrit: false, motif: opts.refus } : { inscrit: true, enrollmentId: 'e1' }));
+  return { pool, tags, sqls, parametres };
+}
+
+function pilote(): Pilote {
+  return {
+    aller: vi.fn(async () => undefined), url: vi.fn(async () => 'https://www.linkedin.com/feed/'),
+    saisir: vi.fn(async () => undefined), presserEntree: vi.fn(async () => undefined), texte: vi.fn(async () => ''),
+    attendre: vi.fn(async () => false), effacerCookies: vi.fn(async () => undefined), fermer: vi.fn(async () => undefined),
+    requete: vi.fn(async () => ({ statut: 200, corps: '' })),
+  };
+}
+function dependances(pool: Pool, p: Pilote): DependancesAjoutManuel {
+  return {
+    pool, env: { JAY_REACH_LINKEDIN: '1' }, ouvrirNavigateur: vi.fn(async () => p), releverSortie: vi.fn(async () => ({ ip: '1.2.3.4' })),
+    pause: vi.fn(async () => undefined), maintenant: () => MAINTENANT,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  m.verrou.mockResolvedValue(true);
+  m.session.v = { etat: 'active', ipAttendue: '1.2.3.4' };
+  m.visites.v = 0;
+  m.plafond.v = 100;
+  m.lireProfil.mockResolvedValue({ nom: 'Jean Test Exemple', intitule: 'Directeur commercial' });
+  m.resoudre.mockResolvedValue('jean-test');
+  m.employeur.mockResolvedValue({ inconnue: 'sans_poste_en_cours' });
+});
+
+describe('separerNom', () => {
+  it('premier mot = prenom, le reste = nom', () => {
+    expect(separerNom('Jean Test Exemple')).toEqual({ prenom: 'Jean', nom: 'Test Exemple' });
+    expect(separerNom('  Jean ')).toEqual({ prenom: 'Jean', nom: null });
+    expect(separerNom('')).toEqual({ prenom: null, nom: null });
+  });
+});
+
+describe('traiterAjoutManuelLinkedIn', () => {
+  it('budget epuise : zero lecture, la demande n est pas touchee', async () => {
+    m.visites.v = 100 - RESERVE_VISITES_AJOUT_MANUEL - 1; // visites + 2 > plafond - reserve
+    const { pool, tags } = monde([demande(1)]);
+    const p = pilote();
+    const d = dependances(pool, p);
+    const b = await traiterAjoutManuelLinkedIn(d, { organizationId: ORG });
+    expect(m.lireProfil).not.toHaveBeenCalled();
+    expect(d.ouvrirNavigateur).not.toHaveBeenCalled();
+    expect(tags).not.toContain('ajout_manuel_fermer');
+    expect(b).toMatchObject({ inscrits: 0, echecs: 0, reportees: 1 });
+  });
+
+  it('budget juste suffisant (visites + 2 == plafond - reserve) : la lecture part', async () => {
+    m.visites.v = 100 - RESERVE_VISITES_AJOUT_MANUEL - 2;
+    const { pool } = monde([demande(1)]);
+    await traiterAjoutManuelLinkedIn(dependances(pool, pilote()), { organizationId: ORG });
+    expect(m.lireProfil).toHaveBeenCalledTimes(1);
+  });
+
+  it('profil 404 : echec / profil_introuvable, le passage continue', async () => {
+    m.lireProfil.mockResolvedValueOnce(null);
+    const { pool, parametres } = monde([demande(1), demande(2)]);
+    const b = await traiterAjoutManuelLinkedIn(dependances(pool, pilote()), { organizationId: ORG });
+    expect(b).toMatchObject({ echecs: 1, inscrits: 1 });
+    expect(m.lireProfil).toHaveBeenCalledTimes(2);
+    expect(parametres.ajout_manuel_fermer).toEqual([ORG, 'd2', 'inscrit', null]);
+  });
+
+  it('echec de la premiere : motif profil_introuvable', async () => {
+    m.lireProfil.mockResolvedValueOnce(null);
+    const { pool, parametres } = monde([demande(1)]);
+    await traiterAjoutManuelLinkedIn(dependances(pool, pilote()), { organizationId: ORG });
+    expect(parametres.ajout_manuel_fermer).toEqual([ORG, 'd1', 'echec', 'profil_introuvable']);
+  });
+
+  it('nom « Jean Test Exemple » : prenom Jean, nom « Test Exemple », complete sans ecraser', async () => {
+    const { pool, parametres, sqls } = monde([demande(1)]);
+    await traiterAjoutManuelLinkedIn(dependances(pool, pilote()), { organizationId: ORG });
+    expect(parametres.ajout_manuel_completer).toEqual([ORG, 'c1', 'Jean', 'Test Exemple', 'Directeur commercial']);
+    const sql = sqls.find((s) => s.includes('jr:ajout_manuel_completer')) ?? '';
+    expect(sql).toMatch(/case when btrim\(coalesce\(first_name/);
+  });
+
+  it('session absente : le passage de lecture s arrete, la demande reste en attente avec le motif', async () => {
+    m.session.v = null;
+    const { pool, tags, parametres } = monde([demande(1), demande(2)]);
+    const d = dependances(pool, pilote());
+    const b = await traiterAjoutManuelLinkedIn(d, { organizationId: ORG });
+    expect(d.ouvrirNavigateur).not.toHaveBeenCalled();
+    expect(m.lireProfil).not.toHaveBeenCalled();
+    expect(tags).not.toContain('ajout_manuel_fermer');
+    expect(tags.filter((t) => t === 'ajout_manuel_session_absente')).toHaveLength(2);
+    expect(parametres.ajout_manuel_session_absente).toEqual([ORG, 'd2']);
+    expect(b).toMatchObject({ echecs: 0, reportees: 2 });
+  });
+
+  it('post joint : fiche, signal, rattachement, puis inscription avec signalId', async () => {
+    const { pool, tags } = monde([demande(1, { lire_profil: false, post_url: 'https://www.linkedin.com/posts/fictif-1_x-activity-1-abc' })]);
+    const b = await traiterAjoutManuelLinkedIn(dependances(pool, pilote()), { organizationId: ORG });
+    const ordre = tags.filter((t) => ['FICHE', 'SIGNAL', 'RATTACHER', 'ajout_manuel_fermer'].includes(t));
+    expect(ordre).toEqual(['FICHE', 'SIGNAL', 'RATTACHER', 'ajout_manuel_fermer']);
+    expect(m.inscrire).toHaveBeenCalledWith(expect.anything(), { organisationId: ORG, campagneId: 'camp', contactId: 'c1', listId: 'liste-manuelle', signalId: 'signal-1' });
+    expect(b.inscrits).toBe(1);
+  });
+
+  it('la garde refuse : la demande passe refuse avec son motif, le point de reprise est defait', async () => {
+    const { pool, tags, parametres } = monde([demande(1, { lire_profil: false, post_url: 'https://www.linkedin.com/posts/fictif-1_x-activity-1-abc' })], { refus: 'exclusion' });
+    const b = await traiterAjoutManuelLinkedIn(dependances(pool, pilote()), { organizationId: ORG });
+    expect(parametres.ajout_manuel_fermer).toEqual([ORG, 'd1', 'refuse', 'exclusion']);
+    expect(tags.join(' ')).not.toMatch(/errur/);
+    expect(b).toMatchObject({ refuses: 1, inscrits: 0 });
+  });
+
+  it('un post seul n ouvre jamais le navigateur, meme session absente', async () => {
+    m.session.v = null;
+    const { pool } = monde([demande(1, { lire_profil: false, post_url: 'https://www.linkedin.com/posts/fictif-1_x-activity-1-abc' })]);
+    const d = dependances(pool, pilote());
+    const b = await traiterAjoutManuelLinkedIn(d, { organizationId: ORG });
+    expect(d.ouvrirNavigateur).not.toHaveBeenCalled();
+    expect(b.inscrits).toBe(1);
+  });
+
+  it('donnee refusee par la base (23505) : echec lisible sans SQL, le passage continue', async () => {
+    const { pool, parametres } = monde([demande(1), demande(2)]);
+    m.inscrire.mockRejectedValueOnce(Object.assign(new Error('duplicate key value violates unique constraint "x"'), { code: '23505' }));
+    const b = await traiterAjoutManuelLinkedIn(dependances(pool, pilote()), { organizationId: ORG });
+    expect(b).toMatchObject({ echecs: 1, inscrits: 1 });
+    expect(JSON.stringify(parametres)).not.toMatch(/duplicate key/);
+  });
+});

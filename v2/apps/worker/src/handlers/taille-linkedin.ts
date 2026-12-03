@@ -36,6 +36,7 @@ import {
   tracerResolutionProfil,
   TENTATIVES_MAX_TAILLE,
   type Contexte,
+  type Executeur,
   type ReglageTaille,
   type Sortie,
 } from '@jay-reach/core';
@@ -274,7 +275,7 @@ type CompteMesure = {
 };
 
 /** Le compte de l'entreprise dans l'organisation, avec : sa mesure est-elle encore valable (moins de 90 jours, comptage lu) ? */
-async function lireCompteDeLEntreprise(pool: Pool, org: string, companyId: string): Promise<CompteMesure | null> {
+export async function lireCompteDeLEntreprise(pool: Executeur, org: string, companyId: string): Promise<CompteMesure | null> {
   const res = await pool.query<CompteMesure>(
     `select id, taille_tranche_min, taille_tranche_max, commerciaux_linkedin, taille_statut, taille_motif, /* jr:taille_compte_lire */
             (taille_statut = 'mesuree' and taille_motif is null and taille_mesuree_le is not null
@@ -302,7 +303,10 @@ export function memePageEntreprise(url: string, e: Employeur): boolean {
 
 const urlPageEntreprise = (e: Employeur): string => `https://www.linkedin.com/company/${encodeURIComponent(e.universalName)}/`;
 
-type MesureEcrite = { tranche: Employeur['tranche']; ventes: number | null; illisible: boolean };
+/** Ce que l'écriture d'une mesure et le rattachement lisent du contact : son identité et son compte actuel. */
+export type CibleMesure = Pick<Candidat, 'contactId' | 'accountId' | 'accountUrl'>;
+
+export type MesureEcrite = { tranche: Employeur['tranche']; ventes: number | null; illisible: boolean };
 
 /**
  * Écrit la mesure fraîche et rattache le contact (spec §2 « Rattachement »).
@@ -313,7 +317,7 @@ type MesureEcrite = { tranche: Employeur['tranche']; ventes: number | null; illi
  *  - contact sans compte : rattaché au compte de cette entreprise dans l'organisation, créé si absent.
  * Jamais de rapprochement par nom. `on conflict` répète le prédicat de l'index partiel à l'identique.
  */
-async function ecrireMesure(pool: Pool, org: string, c: Candidat, e: Employeur, m: MesureEcrite): Promise<void> {
+export async function ecrireMesure(pool: Executeur, org: string, c: CibleMesure, e: Employeur, m: MesureEcrite): Promise<void> {
   const motif = m.illisible ? 'comptage_illisible' : null;
   const valeurs = [e.tranche?.min ?? null, e.tranche?.max ?? null, m.ventes, motif];
   await dansUneTransaction(pool, async (tx) => {
@@ -379,7 +383,7 @@ async function ecrireMesure(pool: Pool, org: string, c: Candidat, e: Employeur, 
 }
 
 /** Rattache le contact à un compte déjà mesuré (mesure en cache) : même règle, sans réécrire la mesure. */
-async function rattacherAuCompteMesure(pool: Pool, org: string, c: Candidat, compteId: string): Promise<void> {
+export async function rattacherAuCompteMesure(pool: Executeur, org: string, c: CibleMesure, compteId: string): Promise<void> {
   await pool.query(
     `update contacts set account_id = coalesce(account_id, $3), taille_statut = 'mesuree', taille_motif = null /* jr:taille_contact_rattacher */
       where id = $2 and organization_id = $1`,

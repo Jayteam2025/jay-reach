@@ -268,7 +268,7 @@ export interface ResultatAjout {
  * insensible a la casse : un contact stocke en `/in/Jean-Fictif` est le meme que `/in/jean-fictif`), puis par email.
  * L'adresse ECRITE est celle de `normaliserUrlProfil` (casse conservee), jamais la cle minuscule.
  */
-async function contactDuLead(
+export async function contactDuLead(
   ex: Executeur,
   ctx: Contexte,
   lead: LeadManuel,

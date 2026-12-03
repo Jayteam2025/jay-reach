@@ -27,6 +27,7 @@ import {
 import { enqueueLinkedInTours } from './producer.js';
 import { enqueueFichesPostALire } from './handlers/fiche-post.js';
 import { enqueueReleveLinkedIn } from './handlers/releve-linkedin.js';
+import { enqueueAjoutManuelLinkedIn } from './handlers/ajout-manuel-linkedin.js';
 import { enqueueTailleLinkedIn } from './handlers/taille-linkedin.js';
 import { enqueueReleveSalesBlink } from './handlers/releve-salesblink.js';
 import { enqueueReleveGraph } from './handlers/releve-graph.js';
@@ -95,6 +96,8 @@ const FICHE_POST_POLL_MS = 60 * 60 * 1000;
 const RELEVE_LINKEDIN_POLL_MS = 60_000;
 /** Cadence du minuteur de la mesure de taille : le singleton de l'enfilage (15 min) et le plafond horaire bornent le trafic. */
 const TAILLE_LINKEDIN_POLL_MS = 5 * 60_000;
+/** Cadence du minuteur des ajouts manuels : un ajout fait à l'écran est repris en une minute (singleton de 60 s). */
+const AJOUT_MANUEL_POLL_MS = 60_000;
 
 async function main(): Promise<void> {
   const connectionString = process.env.DATABASE_URL;
@@ -262,6 +265,19 @@ async function main(): Promise<void> {
   }
 
   /** La mesure de taille d'entreprise des engageurs LinkedIn : même condition que la relève, dont elle partage navigateur et verrou. */
+  let ajoutManuelLinkedIn: NodeJS.Timeout | null = null;
+  if (process.env.JAY_REACH_LINKEDIN === '1' && !filesIgnorees.includes('linkedin.ajout-manuel')) {
+    const enfilerAjoutManuel = (): void => {
+      void enqueueAjoutManuelLinkedIn(boss, pool).catch((err: unknown) => {
+        console.error('[ajout-manuel] enfilage impossible (ajout_manuel_enqueue)');
+        void journaliserErreurMoteur(pool, err instanceof Error ? err : new Error(String(err)), 'ajout manuel LinkedIn');
+      });
+    };
+    enfilerAjoutManuel();
+    ajoutManuelLinkedIn = setInterval(enfilerAjoutManuel, AJOUT_MANUEL_POLL_MS);
+    ajoutManuelLinkedIn.unref();
+  }
+
   let tailleLinkedIn: NodeJS.Timeout | null = null;
   if (process.env.JAY_REACH_LINKEDIN === '1' && !filesIgnorees.includes('linkedin.taille')) {
     const enfilerTailleLinkedIn = (): void => {
@@ -316,6 +332,7 @@ async function main(): Promise<void> {
     if (tourLinkedIn) clearInterval(tourLinkedIn);
     if (fichesPost) clearInterval(fichesPost);
     if (tailleLinkedIn) clearInterval(tailleLinkedIn);
+    if (ajoutManuelLinkedIn) clearInterval(ajoutManuelLinkedIn);
     if (releveLinkedIn) clearInterval(releveLinkedIn);
     clearInterval(ticker);
     clearInterval(releveSalesBlink);
