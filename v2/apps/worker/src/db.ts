@@ -311,9 +311,37 @@ export interface LinkedInActionJob {
  */
 export async function enqueueLinkedInAction(pool: Pool, job: LinkedInActionJob): Promise<string | null> {
   const res = await pool.query<{ id: string }>(
-    `insert into linkedin_action_queue
-       (organization_id, contact_id, signal_id, linkedin_url, kind, message_body, method, action_id)
-     select $1, $2, $3, $4, $5, $6, $7, $8
+    SQL_ENFILER_ACTION_LINKEDIN,
+    [
+      job.organizationId,
+      job.contactId ?? null,
+      job.signalId ?? null,
+      job.linkedinUrl,
+      job.kind,
+      job.messageBody ?? null,
+      job.method ?? 'serveur',
+      job.actionId ?? null,
+    ],
+  );
+  return res.rows[0]?.id ?? null;
+}
+
+/**
+ * Le SQL de l'enfilage, exporté pour que le harnais Postgres exécute celui de la production.
+ *
+ * `scheduled_for` de la ligne reprend l'heure de l'action quand elle est dans le futur (#196) : une action
+ * reportée par l'opérateur (`reporterEnvoi`) puis approuvée, ou rejouée, naissait à `now()` et partait tout de
+ * suite, le report ne servait à rien. Une action jamais reportée a une heure passée (au tick, `scheduled_for`
+ * vaut l'instant du tick) : `greatest(now(), …)` donne `now()`, comportement inchangé. Une reprise d'absence
+ * LinkedIn (heure future, règle « rien ne part le jour du retour ») attend aussi son heure.
+ * `for share` : un enfilage concurrent d'une transaction de report (`reporterEnvoi`) attend son commit au lieu
+ * de lire l'ancienne heure ; il ne prend jamais de verrou sur la file avant l'action (ordre file puis action).
+ */
+export const SQL_ENFILER_ACTION_LINKEDIN = `insert into linkedin_action_queue /* jr:enfiler_action_linkedin */
+       (organization_id, contact_id, signal_id, linkedin_url, kind, message_body, method, action_id, scheduled_for)
+     select $1, $2, $3, $4, $5, $6, $7, $8,
+            greatest(now(), coalesce((select a.scheduled_for from actions a
+                                       where a.id = $8::uuid and a.organization_id = $1::uuid for share), now()))
      where not exists (
        select 1 from linkedin_action_queue q
        where (q.status in ('pending', 'processing', 'sent')
@@ -329,20 +357,7 @@ export async function enqueueLinkedInAction(pool: Pool, job: LinkedInActionJob):
            or ($8::uuid is null and $2::uuid is not null and q.contact_id = $2::uuid and q.kind = $5::text)
          )
      )
-     returning id`,
-    [
-      job.organizationId,
-      job.contactId ?? null,
-      job.signalId ?? null,
-      job.linkedinUrl,
-      job.kind,
-      job.messageBody ?? null,
-      job.method ?? 'serveur',
-      job.actionId ?? null,
-    ],
-  );
-  return res.rows[0]?.id ?? null;
-}
+     returning id`;
 
 export interface ResolvedAccount {
   readonly organizationId: string;
