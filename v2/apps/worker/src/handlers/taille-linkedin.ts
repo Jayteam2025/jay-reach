@@ -102,7 +102,11 @@ type Candidat = {
   contactUrl: string;
   accountId: string | null;
   accountUrl: string | null;
-  /** Le contact a déjà une inscription : la mesure ne le concerne plus (rien ne rattrape l'historique). */
+  /**
+   * Le contact est déjà inscrit SUR CE SIGNAL : c'est de l'historique, la mesure ne le concerne plus. Une
+   * inscription passée sous un autre signal ne compte pas : le changement de poste réaffecte le signal d'un
+   * contact déjà prospecté, et c'est justement chez son nouvel employeur que la taille doit filtrer.
+   */
   dejaInscrit: boolean;
   reglage: ReglageTaille;
 };
@@ -126,7 +130,7 @@ const SQL_CANDIDATS = `
   select s.id as signal_id, coalesce(s.scored_at, s.created_at) as scored_at, s.taille_tentatives, s.source_id,
          s.source_run_id, so.config, c.id as contact_id, c.linkedin_url as contact_url,
          c.account_id, a.linkedin_url as account_url,
-         exists (select 1 from enrollments e where e.organization_id = s.organization_id and e.contact_id = c.id) as deja_inscrit
+         exists (select 1 from enrollments e where e.organization_id = s.organization_id and e.contact_id = c.id and e.signal_id = s.id) as deja_inscrit
     from signals s /* jr:taille_candidats */
     join sources so on so.id = s.source_id and so.organization_id = s.organization_id
     join lateral (

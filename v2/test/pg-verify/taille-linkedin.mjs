@@ -433,8 +433,27 @@ async function visitesDeLaSemaine() {
   check('8c. sous le plafond : la resolution est tracee resolution_profil SANS passage, employeur et comptage tracees taille', rq.rows.filter((r) => r.kind === 'resolution_profil' && r.source_run_id === null).length === 1 && rq.rows.filter((r) => r.kind === 'taille').length === 2, JSON.stringify(rq.rows));
 }
 
+async function changementDePosteDejaProspecte() {
+  console.log('9. un contact deja inscrit sous un AUTRE signal (changement de poste) est mesure');
+  const m = await monde();
+  const A = await source(m.org, { taille: { categories: ['eti'] } });
+  // L ancien signal : la personne a ete prospectee, l inscription porte CE signal
+  const ancien = await personne(m.org, A, { scoredIl: '30 days', url: 'https://www.linkedin.com/in/change-de-poste-fictif' });
+  await q(`update signals set taille_resolue_le = now() - interval '29 days' where id = $1`, [ancien.s]);
+  const camp = (await q(`insert into campaigns (organization_id, name) values ($1,'Ancienne') returning id`, [m.org])).rows[0].id;
+  await q(`insert into enrollments (organization_id, campaign_id, contact_id, signal_id, status) values ($1,$2,$3,$4,'completed')`, [m.org, camp, ancien.c, ancien.s]);
+  // Le changement de poste reaffecte le signal du contact (post-engagement.ts), comme en production
+  const nouveau = await personne(m.org, A, { kind: 'job_change', scoredIl: '1 hour', url: null });
+  await q(`delete from contacts where id = $1`, [nouveau.c]);
+  await q(`update contacts set source_signal_id = $2 where id = $1`, [ancien.c, nouveau.s]);
+  const pl = pilote(normal);
+  const b = await traiterTailleLinkedIn(deps(pl), job(m.org));
+  check('9a. le nouveau signal est MESURE (requetes envoyees), pas resolu comme de l historique', pl.appels.length === 2 && b.mesurees === 1 && (await signal(nouveau.s)).taille_resolue_le !== null, `${pl.appels.length} ${JSON.stringify(b)}`);
+  check('9b. la fiche du contact porte la mesure', (await contact(ancien.c)).taille_statut === 'mesuree');
+}
+
 async function main() {
-  await jouer(selection, mesureUpsertRattachement, rattachementDesComptes, comptageIllisible, plafondEtFenetre, perimeSansRequete, reglagePoseApresCoup, visitesDeLaSemaine);
+  await jouer(selection, mesureUpsertRattachement, rattachementDesComptes, comptageIllisible, plafondEtFenetre, perimeSansRequete, reglagePoseApresCoup, visitesDeLaSemaine, changementDePosteDejaProspecte);
   await pool.end();
   console.log(failures === 0 ? 'TOUS LES CONTROLES PASSENT' : `${failures} CONTROLE(S) EN ECHEC`);
   process.exit(failures === 0 ? 0 : 1);
