@@ -437,8 +437,8 @@ describe('réglage « taille d’entreprise »', () => {
   });
 
   it('un minimum invalide est signalé, lié au champ ; un minimum valide ou vide ne l’est pas', () => {
-    for (const saisie of ['2,5', '-3', 'abc', '1.5']) expect(minCommerciauxInvalide(saisie)).toBe(true);
-    for (const saisie of ['', '  ', '0', '4']) expect(minCommerciauxInvalide(saisie)).toBe(false);
+    for (const saisie of ['2,5', '-3', 'abc', '1.5', '99999999999999999999', '100001']) expect(minCommerciauxInvalide(saisie)).toBe(true);
+    for (const saisie of ['', '  ', '0', '4', '100000']) expect(minCommerciauxInvalide(saisie)).toBe(false);
     const d = fr.campagne.sources.drawer;
     const rendre = (minCommerciaux: string) =>
       renderToStaticMarkup(

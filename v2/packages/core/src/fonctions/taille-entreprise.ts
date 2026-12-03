@@ -5,10 +5,13 @@ export const CATEGORIES_TAILLE = ['tpe', 'pme', 'eti', 'grand_compte'] as const;
 export type CategorieTaille = (typeof CATEGORIES_TAILLE)[number];
 
 /** Réglage par source : au moins un critère pour être actif. `minCommerciaux` compte les commerciaux de l'entreprise. */
+/** Borne haute du minimum de commerciaux, partagée par le schéma serveur et la saisie du tiroir. */
+export const MIN_COMMERCIAUX_MAX = 100000;
+
 export const reglageTaille = z
   .object({
     categories: z.array(z.enum(CATEGORIES_TAILLE)).min(1).optional(),
-    minCommerciaux: z.number().int().min(1).max(100000).optional(),
+    minCommerciaux: z.number().int().min(1).max(MIN_COMMERCIAUX_MAX).optional(),
   })
   .strict();
 export type ReglageTaille = z.infer<typeof reglageTaille>;

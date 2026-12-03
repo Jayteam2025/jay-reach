@@ -1,6 +1,6 @@
 'use client';
 
-import { CATEGORIES_TAILLE, EXCLUSIONS_INTITULE_PAR_DEFAUT, lireReglageTaille, type CategorieTaille } from '@jay-reach/core';
+import { CATEGORIES_TAILLE, EXCLUSIONS_INTITULE_PAR_DEFAUT, lireReglageTaille, MIN_COMMERCIAUX_MAX, type CategorieTaille } from '@jay-reach/core';
 import { Champ } from '../ui';
 import { CaseACocher } from './CaseACocher';
 
@@ -83,10 +83,13 @@ function exclusionsDe(etat: EtatChampsLinkedIn): Record<string, unknown> {
   return { exclusions: { intitulesExclus, intitulesObligatoires } };
 }
 
-/** Le minimum de commerciaux saisi est-il inexploitable ? Vide = aucun minimum (valide) ; sinon un entier positif ou nul. */
+/** Le minimum de commerciaux saisi est-il inexploitable ? Vide = aucun minimum (valide) ; sinon un entier entre 0 et la borne du serveur. */
 export function minCommerciauxInvalide(saisie: string): boolean {
   const s = saisie.trim();
-  return s !== '' && !/^\d+$/.test(s);
+  if (s === '') return false;
+  if (!/^\d+$/.test(s)) return true;
+  const n = Number(s);
+  return !Number.isSafeInteger(n) || n > MIN_COMMERCIAUX_MAX;
 }
 
 /**

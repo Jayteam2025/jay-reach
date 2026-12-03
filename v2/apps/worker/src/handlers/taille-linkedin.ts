@@ -518,10 +518,10 @@ export async function traiterTailleLinkedIn(d: DependancesTaille, job: TailleLin
         origine = c.sourceRunId ?? (await dernierPassageDeLaSource(pool, org, c.sourceId));
         if (origine === null) throw new SansOrigine();
       }
-      // Le verrou court sur la durée du passage : renouvelé avant chaque requête, perdu = on s'arrête sans requête.
-      if (!(await prendreVerrouLinkedIn(ctx, proprietaire, DUREE_VERROU_TAILLE_MS))) throw new PassageArrete();
       if (!premiere) await d.pause(delaiAleatoire());
       premiere = false;
+      // Le verrou court sur la durée du passage : renouvelé APRÈS la pause, juste avant la requête ; perdu = on s'arrête sans requête.
+      if (!(await prendreVerrouLinkedIn(ctx, proprietaire, DUREE_VERROU_TAILLE_MS))) throw new PassageArrete();
       if (!sur) {
         if (!/^https:\/\/www\.linkedin\.com\//.test(await p.url())) await p.aller('https://www.linkedin.com/feed/');
         sur = true;

@@ -482,13 +482,14 @@ function identifiantSaisi(saisie: string): string | null {
   return /^[^\s/?#]+$/.test(s) ? decodeURIComponent(s) : null;
 }
 
+/** Le plafond de requêtes de l'heure est atteint : rien ne part. */
+class PlafondHoraireAtteint extends Error {}
+
 /**
  * Mesure UN profil à la main, pour la recette : employeur, tranche, nombre en Ventes. N'écrit que la
  * trace des requêtes (même budget horaire que la collecte). Mêmes garde-fous que `connecter` : session
  * active, sortie conforme, verrou de session.
  */
-class PlafondHoraireAtteint extends Error {}
-
 async function taille(ctx: Contexte, d: Dependances, saisie: string): Promise<number> {
   const identifiant = identifiantSaisi(saisie);
   if (identifiant === null) {
