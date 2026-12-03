@@ -27,6 +27,8 @@ create table public.ajouts_manuels (
   lire_profil boolean not null default false,
   status text not null default 'en_attente' check (status in ('en_attente', 'inscrit', 'echec', 'refuse')),
   motif text,
+  -- Echecs imprevus du worker sur cette demande (panne de lecture, navigateur...) : a 3, la demande passe `echec`.
+  tentatives integer not null default 0,
   created_by uuid references auth.users(id),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -51,6 +53,10 @@ do $$
 begin
   if to_regclass('public.ajouts_manuels') is null then
     raise exception 'ajouts_manuels absente';
+  end if;
+  if not exists (select 1 from information_schema.columns
+                  where table_schema = 'public' and table_name = 'ajouts_manuels' and column_name = 'tentatives') then
+    raise exception 'colonne ajouts_manuels.tentatives absente';
   end if;
   if not exists (select 1 from information_schema.columns
                   where table_schema = 'public' and table_name = 'ajouts_manuels' and column_name = 'list_id') then

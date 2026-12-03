@@ -15,8 +15,10 @@
  *    demande s'écrivent dans UNE transaction.
  * Une session absente laisse la demande `en_attente` avec le motif `session_absente`, que l'écran affiche.
  *
- * Une demande qui ne demande aucune lecture (un post seul) n'ouvre jamais le navigateur et passe même quand la
- * lecture est suspendue pour les autres. Toutes les requêtes SQL filtrent `organization_id` (clé de service, sans RLS).
+ * Une demande qui ne demande aucune lecture (un post seul) n'ouvre jamais le navigateur. Quand la lecture est suspendue
+ * (budget, session), la sélection ne prend plus QUE les demandes sans lecture : des lectures bloquées en tête de file
+ * n'en retiennent aucune. Le plafond `DEMANDES_PAR_PASSAGE` compte les demandes TRAITÉES, pas les lues.
+ * Une panne imprévue sur une demande compte une tentative (`tentatives`) ; à `TENTATIVES_MAX_AJOUT_MANUEL` elle passe `echec`. Toutes les requêtes SQL filtrent `organization_id` (clé de service, sans RLS).
  */
 import type { Pool } from 'pg';
 import {
@@ -47,12 +49,7 @@ import type { Pilote } from '../linkedin/navigateur.js';
 import { clePost, enregistrerFichePost, fenetreValidationPost, rattacherSignalAuPost } from '../linkedin/posts-fiches.js';
 import { identifiantDeProfil, lireProfil, resoudreNomPublic } from '../linkedin/profils.js';
 import { ErreurTaille, releverEmployeur, type Employeur } from '../linkedin/taille-entreprise.js';
-import {
-  ecrireMesure,
-  erreurPropreAUnePersonne,
-  lireCompteDeLEntreprise,
-  rattacherAuCompteMesure,
-} from './taille-linkedin.js';
+import { erreurPropreAUnePersonne, rattacherAuCompteDeLEmployeur } from './taille-linkedin.js';
 
 export type AjoutManuelJob = { organizationId: string };
 
@@ -80,6 +77,8 @@ export const RESERVE_VISITES_AJOUT_MANUEL = 20;
 const VISITES_PAR_PERSONNE = 2;
 /** Demandes traitées au plus par passage : le reste attend le passage suivant. */
 export const DEMANDES_PAR_PASSAGE = 10;
+/** Pannes imprévues tolérées sur UNE demande avant de la déclarer en échec : une panne persistante ne bloque pas la file. */
+export const TENTATIVES_MAX_AJOUT_MANUEL = 3;
 export const DUREE_VERROU_AJOUT_MANUEL_MS = 5 * 60_000;
 /** Cadence de l'enfilage (singleton par organisation) : un ajout fait à l'écran est repris en une minute. */
 export const INTERVALLE_ENFILAGE_AJOUT_MANUEL_S = 60;
@@ -120,10 +119,13 @@ export function separerNom(complet: string): { prenom: string | null; nom: strin
   return { prenom: mots[0] ?? null, nom: mots.length > 1 ? mots.slice(1).join(' ') : null };
 }
 
+/** `$3` : la lecture est suspendue, ne rendre que les demandes sans lecture ; `$4` : demandes déjà vues dans ce passage. */
 const SQL_DEMANDES = `
   select id, campaign_id, contact_id, list_id, linkedin_url, post_url, lire_profil /* jr:ajout_manuel_demandes */
     from ajouts_manuels
    where organization_id = $1 and status = 'en_attente'
+     and ($3::boolean = false or lire_profil = false)
+     and id <> all($4::uuid[])
    order by created_at, id
    limit $2`;
 
@@ -146,14 +148,16 @@ export async function traiterAjoutManuelLinkedIn(d: DependancesAjoutManuel, job:
     return bilan;
   };
 
-  const lot = (await pool.query<Demande>(SQL_DEMANDES, [org, DEMANDES_PAR_PASSAGE])).rows;
-  if (lot.length === 0) return rendre();
+  const premier = (await pool.query<Demande>(SQL_DEMANDES, [org, DEMANDES_PAR_PASSAGE, false, []])).rows;
+  if (premier.length === 0) return rendre();
 
   const proprietaire = `ajout-manuel-${org}`;
   let verrouPris = false;
   let pilote: Pilote | null = null;
   /** Pourquoi la lecture est suspendue pour le reste du passage (null = possible). Les demandes sans lecture passent quand même. */
   let lectureSuspendue: 'budget' | 'session' | 'arret' | null = null;
+  /** Lue par une fonction : les affectations faites dans les fermetures ne se voient pas du flux de contrôle. */
+  const suspension = (): typeof lectureSuspendue => lectureSuspendue;
   let premiere = true;
   let surLinkedIn = false;
   const maintenant = d.maintenant();
@@ -280,6 +284,22 @@ export async function traiterAjoutManuelLinkedIn(d: DependancesAjoutManuel, job:
     }
   };
 
+  /** Une panne imprévue de plus sur cette demande (hors de la transaction annulée) ; à la limite, `echec`. */
+  const compterTentative = async (id: string): Promise<void> => {
+    try {
+      const r = await pool.query<{ tentatives: number }>(
+        `update ajouts_manuels set tentatives = tentatives + 1, updated_at = now() /* jr:ajout_manuel_tentative */
+          where id = $2 and organization_id = $1 and status = 'en_attente' returning tentatives`,
+        [org, id],
+      );
+      if ((r.rows[0]?.tentatives ?? 0) >= TENTATIVES_MAX_AJOUT_MANUEL) {
+        await fermer(pool, org, id, 'echec', 'Lecture impossible : plusieurs essais ont échoué.');
+      }
+    } catch (err) {
+      console.error(`[ajout-manuel] tentative non enregistrée (${nomDe(err)})`);
+    }
+  };
+
   const traiterUne = async (dem: Demande): Promise<Issue | 'reportee'> => {
     // Contact et liste : lus AVEC l'organisation de la demande, jamais sur le seul identifiant.
     type LigneContact = { id: string; linkedin_url: string | null };
@@ -357,7 +377,7 @@ export async function traiterAjoutManuelLinkedIn(d: DependancesAjoutManuel, job:
         );
       }
 
-      // 2. Compte de l'employeur : la règle de la mesure de taille (rattachement par page entreprise, jamais par nom).
+      // 2. Compte de l'employeur : la règle de rattachement de la mesure de taille (page entreprise, jamais le nom seul), sans mesure.
       if (lecture?.employeur) {
         const lu = await tx.query<{ account_id: string | null; account_url: string | null }>(
           `select ct.account_id, a.linkedin_url as account_url from contacts ct /* jr:ajout_manuel_compte_actuel */
@@ -366,11 +386,8 @@ export async function traiterAjoutManuelLinkedIn(d: DependancesAjoutManuel, job:
           [org, contactId],
         );
         const cible = { contactId, accountId: lu.rows[0]?.account_id ?? null, accountUrl: lu.rows[0]?.account_url ?? null };
-        const existant = await lireCompteDeLEntreprise(tx, org, lecture.employeur.companyId);
-        if (existant?.fraiche) await rattacherAuCompteMesure(tx, org, cible, existant.id);
-        // Le comptage des commerciaux n'est pas lu ici : la mesure est écrite « comptage illisible », donc jamais
-        // prise pour fraîche par une source qui filtre sur la taille, qui la mesurera elle-même.
-        else await ecrireMesure(tx, org, cible, lecture.employeur, { tranche: lecture.employeur.tranche, ventes: null, illisible: true });
+        // Aucune mesure de taille n'est écrite ici : un compte existant ne reçoit que ce qui lui manque.
+        await rattacherAuCompteDeLEmployeur(tx, org, cible, lecture.employeur);
       }
 
       // 3. Le post : fiche vide, signal, rattachement. Dans un point de reprise : une garde qui refuse défait le tout.
@@ -437,47 +454,63 @@ export async function traiterAjoutManuelLinkedIn(d: DependancesAjoutManuel, job:
   };
 
   try {
-    for (const dem of lot) {
-      let issue: Issue | 'reportee';
-      try {
-        issue = await traiterUne(dem);
-      } catch (err) {
-        if (err instanceof PassageArrete) {
-          lectureSuspendue = 'arret';
+    const vues: string[] = [];
+    let traitees = 0;
+    let arret = false;
+    let lot = premier;
+    while (!arret && lot.length > 0 && traitees < DEMANDES_PAR_PASSAGE) {
+      for (const dem of lot) {
+        if (traitees >= DEMANDES_PAR_PASSAGE) break;
+        vues.push(dem.id);
+        let issue: Issue | 'reportee';
+        try {
+          issue = await traiterUne(dem);
+        } catch (err) {
+          if (err instanceof PassageArrete) {
+            lectureSuspendue = 'arret';
+            bilan.reportees += 1;
+            arret = true;
+            break;
+          }
+          if (err instanceof ErreurCollecte) {
+            // Une lecture qu'on ne comprend pas, propre à cette personne : un échec lisible, le passage continue.
+            issue = { statut: 'echec', motif: err.message };
+          } else if (erreurPropreAUnePersonne(err)) {
+            console.error(`[ajout-manuel] enregistrement refusé pour une personne (${nomDe(err)})`);
+            issue = { statut: 'echec', motif: 'Enregistrement refusé : une donnée de cette personne est invalide.' };
+          } else {
+            // Panne imprévue (navigateur, base) : une tentative de plus. À la dernière, la demande est en échec,
+            // sans quoi elle resterait en tête de file à consommer des visites à chaque minute. Le passage s'arrête.
+            console.error(`[ajout-manuel] passage interrompu (${nomDe(err)})`);
+            await compterTentative(dem.id);
+            bilan.reportees += 1;
+            arret = true;
+            break;
+          }
+        }
+        if (issue === 'reportee') {
           bilan.reportees += 1;
-          break;
+          if (suspension() === 'session') {
+            await pool.query(
+              `update ajouts_manuels set motif = 'session_absente', updated_at = now() /* jr:ajout_manuel_session_absente */
+                where id = $2 and organization_id = $1 and status = 'en_attente'`,
+              [org, dem.id],
+            );
+          }
+          continue;
         }
-        if (err instanceof ErreurCollecte) {
-          // Une lecture qu'on ne comprend pas, propre à cette personne : un échec lisible, le passage continue.
-          issue = { statut: 'echec', motif: err.message };
-        } else if (erreurPropreAUnePersonne(err)) {
-          console.error(`[ajout-manuel] enregistrement refusé pour une personne (${nomDe(err)})`);
-          issue = { statut: 'echec', motif: 'Enregistrement refusé : une donnée de cette personne est invalide.' };
-        } else {
-          // Panne de base, de navigateur : pas la faute de la personne. La demande reste en attente.
-          console.error(`[ajout-manuel] passage interrompu (${nomDe(err)})`);
-          bilan.reportees += 1;
-          break;
+        traitees += 1;
+        if (issue.statut === 'inscrit') bilan.inscrits += 1;
+        else {
+          if (issue.statut === 'refuse') bilan.refuses += 1;
+          else bilan.echecs += 1;
+          // Hors transaction pour l'échec : rien n'a été écrit, ou tout a été défait.
+          if (issue.statut === 'echec') await fermer(pool, org, dem.id, 'echec', issue.motif);
         }
       }
-      if (issue === 'reportee') {
-        bilan.reportees += 1;
-        if (lectureSuspendue === 'session') {
-          await pool.query(
-            `update ajouts_manuels set motif = 'session_absente', updated_at = now() /* jr:ajout_manuel_session_absente */
-              where id = $2 and organization_id = $1 and status = 'en_attente'`,
-            [org, dem.id],
-          );
-        }
-        continue;
-      }
-      if (issue.statut === 'inscrit') bilan.inscrits += 1;
-      else {
-        if (issue.statut === 'refuse') bilan.refuses += 1;
-        else bilan.echecs += 1;
-        // Hors transaction pour l'échec : rien n'a été écrit, ou tout a été défait.
-        if (issue.statut === 'echec') await fermer(pool, org, dem.id, 'echec', issue.motif);
-      }
+      if (arret || traitees >= DEMANDES_PAR_PASSAGE) break;
+      // Lecture suspendue en cours de passage : la suite ne prend que les demandes sans lecture, jamais les déjà vues.
+      lot = (await pool.query<Demande>(SQL_DEMANDES, [org, DEMANDES_PAR_PASSAGE, suspension() !== null, vues])).rows.filter((x) => !vues.includes(x.id));
     }
     return rendre();
   } finally {

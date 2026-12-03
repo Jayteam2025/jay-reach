@@ -72,6 +72,7 @@ function pilote(profil = 'ok') {
         appels.push(url);
         if (url.includes('positionGroups')) return EMPLOYEUR;
         if (profil === '404') return { statut: 404, corps: '' };
+        if (profil === 'boom') throw new Error('Navigation timeout of 30000 ms exceeded');
         return { statut: 200, corps: pageProfil('Jean Test Exemple', 'Directeur commercial') };
       },
     },
@@ -196,7 +197,7 @@ async function lectureDeProfil() {
   check('3a. demande inscrite, contact cree en casse conservee', d.status === 'inscrit' && cs.length === 1 && cs[0].linkedin_url === url, JSON.stringify(d));
   check('3b. prenom Jean, nom « Test Exemple », intitule lu', cs[0].first_name === 'Jean' && cs[0].last_name === 'Test Exemple' && cs[0].job_title === 'Directeur commercial');
   const comptes = (await q(`select * from accounts where organization_id = $1`, [m.org])).rows;
-  check('3d. le compte de l employeur est cree par sa page entreprise et rattache', comptes.length === 1 && comptes[0].linkedin_company_id === '7001' && cs[0].account_id === comptes[0].id && comptes[0].taille_motif === 'comptage_illisible', JSON.stringify(comptes));
+  check('3d. le compte de l employeur est cree par sa page entreprise, rattache, SANS aucune mesure (statut, motif, date, commerciaux nuls ; tranche posee)', comptes.length === 1 && comptes[0].linkedin_company_id === '7001' && cs[0].account_id === comptes[0].id && comptes[0].taille_statut === null && comptes[0].taille_motif === null && comptes[0].taille_mesuree_le === null && comptes[0].commerciaux_linkedin === null && comptes[0].taille_tranche_min === 201 && comptes[0].taille_tranche_max === 500 && cs[0].taille_statut === null, JSON.stringify(comptes));
   check('3e. la liste manuelle porte le membre ; inscription sur cette liste', (await q(`select 1 from list_members where list_id = $1 and contact_id = $2`, [m.manuelle.listId, cs[0].id])).rowCount === 1 && (await inscriptions(m.org))[0].list_id === m.manuelle.listId);
   check('3f. deux visites au plus tracees, une requete de taille', (await q(`select count(*)::int n from linkedin_requetes where organization_id = $1 and kind = 'resolution_profil'`, [m.org])).rows[0].n === 1);
 
@@ -280,6 +281,65 @@ async function isolation() {
   check('7c. le passage de A ne touche pas les demandes de B', (await dem(idB)).status === 'en_attente');
 }
 
+async function mesureExistanteIntacte() {
+  console.log('9. une mesure reelle plus ancienne n est jamais perdue');
+  const m = await monde();
+  const compte = (await q(
+    `insert into accounts (organization_id, name, linkedin_url, linkedin_company_id, taille_tranche_min, taille_tranche_max, commerciaux_linkedin, taille_statut, taille_mesuree_le)
+     values ($1, 'Entreprise fictive 7001', 'https://www.linkedin.com/company/entreprise-fictive-7001/', '7001', 51, 200, 42, 'mesuree', now() - interval '120 days') returning *`, [m.org])).rows[0];
+  const c = await contact(m);
+  const id = await demande(m, { contactId: c, lire: true });
+  await traiterAjoutManuelLinkedIn(deps(pilote()), job(m.org));
+  const a = (await q(`select * from accounts where id = $1`, [compte.id])).rows[0];
+  const ct = (await q(`select account_id, taille_statut, taille_motif from contacts where id = $1`, [c])).rows[0];
+  check('9a. le contact est rattache au compte existant', (await dem(id)).status === 'inscrit' && ct.account_id === compte.id, JSON.stringify(ct));
+  check('9b. commerciaux, date, statut, motif et tranche du compte inchanges', a.commerciaux_linkedin === 42 && a.taille_statut === 'mesuree' && a.taille_motif === null && a.taille_mesuree_le.getTime() === compte.taille_mesuree_le.getTime() && a.taille_tranche_min === 51 && a.taille_tranche_max === 200, JSON.stringify(a));
+  check('9c. le contact ne recoit ni statut ni motif de taille', ct.taille_statut === null && ct.taille_motif === null, JSON.stringify(ct));
+  check('9d. un seul compte pour cette entreprise', (await q(`select 1 from accounts where organization_id = $1`, [m.org])).rowCount === 1);
+}
+
+async function famine() {
+  console.log('10. des lectures bloquees ne retiennent pas un post seul');
+  const m = await monde();
+  await etape(m, ACCROCHE_URL);
+  await q(`insert into organization_settings (organization_id, key, value) values ($1, 'linkedin_visites_profil_par_semaine', '30'::jsonb)`, [m.org]);
+  for (let i = 0; i < 9; i += 1) await q(`insert into linkedin_requetes (organization_id, kind) values ($1, 'resolution_profil')`, [m.org]);
+  const lectures = [];
+  for (let i = 0; i < 10; i += 1) lectures.push(await demande(m, { contactId: await contact(m), lire: true }));
+  const seul = await demande(m, { contactId: await contact(m, { prenom: 'Alice' }), post: URL_POST });
+  const pl = pilote();
+  await traiterAjoutManuelLinkedIn(deps(pl), job(m.org));
+  const reste = (await q(`select count(*)::int n from ajouts_manuels where id = any($1::uuid[]) and status = 'en_attente' and motif is null`, [lectures])).rows[0].n;
+  check('10a. budget epuise : le post seul est inscrit au passage meme derriere dix lectures bloquees', (await dem(seul)).status === 'inscrit', JSON.stringify(await dem(seul)));
+  check('10b. les dix lectures restent intactes, aucune requete LinkedIn', reste === 10 && pl.appels.length === 0, `${reste} / ${pl.appels.length}`);
+  // Meme chose quand c'est la session qui manque.
+  const s = await monde({ session: false });
+  await etape(s, ACCROCHE_URL);
+  for (let i = 0; i < 10; i += 1) await demande(s, { contactId: await contact(s), lire: true });
+  const seul2 = await demande(s, { contactId: await contact(s, { prenom: 'Alice' }), post: URL_POST });
+  await traiterAjoutManuelLinkedIn(deps(pilote()), job(s.org));
+  check('10c. session absente : meme resultat', (await dem(seul2)).status === 'inscrit', JSON.stringify(await dem(seul2)));
+}
+
+async function echecPersistant() {
+  console.log('11. une lecture qui plante toujours finit en echec apres trois essais');
+  const m = await monde();
+  await etape(m, ACCROCHE_URL);
+  const mauvaise = await demande(m, { contactId: await contact(m), lire: true });
+  const suivante = await demande(m, { contactId: await contact(m, { prenom: 'Alice' }), post: URL_POST });
+  for (let i = 1; i <= 2; i += 1) {
+    await traiterAjoutManuelLinkedIn(deps(pilote('boom')), job(m.org));
+    const d = await dem(mauvaise);
+    check(`11.${i}. essai ${i} : toujours en_attente, tentatives = ${i}`, d.status === 'en_attente' && d.tentatives === i, JSON.stringify(d));
+  }
+  check('11a. la suivante attend encore (le passage s arrete sur la panne)', (await dem(suivante)).status === 'en_attente');
+  await traiterAjoutManuelLinkedIn(deps(pilote('boom')), job(m.org));
+  const d3 = await dem(mauvaise);
+  check('11b. troisieme essai : echec, motif lisible sans pile ni SQL', d3.status === 'echec' && d3.tentatives === 3 && /^[^\n]{5,120}$/.test(d3.motif) && !/timeout|Error|at /.test(d3.motif), JSON.stringify(d3));
+  await traiterAjoutManuelLinkedIn(deps(pilote()), job(m.org));
+  check('11c. la demande suivante passe ensuite', (await dem(suivante)).status === 'inscrit', JSON.stringify(await dem(suivante)));
+}
+
 async function enfilage() {
   console.log('8. enfilage : une organisation par demande en attente');
   const m = await monde();
@@ -290,7 +350,7 @@ async function enfilage() {
   check('8a. un job pour l organisation qui attend, aucun pour l autre', envoyes.some((e) => e[1] === m.org && e[0] === 'linkedin.ajout-manuel' && e[2] === m.org) && !envoyes.some((e) => e[1] === v.org), JSON.stringify(envoyes.filter((e) => e[1] === m.org)));
 }
 
-await jouer(postAvecAccroche, fichesEtTick, lectureDeProfil, budget, introuvableEtSession, refusDeLaGarde, isolation, enfilage);
+await jouer(postAvecAccroche, fichesEtTick, lectureDeProfil, budget, introuvableEtSession, refusDeLaGarde, isolation, enfilage, mesureExistanteIntacte, famine, echecPersistant);
 await pool.end();
 console.log(failures === 0 ? 'ALL OK' : `${failures} FAIL`);
 process.exit(failures === 0 ? 0 : 1);
