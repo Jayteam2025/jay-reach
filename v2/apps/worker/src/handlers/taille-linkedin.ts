@@ -90,6 +90,17 @@ export const CORPS_COMPTAGE_ILLISIBLE =
   'Le comptage des commerciaux LinkedIn ne répond plus : le critère « minimum de commerciaux » est suspendu.';
 
 type MotifInconnue = 'sans_poste_en_cours' | 'entreprise_sans_page' | 'mesure_impossible';
+/**
+ * Une erreur qui vient des DONNÉES de la personne et non de l'infrastructure : SQL de classe 22 (données) ou 23
+ * (contrainte), ou URIError. Elle consomme une tentative et le passage continue ; une panne (connexion, navigateur,
+ * verrou) garde son `break`.
+ */
+export function erreurPropreAUnePersonne(err: unknown): boolean {
+  if (err instanceof URIError) return true;
+  const code = typeof err === 'object' && err !== null ? (err as { code?: unknown }).code : undefined;
+  return typeof code === 'string' && (code.startsWith('22') || code.startsWith('23'));
+}
+
 const nomDe = (err: unknown): string => (err instanceof Error ? err.name : 'Erreur');
 
 type Candidat = {
@@ -280,7 +291,12 @@ export function memePageEntreprise(url: string, e: Employeur): boolean {
   const m = /linkedin\.com\/company\/([^/?#]+)/i.exec(url);
   const page = m?.[1];
   if (!page) return false;
-  const lu = decodeURIComponent(page).toLowerCase();
+  let lu: string;
+  try {
+    lu = decodeURIComponent(page).toLowerCase();
+  } catch {
+    return false; // `%` mal formé : adresse illisible = pas la même page
+  }
   return lu === e.universalName.toLowerCase() || lu === e.companyId;
 }
 
@@ -534,7 +550,7 @@ export async function traiterTailleLinkedIn(d: DependancesTaille, job: TailleLin
           continue;
         }
         if (err instanceof PassageArrete) break;
-        if (!(err instanceof ErreurTaille)) {
+        if (!(err instanceof ErreurTaille) && !erreurPropreAUnePersonne(err)) {
           // Panne de base, de navigateur, de trace : pas la faute de la personne, aucune tentative consommée.
           console.error(`[taille-linkedin] passage interrompu (${nomDe(err)})`);
           break;

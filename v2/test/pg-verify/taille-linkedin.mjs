@@ -297,6 +297,22 @@ async function homonymesDeNom() {
   check('C1d. meme identifiant : un seul compte, mesure ecrite (on conflict)', (await comptes(md.org)).length === 1 && (await comptes(md.org))[0].taille_statut === 'mesuree');
 }
 
+async function erreurPropreAUnePersonne() {
+  console.log('3ter. I1 : une erreur de contrainte propre a une personne ne bloque pas la file');
+  const m = await monde();
+  const A = await source(m.org, { taille: { categories: ['eti'] } });
+  // Homonyme d une AUTRE page ET compte deja au nom desambigue : l insertion leve 23505 pour chaque personne.
+  await q(`insert into accounts (organization_id, name, linkedin_company_id) values ($1,'Entreprise fictive 7001','9999')`, [m.org]);
+  await q(`insert into accounts (organization_id, name) values ($1,'Entreprise fictive 7001 (LinkedIn 7001)')`, [m.org]);
+  const p1 = await personne(m.org, A);
+  const p2 = await personne(m.org, A);
+  await traiterTailleLinkedIn(deps(pilote(normal)), job(m.org));
+  const s1 = await signal(p1.s);
+  const s2 = await signal(p2.s);
+  check('I1a. chaque personne a consomme UNE tentative (la seconde n est pas laissee de cote par un break)', s1.taille_tentatives === 1 && s2.taille_tentatives === 1, `${s1.taille_tentatives}/${s2.taille_tentatives}`);
+  check('I1b. aucune n est resolue a tort', s1.taille_resolue_le === null && s2.taille_resolue_le === null);
+}
+
 async function comptageIllisible() {
   console.log('4. comptage illisible : suspendu, jamais d ecart, une notification par jour');
   const m = await monde();
@@ -493,7 +509,7 @@ async function changementDePosteDejaProspecte() {
 }
 
 async function main() {
-  await jouer(selection, mesureUpsertRattachement, rattachementDesComptes, homonymesDeNom, comptageIllisible, plafondEtFenetre, perimeSansRequete, reglagePoseApresCoup, visitesDeLaSemaine, changementDePosteDejaProspecte);
+  await jouer(selection, mesureUpsertRattachement, rattachementDesComptes, homonymesDeNom, erreurPropreAUnePersonne, comptageIllisible, plafondEtFenetre, perimeSansRequete, reglagePoseApresCoup, visitesDeLaSemaine, changementDePosteDejaProspecte);
   await pool.end();
   console.log(failures === 0 ? 'TOUS LES CONTROLES PASSENT' : `${failures} CONTROLE(S) EN ECHEC`);
   process.exit(failures === 0 ? 0 : 1);

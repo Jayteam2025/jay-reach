@@ -41,7 +41,7 @@ vi.mock('@jay-reach/core', async (importOriginal) => {
 vi.mock('../linkedin/controle-sortie.js', () => ({ controlerSortie: vi.fn(async () => ({ ok: true })) }));
 vi.mock('./post-engagement.js', () => ({ ecarterSignalDePersonne: m.ecarter }));
 
-import { traiterTailleLinkedIn, type DependancesTaille } from './taille-linkedin.js';
+import { erreurPropreAUnePersonne, memePageEntreprise, traiterTailleLinkedIn, type DependancesTaille } from './taille-linkedin.js';
 
 const ORG = 'org-1';
 /** Un mardi, 11 h a Paris : dans la plage. */
@@ -366,5 +366,23 @@ describe('traiterTailleLinkedIn', () => {
     await traiterTailleLinkedIn(dependances(perdu.pool, sans.p), { organizationId: ORG });
     expect(sans.appels).toHaveLength(0);
     expect(perdu.sqls).not.toContain('taille_tentative');
+  });
+});
+
+describe('erreurs propres à une personne', () => {
+  it('classe 22 ou 23 et URIError : propres à la personne ; panne de connexion, erreur quelconque : non', () => {
+    expect(erreurPropreAUnePersonne(Object.assign(new Error('x'), { code: '23505' }))).toBe(true);
+    expect(erreurPropreAUnePersonne(Object.assign(new Error('x'), { code: '22P02' }))).toBe(true);
+    expect(erreurPropreAUnePersonne(new URIError('malformed'))).toBe(true);
+    expect(erreurPropreAUnePersonne(Object.assign(new Error('x'), { code: '08006' }))).toBe(false);
+    expect(erreurPropreAUnePersonne(Object.assign(new Error('x'), { code: 'ECONNRESET' }))).toBe(false);
+    expect(erreurPropreAUnePersonne(new Error('x'))).toBe(false);
+    expect(erreurPropreAUnePersonne('x')).toBe(false);
+  });
+
+  it('memePageEntreprise : un % mal formé n\u2019est pas la même page et ne lève rien', () => {
+    const e = { universalName: 'entreprise-fictive-7001', companyId: '7001' } as Parameters<typeof memePageEntreprise>[1];
+    expect(memePageEntreprise('https://www.linkedin.com/company/100%/', e)).toBe(false);
+    expect(memePageEntreprise('https://www.linkedin.com/company/Entreprise-Fictive-7001/', e)).toBe(true);
   });
 });
