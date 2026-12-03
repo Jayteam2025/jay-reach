@@ -11,6 +11,9 @@ import pg from 'pg';
 import {
   activerSessionLinkedIn,
   apercuAjoutManuel,
+  ajouterManuellement,
+  importerCsv,
+  inscrireAvecGarde,
   enqueueDiscoverForActiveSources,
   enqueueLinkedInTours,
   enqueueRequestedRuns,
@@ -261,7 +264,151 @@ async function apercu() {
   check('4m. un contact d une autre organisation n influence pas le classement', r2.lignes[0]?.classe.etat === 'ajoutable' && !!intrus && !!dansAutre);
 }
 
-await jouer(concurrence, lanceurs, boutons, apercu);
+
+async function enregistrement() {
+  console.log('5. enregistrement : inscription directe ou demande');
+  const m = await monde();
+  const user = (await q(`insert into auth.users (email) values ('operateur@exemple.test') returning id`)).rows[0].id;
+  const op = { ...m.ctx, role: 'operator', utilisateurId: user };
+  const c = await m.campagne();
+  const ailleurs = await m.campagne();
+  const { listId } = await sourceManuelleDeCampagne(op, c);
+  const U = (n) => `https://www.linkedin.com/in/enreg-${n}`;
+  const inscr = async (contactId, campagne = c) => (await q(`select * from enrollments where contact_id = $1 and campaign_id = $2`, [contactId, campagne])).rows;
+  const contactsDe = async (like) => (await q(`select * from contacts where organization_id = $1 and linkedin_url ilike $2`, [m.org, like])).rows;
+
+  // 5a. complet sans post : inscrit maintenant, membre de la liste manuelle, casse de l URL conservee.
+  const ra = await ajouterManuellement(op, { campagneId: c, forcer: [], leads: [{ linkedinUrl: 'LinkedIn.com/in/Enreg-Complet/?utm=1', prenom: 'Jean', nom: 'Fictif', entreprise: 'Atelier Fictif', titre: 'Directeur' }] });
+  const ca = (await contactsDe('%enreg-complet'))[0];
+  const ea = ca ? await inscr(ca.id) : [];
+  const ma = ca ? (await q(`select list_id from list_members where contact_id = $1`, [ca.id])).rows : [];
+  check('5a. lead complet sans post : inscription active, liste manuelle, URL en casse conservee',
+    ra.inscrits === 1 && ra.enAttente === 0 && ea.length === 1 && ea[0].status === 'active' && ea[0].list_id === listId
+      && ma.length === 1 && ma[0].list_id === listId && ca.linkedin_url === 'https://www.linkedin.com/in/Enreg-Complet' && ca.first_name === 'Jean' && ca.account_id !== null,
+    JSON.stringify({ ra, url: ca?.linkedin_url, ea: ea.length }));
+
+  // 5b. URL seule : demande, lire_profil, aucune inscription.
+  const rb = await ajouterManuellement(op, { campagneId: c, forcer: [], leads: [{ linkedinUrl: U('seule') }] });
+  const cb = (await contactsDe('%enreg-seule'))[0];
+  const ab = (await q(`select * from ajouts_manuels where campaign_id = $1 and linkedin_url = $2`, [c, U('seule')])).rows;
+  check('5b. URL seule : demande en_attente, lire_profil vrai, liste null, auteur, contact cree, aucune inscription',
+    rb.inscrits === 0 && rb.enAttente === 1 && ab.length === 1 && ab[0].status === 'en_attente' && ab[0].lire_profil === true
+      && ab[0].list_id === null && ab[0].created_by === user && ab[0].contact_id === cb?.id && (await inscr(cb.id)).length === 0, JSON.stringify(rb));
+
+  // 5c. complet avec post : demande, lire_profil faux.
+  const rc = await ajouterManuellement(op, { campagneId: c, forcer: [], leads: [{ linkedinUrl: U('post'), prenom: 'Paula', postUrl: 'https://www.linkedin.com/posts/exemple-123' }] });
+  const ac = (await q(`select * from ajouts_manuels where campaign_id = $1 and linkedin_url = $2`, [c, U('post')])).rows;
+  const cc = (await contactsDe('%enreg-post'))[0];
+  check('5c. lead complet avec post : demande lire_profil faux, post conserve, aucune inscription',
+    rc.enAttente === 1 && ac.length === 1 && ac[0].lire_profil === false && ac[0].post_url === 'https://www.linkedin.com/posts/exemple-123' && (await inscr(cc.id)).length === 0);
+
+  // 5d / 5e. deja_ailleurs : non force rien ; force inscrit.
+  const dej = (await q(`insert into contacts (organization_id, first_name, linkedin_url) values ($1, 'D', $2) returning id`, [m.org, U('ailleurs')])).rows[0].id;
+  const ee = (await q(`insert into enrollments (organization_id, campaign_id, contact_id, status) values ($1, $2, $3, 'completed') returning id`, [m.org, ailleurs, dej])).rows[0].id;
+  await q(`insert into actions (organization_id, enrollment_id, channel, status, dispatched_at, idempotency_key) values ($1, $2::uuid, 'email', 'dispatched', now() - interval '3 days', 'enreg-' || $2::text)`, [m.org, ee]);
+  const rd = await ajouterManuellement(op, { campagneId: c, forcer: [], leads: [{ linkedinUrl: U('ailleurs'), prenom: 'D' }] });
+  check('5d. deja_ailleurs non force : rien, rendu dans ignores', rd.inscrits === 0 && (await inscr(dej)).length === 0 && rd.ignores.length === 1 && rd.ignores[0].classe.etat === 'deja_ailleurs', JSON.stringify(rd));
+  const re = await ajouterManuellement(op, { campagneId: c, forcer: [U('ailleurs')], leads: [{ linkedinUrl: U('ailleurs'), prenom: 'D' }] });
+  check('5e. deja_ailleurs force : inscrit', re.inscrits === 1 && (await inscr(dej)).length === 1, JSON.stringify(re));
+  // Une cle forcee ne rend pas ajoutable ce qui est refuse.
+  const dnc = (await q(`insert into contacts (organization_id, first_name, linkedin_url, status) values ($1, 'N', $2, 'do_not_contact') returning id`, [m.org, U('dnc')])).rows[0].id;
+  const rf = await ajouterManuellement(op, { campagneId: c, forcer: [U('dnc')], leads: [{ linkedinUrl: U('dnc'), prenom: 'N' }] });
+  check('5f. refuse (ne plus contacter) meme force : jamais inscrit, aucune demande', rf.inscrits === 0 && rf.ignores[0]?.classe.motif === 'ne_plus_contacter' && (await inscr(dnc)).length === 0);
+
+  // 5g. l INSERT garde lui-meme : do_not_contact pose APRES l apercu, exclusion posee, deja inscrit.
+  const tard = (await q(`insert into contacts (organization_id, first_name, linkedin_url, email) values ($1, 'T', $2, 'tard@exemple.test') returning id`, [m.org, U('tard')])).rows[0].id;
+  await q(`update contacts set status = 'do_not_contact' where id = $1`, [tard]);
+  const gt = await inscrireAvecGarde(m.ctx.ex, { organisationId: m.org, campagneId: c, contactId: tard, listId });
+  check('5g. do_not_contact pose entre l apercu et l ajout : non inscrit, motif ne_plus_contacter', gt.inscrit === false && gt.motif === 'ne_plus_contacter' && (await inscr(tard)).length === 0, JSON.stringify(gt));
+  const sup = (await q(`insert into contacts (organization_id, first_name, email) values ($1, 'S', 'supprime@exemple.test') returning id`, [m.org])).rows[0].id;
+  await q(`insert into suppressions (organization_id, scope, value, reason, origin) values ($1, 'email', 'Supprime@Exemple.test', 't', 'manual')`, [m.org]);
+  const gs = await inscrireAvecGarde(m.ctx.ex, { organisationId: m.org, campagneId: c, contactId: sup, listId });
+  check('5h. suppression active posee apres l apercu : non inscrit, motif exclusion', gs.inscrit === false && gs.motif === 'exclusion' && (await inscr(sup)).length === 0, JSON.stringify(gs));
+  const go = await inscrireAvecGarde(m.ctx.ex, { organisationId: m.org, campagneId: c, contactId: ca.id, listId });
+  check('5i. deja inscrit dans la campagne (meme termine) : non inscrit, motif deja_inscrit', go.inscrit === false && go.motif === 'deja_inscrit' && (await inscr(ca.id)).length === 1, JSON.stringify(go));
+
+  // 5j. apercu : un contact retrouve par URL dont l email STOCKE est supprime.
+  const ps = (await q(`insert into contacts (organization_id, first_name, linkedin_url, email) values ($1, 'E', $2, 'stocke@exemple.test') returning id`, [m.org, U('stocke')])).rows[0].id;
+  await q(`insert into suppressions (organization_id, scope, value, reason, origin) values ($1, 'email', 'stocke@exemple.test', 't', 'manual')`, [m.org]);
+  const ap = await apercuAjoutManuel({ ...m.ctx, role: 'viewer' }, { campagneId: c, leads: [{ linkedinUrl: U('stocke'), prenom: 'E' }] });
+  const rj = await ajouterManuellement(op, { campagneId: c, forcer: [], leads: [{ linkedinUrl: U('stocke'), prenom: 'E' }] });
+  check('5j. lead saisi par URL dont le contact a un email supprime : refuse/exclusion (apercu et ajout)',
+    ap.lignes[0].classe.etat === 'refuse' && ap.lignes[0].classe.motif === 'exclusion' && rj.inscrits === 0 && (await inscr(ps)).length === 0, JSON.stringify(ap.lignes[0].classe));
+  const pl = (await q(`insert into contacts (organization_id, first_name, linkedin_url, email) values ($1, 'L', 'x', $2) returning id`, [m.org, 'lie@exemple.test'])).rows[0].id;
+  await q(`update contacts set linkedin_url = $2 where id = $1`, [pl, U('lie-stocke')]);
+  await q(`insert into suppressions (organization_id, scope, value, reason, origin) values ($1, 'linkedin', $2, 't', 'manual')`, [m.org, 'https://linkedin.com/in/Enreg-Lie-Stocke/']);
+  const ap2 = await apercuAjoutManuel({ ...m.ctx, role: 'viewer' }, { campagneId: c, leads: [{ email: 'lie@exemple.test', prenom: 'L' }] });
+  check('5k. lead saisi par email dont le contact a une URL supprimee : refuse/exclusion', ap2.lignes[0].classe.motif === 'exclusion', JSON.stringify(ap2.lignes[0].classe));
+
+  // 5l. contact stocke dans une autre casse : pas de second contact, l existant est inscrit.
+  const maj = (await q(`insert into contacts (organization_id, first_name, linkedin_url) values ($1, 'Jean', 'https://www.linkedin.com/in/Jean-Fictif') returning id`, [m.org])).rows[0].id;
+  const rl = await ajouterManuellement(op, { campagneId: c, forcer: [], leads: [{ linkedinUrl: 'linkedin.com/in/jean-fictif', prenom: 'Jean' }] });
+  const tous = await contactsDe('%/in/jean-fictif');
+  check('5l. contact existant en casse differente : pas de doublon, l existant est inscrit',
+    tous.length === 1 && tous[0].id === maj && rl.inscrits === 1 && (await inscr(maj)).length === 1, `${tous.length} contacts, ${JSON.stringify(rl)}`);
+
+  // 5m. demande deja en attente : pas d erreur, une seule ligne.
+  const rm = await ajouterManuellement(op, { campagneId: c, forcer: [], leads: [{ linkedinUrl: U('seule') }] });
+  const nb = (await q(`select count(*)::int n from ajouts_manuels where campaign_id = $1 and linkedin_url = $2`, [c, U('seule')])).rows[0].n;
+  check('5m. meme URL redemandee : aucune erreur, une seule demande en attente', nb === 1 && rm.inscrits === 0 && rm.enAttente === 1, JSON.stringify(rm));
+
+  // 5n. email seul (avec prenom) : contact cree et inscrit.
+  const rn = await ajouterManuellement(op, { campagneId: c, forcer: [], leads: [{ email: 'Formulaire@Exemple.test', prenom: 'Fanny' }] });
+  const cn = (await q(`select * from contacts where organization_id = $1 and lower(email) = 'formulaire@exemple.test'`, [m.org])).rows;
+  check('5n. email + prenom : contact cree, inscrit', rn.inscrits === 1 && cn.length === 1 && (await inscr(cn[0].id)).length === 1, JSON.stringify(rn));
+
+  // 5o. concurrence : six ajouts simultanes du meme lead, un contact, une inscription, aucune erreur.
+  const rs = await Promise.allSettled(Array.from({ length: 6 }, () => ajouterManuellement(op, { campagneId: c, forcer: [], leads: [{ linkedinUrl: U('course'), prenom: 'C' }] })));
+  const cco = await contactsDe('%enreg-course');
+  const nIns = cco[0] ? (await inscr(cco[0].id)).length : -1;
+  check('5o. six ajouts simultanes : un contact, une inscription, aucune erreur', rs.every((r) => r.status === 'fulfilled') && cco.length === 1 && nIns === 1,
+    JSON.stringify(rs.filter((r) => r.status === 'rejected').map((r) => String(r.reason?.message ?? r.reason))));
+
+  // 5p. le plafond quotidien ne s applique pas.
+  await q(`update campaigns set daily_cap = 1 where id = $1`, [c]).catch(() => {});
+  const rp = await ajouterManuellement(op, { campagneId: c, forcer: [], leads: [{ linkedinUrl: U('plafond1'), prenom: 'A' }, { linkedinUrl: U('plafond2'), prenom: 'B' }] });
+  check('5p. deux inscriptions malgre un plafond de 1', rp.inscrits === 2, JSON.stringify(rp));
+}
+
+async function csv() {
+  console.log('6. importerCsv : colonne post_url');
+  const m = await monde();
+  const op = { ...m.ctx, role: 'operator', utilisateurId: null };
+  const c = await m.campagne();
+  const mapping = { Prenom: 'first_name', Nom: 'last_name', Email: 'email', Profil: 'linkedin_url' };
+  // Fichier sans post_url : rapport inchange, inscriptions comme avant.
+  const sans = await importerCsv(op, {
+    campagneId: c, nom: 'Sans post', fileName: 'a.csv', mapping,
+    parsed: { headers: Object.keys(mapping), rows: [
+      { Prenom: 'Ana', Nom: 'Fictive', Email: 'ana@exemple.test', Profil: '' },
+      { Prenom: 'Ben', Nom: 'Fictif', Email: '', Profil: 'linkedin.com/in/csv-ben' },
+      { Prenom: 'Cleo', Nom: 'Fictive', Email: '', Profil: '' },
+    ] },
+  });
+  const nIns = (await q(`select count(*)::int n from enrollments where campaign_id = $1`, [c])).rows[0].n;
+  check('6a. fichier sans post_url : rapport inchange, trois inscriptions', JSON.stringify(sans) === JSON.stringify({ lignesLues: 3, contactsNouveaux: 3, dejaConnus: 0, sansEmailValide: 2 }) && nIns === 3, JSON.stringify(sans));
+
+  const mapP = { ...mapping, Post: 'post_url' };
+  const avec = await importerCsv(op, {
+    campagneId: c, nom: 'Avec post', fileName: 'b.csv', mapping: mapP,
+    parsed: { headers: Object.keys(mapP), rows: [
+      { Prenom: 'Dan', Nom: 'Fictif', Email: '', Profil: 'linkedin.com/in/csv-dan', Post: 'https://www.linkedin.com/posts/exemple-1' },
+      { Prenom: '', Nom: 'Fictive', Email: 'eve@exemple.test', Profil: 'linkedin.com/in/csv-eve', Post: 'https://www.linkedin.com/posts/exemple-2' },
+      { Prenom: 'Fay', Nom: 'Fictive', Email: 'fay@exemple.test', Profil: '', Post: '' },
+    ] },
+  });
+  const liste = (await q(`select id from lists where organization_id = $1 and name = 'Avec post'`, [m.org])).rows[0].id;
+  const dem = (await q(`select * from ajouts_manuels where campaign_id = $1 order by linkedin_url`, [c])).rows;
+  const insc = (await q(`select ct.email, e.status from enrollments e join contacts ct on ct.id = e.contact_id where e.campaign_id = $1 and ct.email = 'fay@exemple.test'`, [c])).rows;
+  const dansLaListe = (await q(`select count(*)::int n from list_members where list_id = $1`, [liste])).rows[0].n;
+  check('6b. lignes avec post : deux demandes avec la liste du fichier ; ligne sans post inscrite comme avant',
+    dem.length === 2 && dem.every((d) => d.list_id === liste && d.status === 'en_attente') && dem[0].lire_profil === false && dem[1].lire_profil === true
+      && insc.length === 1 && insc[0].status === 'active' && dansLaListe === 3 && avec.lignesLues === 3 && avec.contactsNouveaux === 3, JSON.stringify({ avec, dem: dem.map((d) => [d.linkedin_url, d.lire_profil]) }));
+  const pasInscrits = (await q(`select count(*)::int n from enrollments e join contacts ct on ct.id = e.contact_id where e.campaign_id = $1 and (ct.email = 'eve@exemple.test' or ct.linkedin_url ilike '%csv-dan')`, [c])).rows[0].n;
+  check('6c. une ligne avec post n est pas inscrite maintenant', pasInscrits === 0);
+}
+
+await jouer(concurrence, lanceurs, boutons, apercu, enregistrement, csv);
 await pool.end();
 console.log(failures === 0 ? '\nTOUS LES CONTROLES PASSENT' : `\n${failures} CONTROLE(S) EN ECHEC`);
 process.exit(failures === 0 ? 0 : 1);

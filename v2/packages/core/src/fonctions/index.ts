@@ -29,3 +29,5 @@ export * from './posts.js';
 export type { CanalEtapeLu, CanalEtapeSequence } from './etapes-sql.js';
 export * from './ajout-manuel-source.js';
 export * from './ajout-manuel.js';
+export * from './ajout-manuel-demande.js';
+export * from './inscription-gardee.js';

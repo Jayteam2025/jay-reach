@@ -17,6 +17,11 @@
 import { z } from 'zod';
 import { sqlCampagneNommeUnPost } from '../linkedin/accroche-post.js';
 import { ErreurIntrouvable, exiger, valider, type Contexte } from './contexte.js';
+import type { Executeur } from '../executeur.js';
+import { dansUneTransaction } from '../transaction.js';
+import { creerDemandeAjout } from './ajout-manuel-demande.js';
+import { inscrireAvecGarde } from './inscription-gardee.js';
+import { sourceManuelleDeCampagne } from './ajout-manuel-source.js';
 import { normaliserUrlProfil } from './sources.js';
 
 export type LeadManuel = {
@@ -104,7 +109,7 @@ const SQL_CLASSER = `
     select t.i::int as i, nullif(t.u, '') as url, nullif(t.e, '') as email
       from unnest($3::text[], $4::text[]) with ordinality as t(u, e, i)
   ), m as (
-    select l.i, ct.id, ct.status, ct.account_id
+    select l.i, ct.id, ct.status, ct.account_id, ct.email, ct.linkedin_url
       from l
       join contacts ct on ct.organization_id = $1::uuid
        and ((l.url is not null and app.url_linkedin_normalisee(ct.linkedin_url) = app.url_linkedin_normalisee(l.url))
@@ -115,9 +120,13 @@ const SQL_CLASSER = `
     (select max(sp.created_at) from suppressions sp
       where sp.organization_id = $1::uuid
         and (sp.expires_at is null or sp.expires_at > now())
-        and ((sp.scope = 'email' and l.email is not null and lower(sp.value) = l.email)
-          or (sp.scope = 'linkedin' and l.url is not null
-              and app.url_linkedin_normalisee(sp.value) = app.url_linkedin_normalisee(l.url))
+        -- Le saisi ET le STOCKE du contact retrouve : la garde du worker (hasActiveSuppression) lit les valeurs stockees.
+        and ((sp.scope = 'email' and (lower(sp.value) = l.email
+               or lower(sp.value) in (select lower(m.email) from m where m.i = l.i and m.email is not null)))
+          or (sp.scope = 'linkedin'
+              and (app.url_linkedin_normalisee(sp.value) = app.url_linkedin_normalisee(l.url)
+               or app.url_linkedin_normalisee(sp.value) in
+                  (select app.url_linkedin_normalisee(m.linkedin_url) from m where m.i = l.i and m.linkedin_url is not null)))
           or (sp.scope = 'account' and sp.value in (select m.account_id::text from m where m.i = l.i)))
     ) as exclusion_date,
     exists (select 1 from m join enrollments e on e.contact_id = m.id
@@ -227,4 +236,189 @@ export async function apercuAjoutManuel(
   });
 
   return { lignes, campagneNommeUnPost };
+}
+
+// ---------------------------------------------------------------------------
+// Enregistrement : inscription directe (lead complet, sans post) ou demande.
+// ---------------------------------------------------------------------------
+
+export const schemaAjout = z.object({
+  campagneId: z.string().uuid(),
+  leads: z.array(schemaLead).min(1).max(200),
+  // Cles `deja_ailleurs` que l'operateur a acceptees. Jamais crues sur parole : le classement est refait ici.
+  forcer: z.array(z.string().max(600)).max(200).default([]),
+}) as unknown as z.ZodType<{ campagneId: string; leads: LeadManuel[]; forcer: string[] }>;
+
+export interface ResultatAjout {
+  inscrits: number;
+  enAttente: number;
+  ignores: { cle: string; classe: ClasseApercu }[];
+}
+
+/**
+ * Retrouve le contact d'un lead, ou le cree. Dedoublonnage par adresse de profil (`app.url_linkedin_normalisee`,
+ * insensible a la casse : un contact stocke en `/in/Jean-Fictif` est le meme que `/in/jean-fictif`), puis par email.
+ * L'adresse ECRITE est celle de `normaliserUrlProfil` (casse conservee), jamais la cle minuscule.
+ */
+async function contactDuLead(
+  ex: Executeur,
+  ctx: Contexte,
+  lead: LeadManuel,
+  url: string | null,
+  listId: string,
+): Promise<string> {
+  const email = lead.email ?? null;
+  const resoudre = async (): Promise<string | undefined> => {
+    const r = await ex.query<{ id: string }>(
+      `select ct.id from contacts ct /* jr:ajout_contact_lire */
+        where ct.organization_id = $1
+          and (($2::text is not null and app.url_linkedin_normalisee(ct.linkedin_url) = app.url_linkedin_normalisee($2::text))
+            or ($3::text is not null and lower(ct.email) = lower($3::text)))
+        order by (app.url_linkedin_normalisee(ct.linkedin_url) is not distinct from app.url_linkedin_normalisee($2::text)) desc,
+                 ct.created_at
+        limit 1`,
+      [ctx.organisationId, url, email],
+    );
+    return r.rows[0]?.id;
+  };
+
+  let id = await resoudre();
+  if (id) {
+    // Le saisi ne fait que combler ce qui manque ; l'email n'est ajoute que s'il n'appartient a aucune autre fiche.
+    await ex.query(
+      `update contacts ct set /* jr:ajout_contact_combler */
+         first_name = coalesce(ct.first_name, $3), last_name = coalesce(ct.last_name, $4),
+         job_title = coalesce(ct.job_title, $5),
+         linkedin_url = coalesce(ct.linkedin_url, case when $6::text is not null and not exists (
+           select 1 from contacts o where o.organization_id = $1 and o.linkedin_url = $6::text) then $6::text end),
+         email = coalesce(ct.email, case when $7::text is not null and not exists (
+           select 1 from contacts o where o.organization_id = $1 and lower(o.email) = lower($7::text)) then $7::text end),
+         account_id = coalesce(ct.account_id, $8::uuid),
+         source_list_id = coalesce(ct.source_list_id, $9::uuid)
+       where ct.id = $2 and ct.organization_id = $1`,
+      [ctx.organisationId, id, lead.prenom ?? null, lead.nom ?? null, lead.titre ?? null, url, email, await compteDe(ex, ctx, lead), listId],
+    );
+    return id;
+  }
+
+  const compteId = await compteDe(ex, ctx, lead);
+  const valeurs = [ctx.organisationId, lead.prenom ?? null, lead.nom ?? null, email, lead.titre ?? null, url, compteId, listId];
+  const colonnes = `(organization_id, first_name, last_name, email, job_title, linkedin_url, account_id, source_list_id)`;
+  // `on conflict` avec le predicat EXACT de l'index qui peut refuser : `contacts_org_linkedin_url_uidx` pour une
+  // adresse, `contacts_org_email_uidx` pour un email seul. Perdre la course = relire la fiche du gagnant.
+  const cree = url
+    ? await ex.query<{ id: string }>(
+        `insert into contacts ${colonnes} /* jr:ajout_contact_creer_url */ values ($1, $2, $3, $4, $5, $6, $7, $8)
+         on conflict (organization_id, linkedin_url) where linkedin_url is not null do nothing returning id`,
+        valeurs,
+      )
+    : await ex.query<{ id: string }>(
+        `insert into contacts ${colonnes} /* jr:ajout_contact_creer_email */ values ($1, $2, $3, $4, $5, $6, $7, $8)
+         on conflict (organization_id, lower(email)) where email is not null do nothing returning id`,
+        valeurs,
+      );
+  id = cree.rows[0]?.id ?? (await resoudre());
+  if (!id) throw new ErreurIntrouvable('Contact');
+  return id;
+}
+
+/** Le compte (entreprise) d'un lead : retrouve par nom, ou cree non resolu, comme l'import de fichier sans SIREN. */
+async function compteDe(ex: Executeur, ctx: Contexte, lead: LeadManuel): Promise<string | null> {
+  if (!lead.entreprise) return null;
+  const lu = await ex.query<{ id: string }>(
+    `select id from accounts /* jr:ajout_compte_lire */
+      where organization_id = $1 and lower(btrim(name)) = lower(btrim($2)) order by created_at limit 1`,
+    [ctx.organisationId, lead.entreprise],
+  );
+  if (lu.rows[0]) return lu.rows[0].id;
+  const cree = await ex.query<{ id: string }>(
+    `insert into accounts (organization_id, name, resolution_status) /* jr:ajout_compte_creer */
+     values ($1, $2, 'unresolved') returning id`,
+    [ctx.organisationId, lead.entreprise],
+  );
+  return cree.rows[0]?.id ?? null;
+}
+
+export interface OptionsAjout {
+  /** Liste d'un fichier importe : membre et inscription s'y rattachent a la place de la liste manuelle. */
+  listeFichier?: string;
+  /** Toutes les cles `deja_ailleurs` sont acceptees (un fichier importe est un acte volontaire, comme avant). */
+  accepterDejaAilleurs?: boolean;
+}
+
+/**
+ * Enregistre des leads saisis a la main : classement refait cote serveur (jamais l'apercu du client), puis, pour
+ * chaque lead retenu, contact cree ou retrouve, membre d'une liste, et soit inscrit maintenant (lead complet :
+ * prenom, et email ou adresse, sans post), soit une demande `en_attente` que le worker traitera. Le plafond
+ * quotidien de la campagne ne s'applique pas.
+ */
+export async function ajouterManuellement(
+  ctx: Contexte,
+  entree: unknown,
+  options: OptionsAjout = {},
+): Promise<ResultatAjout> {
+  exiger(ctx, 'operator');
+  const { campagneId, leads, forcer } = valider(schemaAjout, entree);
+  const accepte = new Set(forcer);
+
+  const { lignes } = await apercuAjoutManuel(ctx, { campagneId, leads });
+  const resultat: ResultatAjout = { inscrits: 0, enAttente: 0, ignores: [] };
+  const retenues = lignes.filter((l) => {
+    const ok =
+      l.classe.etat === 'ajoutable' ||
+      (l.classe.etat === 'deja_ailleurs' && (options.accepterDejaAilleurs === true || accepte.has(l.cle)));
+    if (!ok) resultat.ignores.push({ cle: l.cle, classe: l.classe });
+    return ok;
+  });
+  if (retenues.length === 0) return resultat;
+
+  const manuelle = await sourceManuelleDeCampagne(ctx, campagneId);
+  const listeMembre = options.listeFichier ?? manuelle.listId;
+
+  for (const ligne of retenues) {
+    const { lead, cle } = ligne;
+    const url = lead.linkedinUrl ? normaliserUrlProfil(lead.linkedinUrl) : null;
+    const complet = !!lead.prenom && (url !== null || !!lead.email);
+    const issue = await dansUneTransaction(ctx.ex, async (tx) => {
+      const contactId = await contactDuLead(tx, ctx, lead, url, listeMembre);
+      await tx.query(
+        `insert into list_members (list_id, contact_id, raw_row) /* jr:ajout_membre */ values ($1, $2, $3::jsonb)
+         on conflict (list_id, contact_id) do nothing`,
+        [listeMembre, contactId, JSON.stringify(lead)],
+      );
+      if (complet && !lead.postUrl) {
+        const r = await inscrireAvecGarde(tx, {
+          organisationId: ctx.organisationId,
+          campagneId,
+          contactId,
+          listId: listeMembre,
+        });
+        return r.inscrit ? ({ type: 'inscrit' } as const) : ({ type: 'refuse', motif: r.motif } as const);
+      }
+      await creerDemandeAjout(tx, {
+        organisationId: ctx.organisationId,
+        campagneId,
+        contactId,
+        listId: options.listeFichier ?? null,
+        linkedinUrl: url,
+        postUrl: lead.postUrl ?? null,
+        lireProfil: !lead.prenom,
+        creePar: ctx.utilisateurId,
+      });
+      return { type: 'demande' } as const;
+    });
+    if (issue.type === 'inscrit') resultat.inscrits += 1;
+    else if (issue.type === 'demande') resultat.enAttente += 1;
+    else {
+      // Le contact a bascule entre l'apercu et l'INSERT (ou une inscription est apparue) : la garde a refuse.
+      const classe: ClasseApercu =
+        issue.motif === 'ne_plus_contacter' || issue.motif === 'exclusion'
+          ? { etat: 'refuse', motif: issue.motif }
+          : issue.motif === 'deja_ailleurs' && ligne.classe.etat === 'deja_ailleurs'
+            ? ligne.classe
+            : { etat: 'deja_ici' };
+      resultat.ignores.push({ cle, classe });
+    }
+  }
+  return resultat;
 }

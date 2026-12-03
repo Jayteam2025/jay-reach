@@ -866,7 +866,8 @@
           "postal_code": "Postal code",
           "country": "Country",
           "siren": "SIREN",
-          "website": "Website"
+          "website": "Website",
+          "post_url": "Post link"
         },
         "csvBefore": "Before confirming",
         "csvRowsRead": "Rows read",

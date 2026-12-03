@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Executeur } from '../executeur.js';
 import { ForbiddenError } from '../roles.js';
 import { ErreurEntree, ErreurIntrouvable, type Contexte } from './contexte.js';
-import { apercuAjoutManuel, cleUrlProfil, schemaApercuAjout } from './ajout-manuel.js';
+import { ajouterManuellement, apercuAjoutManuel, cleUrlProfil, schemaAjout, schemaApercuAjout } from './ajout-manuel.js';
+import { inscrireAvecGarde } from './inscription-gardee.js';
 
 const CAMPAGNE = '11111111-1111-4111-8111-111111111111';
 const ORG = '22222222-2222-4222-8222-222222222222';
@@ -100,5 +101,42 @@ describe('apercuAjoutManuel', () => {
     await expect(apercuAjoutManuel(ctx(ex), { campagneId: CAMPAGNE, leads: [{ email: 'a@b.test' }] })).rejects.toBeInstanceOf(ErreurIntrouvable);
     await expect(apercuAjoutManuel(ctx(ex), { campagneId: 'x', leads: [] })).rejects.toBeInstanceOf(ErreurEntree);
     await expect(apercuAjoutManuel(ctx(ex, null), { campagneId: CAMPAGNE, leads: [{ email: 'a@b.test' }] })).rejects.toBeInstanceOf(ForbiddenError);
+  });
+});
+
+describe('ajouterManuellement', () => {
+  it('exige operator, valide l entree, forcer vaut [] par defaut', async () => {
+    const { ex } = faux({});
+    await expect(ajouterManuellement(ctx(ex, 'viewer'), { campagneId: CAMPAGNE, leads: [{ email: 'a@b.test' }] })).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(ajouterManuellement(ctx(ex, 'operator'), { campagneId: 'x', leads: [] })).rejects.toBeInstanceOf(ErreurEntree);
+    expect(schemaAjout.safeParse({ campagneId: CAMPAGNE, leads: [{ email: 'a@b.test' }] })).toMatchObject({ success: true, data: { forcer: [] } });
+  });
+
+  it('ne cree ni source ni contact quand tout est ignore', async () => {
+    const { ex, appels } = faux({ apercu_campagne: [{ nomme: false }], apercu_classer: [{ i: 1, ...base, deja_ici: true }] });
+    const r = await ajouterManuellement(ctx(ex, 'operator'), { campagneId: CAMPAGNE, leads: [{ linkedinUrl: 'linkedin.com/in/x', prenom: 'P' }] });
+    expect(r).toEqual({ inscrits: 0, enAttente: 0, ignores: [{ cle: 'https://www.linkedin.com/in/x', classe: { etat: 'deja_ici' } }] });
+    expect(appels.some((a) => a.texte.includes('insert'))).toBe(false);
+  });
+});
+
+describe('inscrireAvecGarde', () => {
+  const p = { organisationId: ORG, campagneId: CAMPAGNE, contactId: '33333333-3333-4333-8333-333333333333', listId: null };
+  it('une seule ecriture, avec ses gardes dans la requete', async () => {
+    const { ex, appels } = faux({ inscription_gardee: [{ id: 'e1' }] });
+    expect(await inscrireAvecGarde(ex, p)).toEqual({ inscrit: true, enrollmentId: 'e1' });
+    expect(appels).toHaveLength(1);
+    const sql = appels[0]!.texte;
+    expect(sql).toMatch(/status <> 'do_not_contact'/);
+    expect(sql).toMatch(/from suppressions/);
+    expect(sql).toMatch(/e\.campaign_id = \$2::uuid/);
+  });
+  it('refuse : le motif vient du diagnostic', async () => {
+    const f = (d: object[]) => faux({ inscription_gardee_motif: d });
+    expect(await inscrireAvecGarde(f([]).ex, p)).toEqual({ inscrit: false, motif: 'contact_introuvable' });
+    expect(await inscrireAvecGarde(f([{ dnc: true, exclu: true, ici: true }]).ex, p)).toEqual({ inscrit: false, motif: 'ne_plus_contacter' });
+    expect(await inscrireAvecGarde(f([{ dnc: false, exclu: true, ici: true }]).ex, p)).toEqual({ inscrit: false, motif: 'exclusion' });
+    expect(await inscrireAvecGarde(f([{ dnc: false, exclu: false, ici: true }]).ex, p)).toEqual({ inscrit: false, motif: 'deja_inscrit' });
+    expect(await inscrireAvecGarde(f([{ dnc: false, exclu: false, ici: false }]).ex, p)).toEqual({ inscrit: false, motif: 'deja_ailleurs' });
   });
 });

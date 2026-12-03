@@ -866,7 +866,8 @@
           "postal_code": "Code postal",
           "country": "Pays",
           "siren": "SIREN",
-          "website": "Site web"
+          "website": "Site web",
+          "post_url": "Lien du post"
         },
         "csvBefore": "Avant de valider",
         "csvRowsRead": "Lignes lues",

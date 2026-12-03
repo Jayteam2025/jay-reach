@@ -27,6 +27,7 @@ import { z } from 'zod';
 import type { Contexte } from './contexte.js';
 import { exiger, valider, ErreurIntrouvable, ErreurEntree } from './contexte.js';
 import { ecrireEvenement } from '../journal.js';
+import { creerDemandeAjout } from './ajout-manuel-demande.js';
 import { lireReglages } from './plafonds.js';
 import { reglageTaille } from './taille-entreprise.js';
 import { sourcesNonScorables, type MotifNonScorable } from './scorabilite.js';
@@ -1589,6 +1590,35 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
        on conflict (list_id, contact_id) do nothing`,
       [listId, contactId, JSON.stringify(row.raw)],
     );
+
+    // Une ligne qui porte un post (colonne facultative `post_url`) n'est pas inscrite ici : elle devient une demande
+    // d'ajout (même table et même garde d'inscription que l'ajout manuel), que le worker traitera après lecture du
+    // post. Un contact exclu ou déjà inscrit à cette campagne n'en crée pas. Sans adresse ni email, rien à lire.
+    const postUrl = valeurDe(row, 'post_url');
+    if (postUrl !== null) {
+      const adresse = urlBrute === null ? null : normaliserUrlProfil(urlBrute);
+      if (adresse !== null || email !== null) {
+        const bloque = await ctx.ex.query(
+          `select 1 from contacts ct /* jr:sources_csv_demande_garde */ where ct.id = $1 and ct.organization_id = $2
+              and (ct.status = 'do_not_contact'
+                or exists (select 1 from enrollments e where e.contact_id = ct.id and e.campaign_id = $3))`,
+          [contactId, ctx.organisationId, campagneId],
+        );
+        if (bloque.rows.length === 0) {
+          await creerDemandeAjout(ctx.ex, {
+            organisationId: ctx.organisationId,
+            campagneId,
+            contactId,
+            listId,
+            linkedinUrl: adresse,
+            postUrl,
+            lireProfil: valeurDe(row, 'first_name') === null,
+            creePar: ctx.utilisateurId,
+          });
+        }
+      }
+      continue;
+    }
 
     // Un contact EXCLU (réponse reçue, « ne plus contacter ») qu'un fichier réimporte n'entre dans aucune campagne :
     // la garde est dans l'insertion, comme dans `enrollContact` (une lecture avant laisserait une fenêtre).

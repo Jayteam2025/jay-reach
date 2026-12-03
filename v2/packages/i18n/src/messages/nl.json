@@ -866,7 +866,8 @@
           "postal_code": "Postcode",
           "country": "Land",
           "siren": "SIREN",
-          "website": "Website"
+          "website": "Website",
+          "post_url": "Link naar de post"
         },
         "csvBefore": "Voor het bevestigen",
         "csvRowsRead": "Gelezen rijen",
