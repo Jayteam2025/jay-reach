@@ -23,6 +23,7 @@ import { lireCanauxEtapes, sqlCanauxEtapes, sqlRangEtape, type CanalEtapeLu } fr
 import { construireValeursContact, normalizeListColumnName, renderTemplatePartial, type LigneValeursContact } from '../messages/index.js';
 import { campaignCreateSchema, campaignStatusSchema, toEntryRules, type CampaignStatus } from '../campaigns/validation.js';
 import { allocateWithinQuota } from '../sequencer/quota.js';
+import { categorieDeTranche, type CategorieTaille } from './taille-entreprise.js';
 import type { EnvoiPrevu, CanalFil } from './aujourdhui.js';
 import {
   SQL_PROVIDER_ID_AFFICHAGE,
@@ -165,7 +166,7 @@ export const FROM_POPULATION_CAMPAGNE = `from (
          order by e2.started_at desc
          limit 1
       ) e on true
-      left join accounts ac on ac.id = coalesce(s.account_id, c.account_id)`;
+      left join accounts ac on ac.id = coalesce(s.account_id, c.account_id) and ac.organization_id = c.organization_id`;
 
 // ---------------------------------------------------------------------------
 // Grandeurs communes d'une campagne (point 1, tour de correction 5) : une
@@ -639,6 +640,10 @@ export interface ContactCampagne {
   readonly nom: string;
   readonly poste: string | null;
   readonly entreprise: string | null;
+  /** Catégorie estimée d'après la borne basse de la tranche LinkedIn du compte — `null` sans taille mesurée. */
+  readonly categorieTaille: CategorieTaille | null;
+  /** Tranche LinkedIn mesurée (`max` nul = « et plus ») — `null` sans taille mesurée. */
+  readonly trancheTaille: { readonly min: number; readonly max: number | null } | null;
   readonly email: string | null;
   /** `contacts.linkedin_url` : le nom de la ligne ouvre ce profil. `null` quand la personne n'en a pas. */
   readonly linkedinUrl: string | null;
@@ -1454,6 +1459,8 @@ interface LigneContactCampagne {
   email: string | null;
   linkedin_url: string | null;
   entreprise: string | null;
+  taille_min: number | null;
+  taille_max: number | null;
   current_step: number | null;
   statut: StatutContactCampagne;
   score: number | null;
@@ -1556,7 +1563,7 @@ export async function listerContactsCampagne(
 
   const motif = motifRecherche(recherche);
   const lignesRes = await ctx.ex.query<LigneContactCampagne>(
-    `select signal_id, contact_id, first_name, last_name, job_title, email, linkedin_url, entreprise, current_step, statut, score, pourquoi, explication,
+    `select signal_id, contact_id, first_name, last_name, job_title, email, linkedin_url, entreprise, taille_min, taille_max, current_step, statut, score, pourquoi, explication,
             enrollment_id, e_status, stop_reason, resume_at, next_action_at, intitule_poste_liste
        from (
          select
@@ -1564,6 +1571,8 @@ export async function listerContactsCampagne(
            c.id as contact_id,
            c.first_name, c.last_name, c.job_title, c.email, c.linkedin_url,
            coalesce(ac.name, s.company_hint) as entreprise,
+           ac.taille_tranche_min as taille_min,
+           ac.taille_tranche_max as taille_max,
            e.current_step,
            s.score,
            s.title as pourquoi,
@@ -1603,6 +1612,8 @@ export async function listerContactsCampagne(
     nom: nomComplet(r.first_name, r.last_name),
     poste: r.job_title,
     entreprise: r.entreprise,
+    categorieTaille: typeof r.taille_min === 'number' ? categorieDeTranche({ min: r.taille_min, max: null }) : null,
+    trancheTaille: typeof r.taille_min === 'number' ? { min: r.taille_min, max: r.taille_max ?? null } : null,
     email: r.email,
     linkedinUrl: r.linkedin_url ?? null,
     statut: r.statut,

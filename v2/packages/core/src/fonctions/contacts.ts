@@ -16,6 +16,7 @@ import { ecrireEvenement, lireCodeEvenement, type ActionJournal } from '../journ
 import { dansUneTransaction } from '../transaction.js';
 import { LIVE_STATUSES } from '../inbox/record-reply.js';
 import { normaliserUrlProfil } from './sources.js';
+import { categorieDeTranche, type CategorieTaille, type TrancheTaille } from './taille-entreprise.js';
 import { adressesLinkedinAOpposer, annulerEnvoisEnFile, poserExclusion } from '../inbox/exclusion-sur-reponse.js';
 import { jourCourantDansFuseau, lireConsommationDuJour, lireReglages } from './plafonds.js';
 import { comparerInstantsDesc } from '../temps.js';
@@ -158,8 +159,30 @@ export interface FicheCampagne {
   readonly nom: string;
 }
 
+/** Entreprise du bloc taille : absente (`null`) quand le contact n'a aucune entreprise connue. */
+export interface FicheTailleEntreprise {
+  readonly nom: string;
+  readonly urlLinkedIn: string | null;
+}
+
+/**
+ * Taille estimée de l'entreprise, telle que LinkedIn la publie (jamais un chiffre que Jay Reach ne mesure pas).
+ * `commerciaux` nul = non mesuré (jamais 0). `statut` `inconnue` : `tranche`/`commerciaux`/`categorie` nuls, `motif` lisible.
+ */
+export interface FicheTaille {
+  readonly entreprise: FicheTailleEntreprise | null;
+  readonly statut: 'mesuree' | 'inconnue';
+  readonly categorie: CategorieTaille | null;
+  readonly tranche: TrancheTaille | null;
+  readonly commerciaux: number | null;
+  readonly mesureeLe: string | null;
+  readonly motif: string | null;
+}
+
 export interface Fiche {
   readonly contact: FicheContact;
+  /** `null` quand ni le compte ni le contact ne portent de statut de taille : rien à afficher. */
+  readonly taille: FicheTaille | null;
   readonly statut: StatutContactCampagne;
   readonly score: FicheScore | null;
   readonly pourquoi: FichePourquoi | null;
@@ -196,6 +219,15 @@ interface LigneContactBrut {
   status: 'active' | 'left_company' | 'do_not_contact';
   entreprise: string | null;
   ville: string | null;
+  compte_linkedin_url: string | null;
+  compte_taille_statut: string | null;
+  compte_taille_motif: string | null;
+  compte_taille_min: number | null;
+  compte_taille_max: number | null;
+  compte_commerciaux: number | null;
+  compte_taille_mesuree_le: string | Date | null;
+  contact_taille_statut: string | null;
+  contact_taille_motif: string | null;
 }
 
 interface LigneSignalBrut {
@@ -239,6 +271,64 @@ function scoreDeSignal(signal: LigneSignalBrut | null): FicheScore | null {
   return { valeur: signal.score, explication: signal.score_reason ?? null };
 }
 
+/** Adresse affichable en lien : https et hôte linkedin.com (ou sous-domaine), sinon `null` (le nom s'affiche alors en texte simple). */
+export function urlLinkedinSure(url: string | null): string | null {
+  if (url === null) return null;
+  try {
+    const u = new URL(url.trim());
+    const hote = u.hostname.toLowerCase();
+    if (u.protocol !== 'https:' || (hote !== 'linkedin.com' && !hote.endsWith('.linkedin.com'))) return null;
+    return u.href;
+  } catch {
+    return null;
+  }
+}
+
+function statutTaille(v: string | null): 'mesuree' | 'inconnue' | null {
+  return v === 'mesuree' || v === 'inconnue' ? v : null;
+}
+
+function isoOuNull(v: string | Date | null): string | null {
+  if (v === null) return null;
+  return v instanceof Date ? v.toISOString() : v;
+}
+
+/**
+ * Le compte prime quand il porte un statut de taille ; sinon le contact (qui peut n'avoir aucune entreprise
+ * connue : « Taille inconnue » + motif). Aucun des deux : `null`. Jamais de commerciaux à 0 par défaut.
+ */
+export function tailleDeFiche(ligne: LigneContactBrut): FicheTaille | null {
+  const statutCompte = statutTaille(ligne.compte_taille_statut);
+  if (statutCompte !== null && ligne.entreprise !== null) {
+    const entreprise = { nom: ligne.entreprise, urlLinkedIn: urlLinkedinSure(ligne.compte_linkedin_url) };
+    const mesureeLe = isoOuNull(ligne.compte_taille_mesuree_le);
+    if (statutCompte === 'inconnue') {
+      return { entreprise, statut: 'inconnue', categorie: null, tranche: null, commerciaux: null, mesureeLe, motif: ligne.compte_taille_motif };
+    }
+    const tranche = ligne.compte_taille_min === null ? null : { min: ligne.compte_taille_min, max: ligne.compte_taille_max };
+    return {
+      entreprise,
+      statut: 'mesuree',
+      categorie: tranche ? categorieDeTranche(tranche) : null,
+      tranche,
+      commerciaux: ligne.compte_commerciaux,
+      mesureeLe,
+      motif: ligne.compte_taille_motif,
+    };
+  }
+  const statutContact = statutTaille(ligne.contact_taille_statut);
+  if (statutContact === null) return null;
+  return {
+    entreprise: ligne.entreprise === null ? null : { nom: ligne.entreprise, urlLinkedIn: urlLinkedinSure(ligne.compte_linkedin_url) },
+    statut: statutContact,
+    categorie: null,
+    tranche: null,
+    commerciaux: null,
+    mesureeLe: null,
+    motif: ligne.contact_taille_motif,
+  };
+}
+
 /** Statut minimal, sans inscription ni signal qualifié pour une campagne : population insuffisante pour `CASE_STATUT_DERIVE`. */
 function statutMinimal(ligne: LigneContactBrut): StatutContactCampagne {
   if (ligne.status === 'do_not_contact') return 'ne_plus_contacter';
@@ -253,9 +343,14 @@ export async function lireFiche(ctx: Contexte, entree: unknown): Promise<Fiche> 
   const contactRes = await ctx.ex.query<LigneContactBrut>(
     `select c.id, c.first_name, c.last_name, c.job_title, c.email, c.email_status,
             c.linkedin_url, c.photo_url, c.account_id, c.source_signal_id, c.status,
-            ac.name as entreprise, ac.city as ville
+            ac.name as entreprise, ac.city as ville,
+            ac.linkedin_url as compte_linkedin_url, ac.taille_statut as compte_taille_statut,
+            ac.taille_motif as compte_taille_motif, ac.taille_tranche_min as compte_taille_min,
+            ac.taille_tranche_max as compte_taille_max, ac.commerciaux_linkedin as compte_commerciaux,
+            ac.taille_mesuree_le as compte_taille_mesuree_le,
+            c.taille_statut as contact_taille_statut, c.taille_motif as contact_taille_motif
        from contacts c /* jr:fiche_contact */
-       left join accounts ac on ac.id = c.account_id
+       left join accounts ac on ac.id = c.account_id and ac.organization_id = c.organization_id
       where c.id = $1 and c.organization_id = $2`,
     [contactId, ctx.organisationId],
   );
@@ -455,6 +550,7 @@ export async function lireFiche(ctx: Contexte, entree: unknown): Promise<Fiche> 
   );
 
   return {
+    taille: tailleDeFiche(ligne),
     contact: {
       id: ligne.id,
       prenom: ligne.first_name,
@@ -834,6 +930,8 @@ with lignes as (
        c.id as contact_id,
        c.first_name, c.last_name, c.job_title, c.email, c.linkedin_url,
        coalesce(ac.name, s.company_hint) as entreprise,
+       ac.taille_tranche_min as taille_min,
+       ac.taille_tranche_max as taille_max,
        e.current_step,
        s.score,
        s.title as pourquoi,
@@ -884,6 +982,8 @@ interface LigneContactGlobalBrut {
   email: string | null;
   linkedin_url: string | null;
   entreprise: string | null;
+  taille_min: number | null;
+  taille_max: number | null;
   current_step: number | null;
   statut: StatutContactCampagne;
   score: number | null;
@@ -938,6 +1038,8 @@ async function collecterContactsGlobaux(
       nom: nomComplet(r.first_name, r.last_name),
       poste: r.job_title,
       entreprise: r.entreprise,
+      categorieTaille: typeof r.taille_min === 'number' ? categorieDeTranche({ min: r.taille_min, max: null }) : null,
+      trancheTaille: typeof r.taille_min === 'number' ? { min: r.taille_min, max: r.taille_max ?? null } : null,
       email: r.email,
       linkedinUrl: r.linkedin_url ?? null,
       statut: r.statut,

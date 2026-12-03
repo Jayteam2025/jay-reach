@@ -9,6 +9,7 @@ export * from './file-du-jour.js';
 export * from './retouche-envoi.js';
 export * from './nom-etape.js';
 export * from './sources.js';
+export * from './taille-entreprise.js';
 export * from './scorabilite.js';
 export * from './sequence.js';
 export * from './modeles-sequence.js';

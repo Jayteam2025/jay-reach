@@ -17,6 +17,7 @@ export type Database = {
       accounts: {
         Row: {
           city: string | null
+          commerciaux_linkedin: number | null
           country: string | null
           created_at: string
           domain: string | null
@@ -26,6 +27,7 @@ export type Database = {
           id: string
           is_customer: boolean
           legal_name: string | null
+          linkedin_company_id: string | null
           linkedin_url: string | null
           locale: string | null
           naf_code: string | null
@@ -38,9 +40,15 @@ export type Database = {
           prospecting_opposition: boolean
           resolution_status: Database["public"]["Enums"]["signal_resolution"]
           siren: string | null
+          taille_mesuree_le: string | null
+          taille_motif: string | null
+          taille_statut: string | null
+          taille_tranche_max: number | null
+          taille_tranche_min: number | null
         }
         Insert: {
           city?: string | null
+          commerciaux_linkedin?: number | null
           country?: string | null
           created_at?: string
           domain?: string | null
@@ -50,6 +58,7 @@ export type Database = {
           id?: string
           is_customer?: boolean
           legal_name?: string | null
+          linkedin_company_id?: string | null
           linkedin_url?: string | null
           locale?: string | null
           naf_code?: string | null
@@ -62,9 +71,15 @@ export type Database = {
           prospecting_opposition?: boolean
           resolution_status?: Database["public"]["Enums"]["signal_resolution"]
           siren?: string | null
+          taille_mesuree_le?: string | null
+          taille_motif?: string | null
+          taille_statut?: string | null
+          taille_tranche_max?: number | null
+          taille_tranche_min?: number | null
         }
         Update: {
           city?: string | null
+          commerciaux_linkedin?: number | null
           country?: string | null
           created_at?: string
           domain?: string | null
@@ -74,6 +89,7 @@ export type Database = {
           id?: string
           is_customer?: boolean
           legal_name?: string | null
+          linkedin_company_id?: string | null
           linkedin_url?: string | null
           locale?: string | null
           naf_code?: string | null
@@ -86,6 +102,11 @@ export type Database = {
           prospecting_opposition?: boolean
           resolution_status?: Database["public"]["Enums"]["signal_resolution"]
           siren?: string | null
+          taille_mesuree_le?: string | null
+          taille_motif?: string | null
+          taille_statut?: string | null
+          taille_tranche_max?: number | null
+          taille_tranche_min?: number | null
         }
         Relationships: [
           {
@@ -389,6 +410,8 @@ export type Database = {
           source_list_id: string | null
           source_signal_id: string | null
           status: Database["public"]["Enums"]["contact_status"]
+          taille_motif: string | null
+          taille_statut: string | null
         }
         Insert: {
           account_id?: string | null
@@ -411,6 +434,8 @@ export type Database = {
           source_list_id?: string | null
           source_signal_id?: string | null
           status?: Database["public"]["Enums"]["contact_status"]
+          taille_motif?: string | null
+          taille_statut?: string | null
         }
         Update: {
           account_id?: string | null
@@ -433,6 +458,8 @@ export type Database = {
           source_list_id?: string | null
           source_signal_id?: string | null
           status?: Database["public"]["Enums"]["contact_status"]
+          taille_motif?: string | null
+          taille_statut?: string | null
         }
         Relationships: [
           {
@@ -1621,6 +1648,8 @@ export type Database = {
           scored_at: string | null
           source_id: string | null
           status: Database["public"]["Enums"]["signal_status"]
+          taille_resolue_le: string | null
+          taille_tentatives: number
           title: string | null
           url: string | null
         }
@@ -1643,6 +1672,8 @@ export type Database = {
           scored_at?: string | null
           source_id?: string | null
           status?: Database["public"]["Enums"]["signal_status"]
+          taille_resolue_le?: string | null
+          taille_tentatives?: number
           title?: string | null
           url?: string | null
         }
@@ -1665,6 +1696,8 @@ export type Database = {
           scored_at?: string | null
           source_id?: string | null
           status?: Database["public"]["Enums"]["signal_status"]
+          taille_resolue_le?: string | null
+          taille_tentatives?: number
           title?: string | null
           url?: string | null
         }

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { z } from 'zod';
 import { describe, expect, it, vi } from 'vitest';
 import type { Contexte, Sortie, Titulaire } from '@jay-reach/core';
 import type { Pilote } from './navigateur.js';
@@ -26,12 +28,13 @@ function ligneSession(o: Partial<Ligne> = {}): Ligne {
 }
 
 /** Contexte factice : `session` repond a la lecture, tout le reste reussit et est consigne. */
-function ctxFaux(session: Ligne | null): { ctx: Contexte; appels: Appel[] } {
+function ctxFaux(session: Ligne | null, requetesFaites = 0): { ctx: Contexte; appels: Appel[] } {
   const appels: Appel[] = [];
   const query = vi.fn(async (sql: string, params: unknown[] = []) => {
     appels.push({ sql, params });
     if (/linkedin_session_lire/.test(sql))
       return { rows: session ? [session] : [], rowCount: session ? 1 : 0 };
+    if (/linkedin_requetes_compter/.test(sql)) return { rows: [{ n: requetesFaites }], rowCount: 1 };
     return { rows: [{}], rowCount: 1 };
   });
   return {
@@ -83,6 +86,7 @@ function dependances(o: {
   ipServeur?: string;
   demander?: (i: string) => Promise<string>;
   demanderMasque?: (i: string) => Promise<string>;
+  requetesFaites?: number;
 }): {
   d: Dependances;
   sortie: string[];
@@ -90,7 +94,7 @@ function dependances(o: {
   ouvrir: ReturnType<typeof vi.fn>;
   contexte: ReturnType<typeof vi.fn>;
 } {
-  const { ctx, appels } = ctxFaux(o.session ?? null);
+  const { ctx, appels } = ctxFaux(o.session ?? null, o.requetesFaites ?? 0);
   const sortie: string[] = [];
   const ouvrir = vi.fn(async () => {
     if (!o.pilote) throw new Error('navigateur non prevu');
@@ -858,5 +862,140 @@ describe('la commande reclasser', () => {
     const { d, requetes } = sansFil();
     expect(await executerCommande(['reclasser', '--force'], d)).toBe(2);
     expect(requetes).toHaveLength(0);
+  });
+});
+
+describe('la commande taille', () => {
+  const charger = (nom: string): string => readFileSync(new URL(`./fixtures/taille/${nom}`, import.meta.url), 'utf8');
+  const MORT = z.object({ statut: z.number(), corps: z.string() }).parse(JSON.parse(charger('comptage-queryid-mort.json')));
+
+  /** Pilote qui rend les fixtures de la tache 1 selon l'URL demandee ; `arrivee` = URL rendue apres une navigation. */
+  function piloteTaille(o: { postes?: string; ventes?: { statut: number; corps: string }; arrivee?: string } = {}): {
+    p: Pilote;
+    requetes: string[];
+    pages: string[];
+  } {
+    const requetes: string[] = [];
+    const pages: string[] = [];
+    let courante = 'https://www.linkedin.com/feed/';
+    const { p: base } = piloteFaux();
+    const p: Pilote = {
+      ...base,
+      aller: async (u) => {
+        pages.push(u);
+        courante = o.arrivee ?? u;
+      },
+      url: async () => courante,
+      requete: async (u) => {
+        requetes.push(u);
+        if (/positionGroups/.test(u)) return { statut: 200, corps: o.postes ?? charger('positionGroups-deux-postes.json') };
+        return o.ventes ?? { statut: 200, corps: charger('comptage-ventes.json') };
+      },
+    };
+    return { p, requetes, pages };
+  }
+
+  it('sans JAY_REACH_LINKEDIN : refuse, sans rien ouvrir', async () => {
+    const { d, sortie, ouvrir } = dependances({ session: ligneSession() });
+    expect(await executerCommande(['taille', 'jean-dupont'], d)).toBe(1);
+    expect(ouvrir).not.toHaveBeenCalled();
+    expect(sortie.join('\n')).toMatch(/JAY_REACH_LINKEDIN=1/);
+  });
+
+  it('sans argument, ou avec deux : usage, code 2', async () => {
+    const { d, ouvrir } = dependances({ env: ACTIF, session: ligneSession() });
+    expect(await executerCommande(['taille'], d)).toBe(2);
+    expect(await executerCommande(['taille', 'a', 'b'], d)).toBe(2);
+    expect(ouvrir).not.toHaveBeenCalled();
+  });
+
+  it('le texte d usage annonce la commande', async () => {
+    const { d, sortie } = dependances({});
+    await executerCommande([], d);
+    expect(sortie.join('\n')).toMatch(/taille <url-ou-nom-public>/);
+  });
+
+  it('imprime employeur, page, tranche, categorie estimee et nombre en Ventes ; trace deux requetes taille sans origine', async () => {
+    const { p, requetes } = piloteTaille();
+    const { d, sortie, appels } = dependances({ env: ACTIF, session: ligneSession(), pilote: p });
+    expect(await executerCommande(['taille', 'https://www.linkedin.com/in/jean-dupont/'], d)).toBe(0);
+    const texte = sortie.join('\n');
+    expect(texte).toContain('Entreprise fictive 7001');
+    expect(texte).toContain('/company/entreprise-fictive-7001/');
+    expect(texte).toContain('201 à 500');
+    expect(texte).toMatch(/ETI \(estimée\)/);
+    expect(texte).toMatch(/95/);
+    expect(requetes).toHaveLength(2);
+    const traces = appels.filter((a) => /linkedin_taille_manuelle_tracer/.test(a.sql));
+    expect(traces).toHaveLength(2);
+    expect(traces.every((t) => t.params.length === 1)).toBe(true);
+  });
+
+  it('un nom public nu est accepte, sans navigation', async () => {
+    const { p, pages, requetes } = piloteTaille();
+    const { d } = dependances({ env: ACTIF, session: ligneSession(), pilote: p });
+    expect(await executerCommande(['taille', 'jean-dupont'], d)).toBe(0);
+    expect(requetes[0]).toContain('/profiles/jean-dupont/positionGroups');
+    expect(pages).not.toContain('https://www.linkedin.com/in/jean-dupont/');
+  });
+
+  it('une URL a URN seul est resolue en nom public (une visite de profil tracee a part)', async () => {
+    const { p, requetes, pages } = piloteTaille({ arrivee: 'https://www.linkedin.com/in/jean-dupont/' });
+    const { d, appels } = dependances({ env: ACTIF, session: ligneSession(), pilote: p });
+    expect(await executerCommande(['taille', 'https://www.linkedin.com/in/ACoAAB123/'], d)).toBe(0);
+    expect(pages).toContain('https://www.linkedin.com/in/ACoAAB123/');
+    expect(requetes[0]).toContain('/profiles/jean-dupont/positionGroups');
+    expect(appels.filter((a) => /linkedin_resolution_tracer/.test(a.sql))).toHaveLength(1);
+  });
+
+  it('comptage illisible : imprime le motif, code non nul', async () => {
+    const { p } = piloteTaille({ ventes: MORT });
+    const { d, sortie } = dependances({ env: ACTIF, session: ligneSession(), pilote: p });
+    expect(await executerCommande(['taille', 'jean-dupont'], d)).toBe(1);
+    expect(sortie.join('\n')).toContain('comptage_illisible');
+  });
+
+  it('entreprise inconnue : motif imprime, aucun comptage, code 0', async () => {
+    const f = z.object({ data: z.unknown(), included: z.array(z.record(z.string(), z.unknown())) }).parse(JSON.parse(charger('positionGroups-deux-postes.json')));
+    const sans = { ...f, included: f.included.map((l) => (typeof l.$type === 'string' && l.$type.endsWith('.Position') ? { ...l, timePeriod: { startDate: { year: 2020, month: 1 }, endDate: { year: 2021, month: 1 } } } : l)) };
+    const { p, requetes } = piloteTaille({ postes: JSON.stringify(sans) });
+    const { d, sortie } = dependances({ env: ACTIF, session: ligneSession(), pilote: p });
+    expect(await executerCommande(['taille', 'jean-dupont'], d)).toBe(0);
+    expect(sortie.join('\n')).toContain('sans_poste_en_cours');
+    expect(requetes).toHaveLength(1);
+  });
+
+  it('reponse non comprise : motif imprime, code non nul', async () => {
+    const { p } = piloteTaille({ postes: '<html>' });
+    const { d, sortie } = dependances({ env: ACTIF, session: ligneSession(), pilote: p });
+    expect(await executerCommande(['taille', 'jean-dupont'], d)).toBe(1);
+    expect(sortie.join('\n')).toContain('reponse_non_comprise');
+  });
+
+  it('plafond horaire atteint : message clair, code non nul, aucune requete LinkedIn', async () => {
+    const { p, requetes } = piloteTaille();
+    const { d, sortie } = dependances({ env: ACTIF, session: ligneSession(), pilote: p, requetesFaites: 100000 });
+    expect(await executerCommande(['taille', 'jean-dupont'], d)).toBe(1);
+    expect(requetes).toHaveLength(0);
+    const texte = sortie.join(' ');
+    expect(texte).toMatch(/Plafond horaire atteint, réessayer plus tard/);
+    expect(texte).not.toContain('reponse_non_comprise');
+  });
+
+  it('session non active : refuse sans ouvrir le navigateur', async () => {
+    const { d, ouvrir } = dependances({ env: ACTIF, session: ligneSession({ status: 'bloquee', blocked_reason: 'defi' }) });
+    expect(await executerCommande(['taille', 'jean-dupont'], d)).toBe(1);
+    expect(ouvrir).not.toHaveBeenCalled();
+  });
+
+  it('prend le verrou de session puis le relache, navigateur ferme', async () => {
+    const { p } = piloteTaille();
+    const { d, appels } = dependances({ env: ACTIF, session: ligneSession(), pilote: p });
+    await executerCommande(['taille', 'jean-dupont'], d);
+    const verrous = appels.filter((a) => /linkedin_session_verrou/.test(a.sql));
+    expect(verrous).toHaveLength(2);
+    expect(verrous[0]?.params[1]).toMatch(/^cli-/);
+    expect(verrous[1]?.params[2]).toBe(0);
+    expect(p.fermer).toHaveBeenCalled();
   });
 });

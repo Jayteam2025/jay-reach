@@ -12,6 +12,7 @@ import { SectionPourquoiLui } from './SectionPourquoiLui';
 import { SectionOuEnEstOn } from './SectionOuEnEstOn';
 import { SectionEchanges } from './SectionEchanges';
 import { SectionCoordonnees } from './SectionCoordonnees';
+import { SectionEntreprise } from './SectionEntreprise';
 import { SectionNotes } from './SectionNotes';
 import { SectionHistorique } from './SectionHistorique';
 
@@ -87,6 +88,7 @@ export function TiroirFiche({ fiche, campagneId, fuseau, fermerHref, enrichissem
       <SectionPourquoiLui pourquoi={fiche.pourquoi} score={fiche.score} fuseau={fuseau} />
       <SectionOuEnEstOn sequence={fiche.sequence} campagneId={campagneId ?? null} fuseau={fuseau} />
       <SectionEchanges echanges={fiche.echanges} filId={fiche.filId} contactNom={nom} fuseau={fuseau} />
+      <SectionEntreprise taille={fiche.taille} fuseau={fuseau} />
       <SectionCoordonnees contact={fiche.contact} enrichissementEnPause={enrichissementEnPause} />
       <SectionNotes notes={fiche.notes} contactId={fiche.contact.id} fuseau={fuseau} />
       <SectionHistorique historique={fiche.historique} fuseau={fuseau} />

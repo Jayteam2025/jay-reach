@@ -171,6 +171,14 @@ export default async function CampagneContactsPage({
             colonneAction: t('contacts.columns.status'),
             emailVerifie: t('contacts.email.verified'),
             emailATrouver: t('contacts.email.toFind'),
+            taille: {
+              tpe: t('fiche.company.category.tpe'),
+              pme: t('fiche.company.category.pme'),
+              eti: t('fiche.company.category.eti'),
+              grand_compte: t('fiche.company.category.grand_compte'),
+            },
+            trancheTaille: (min: number, max: number | null) =>
+              max === null ? t('fiche.company.rangeOpen', { min }) : t('fiche.company.range', { min, max }),
             sansEtape: t('contacts.noStep'),
             statut: libellesStatut,
             chercherEmail: t('contacts.actions.enrich'),

@@ -30,6 +30,8 @@ const LIBELLES: TableContactsLibelles = {
   colonneAction: '',
   emailVerifie: 'Vérifié',
   emailATrouver: 'À trouver',
+  taille: { tpe: 'TPE (estimée)', pme: 'PME (estimée)', eti: 'ETI (estimée)', grand_compte: 'Grand compte (estimé)' },
+  trancheTaille: (min, max) => (max === null ? `${min} employés et plus` : `${min}-${max} employés`),
   sansEtape: 'à contacter',
   statut: STATUT_LIBELLES,
   chercherEmail: "Chercher l'email",
@@ -45,6 +47,8 @@ function ligne(overrides: Partial<LigneTableContacts> = {}): LigneTableContacts 
   return {
     signalId: 'sig-1',
     contactId: 'contact-1',
+    categorieTaille: null,
+    trancheTaille: null,
     nom: 'Julien Fabre',
     poste: 'Chef des ventes',
     entreprise: 'Maison Verdier',

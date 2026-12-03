@@ -552,6 +552,30 @@
         "empty": "No exchange yet.",
         "outbound": "Message sent"
       },
+      "company": {
+        "title": "Company",
+        "name": "Name",
+        "size": "Size",
+        "unknown": "Size unknown",
+        "headcount": "Headcount",
+        "range": "{min, number}-{max, number} employees",
+        "rangeOpen": "{min, number} employees or more",
+        "sales": "Salespeople",
+        "salesValue": "{n, number} in Sales on LinkedIn",
+        "measuredOn": "measured on {date}",
+        "category": {
+          "tpe": "Micro (estimated)",
+          "pme": "SME (estimated)",
+          "eti": "Mid-cap (estimated)",
+          "grand_compte": "Enterprise (estimated)"
+        },
+        "reason": {
+          "sans_poste_en_cours": "No current position on LinkedIn: the company could not be identified.",
+          "entreprise_sans_page": "The company has no usable LinkedIn page.",
+          "mesure_impossible": "The measurement could not be completed.",
+          "comptage_illisible": "Number of salespeople not measured."
+        }
+      },
       "contactInfo": {
         "email": "Email",
         "emailVerified": "verified",
@@ -889,7 +913,15 @@
         "excludedTitles": "Job titles to exclude",
         "excludedTitlesHint": "Anyone whose title contains one of these terms is dropped before any scoring, so at no cost. Separate with commas. Prefer a precise term: “consultant” would also drop “Director, former consultant”.",
         "requiredTitles": "Required job titles",
-        "requiredTitlesHint": "If you list any, only people whose title contains one of them are kept. Leave empty to filter with the list above only."
+        "requiredTitlesHint": "If you list any, only people whose title contains one of them are kept. Leave empty to filter with the list above only.",
+        "sizeTitle": "Company size",
+        "sizeTpe": "Micro (TPE)",
+        "sizePme": "SME (PME)",
+        "sizeEti": "Mid-cap (ETI)",
+        "sizeGrandCompte": "Large account",
+        "sizeMinSales": "Minimum number of salespeople",
+        "sizeMinSalesInvalid": "Enter a whole number, for example 3 (or leave empty for no filter).",
+        "sizeHint": "Measured on LinkedIn for each person kept. An unreadable size never causes someone to be excluded."
       }
     },
     "sequence": {
@@ -1240,7 +1272,8 @@
       "retenues": {
         "titre": "People held back",
         "sansSource": "The message writes a post variable, but the campaign has no source that starts from a post: nobody will enter the sequence.",
-        "inexploitable": "up to {n, plural, one {# person is} other {# people are}} held back: their post's record lacks something the message writes (author, subject, date)."
+        "inexploitable": "up to {n, plural, one {# person is} other {# people are}} held back: their post's record lacks something the message writes (author, subject, date).",
+        "enAttenteDeTaille": "{n, plural, one {# person is} other {# people are}} waiting for their company size to be measured: they enter the sequence once the size is known, or are dropped if it falls outside your target."
       }
     }
   },
@@ -2157,7 +2190,8 @@
     "q": {
       "retentionPurge": "Retention purge queue: deletes collected people who were never contacted once the retention period has elapsed.",
       "linkedinFichePost": "Post sheet catch-up queue: reopens a post whose sheet (author, text, date) was left incomplete.",
-      "linkedinReleve": "LinkedIn replies polling queue: reads the connected account's inbox and records contacts' replies."
+      "linkedinReleve": "LinkedIn replies polling queue: reads the connected account's inbox and records contacts' replies.",
+      "linkedinTaille": "LinkedIn company size measurement queue: identifies each engager's employer, counts salespeople and excludes people outside the target."
     }
   },
   "motifsPause": {

@@ -27,6 +27,7 @@ import {
 import { enqueueLinkedInTours } from './producer.js';
 import { enqueueFichesPostALire } from './handlers/fiche-post.js';
 import { enqueueReleveLinkedIn } from './handlers/releve-linkedin.js';
+import { enqueueTailleLinkedIn } from './handlers/taille-linkedin.js';
 import { enqueueReleveSalesBlink } from './handlers/releve-salesblink.js';
 import { enqueueReleveGraph } from './handlers/releve-graph.js';
 import { enqueueEnvoiLinkedIn, cadenceEnvoiLinkedIn } from './handlers/envoi-linkedin-producteur.js';
@@ -92,6 +93,8 @@ const FICHE_POST_POLL_MS = 60 * 60 * 1000;
  * le minuteur passe chaque minute pour qu'un intervalle abaissé à l'écran soit pris vite.
  */
 const RELEVE_LINKEDIN_POLL_MS = 60_000;
+/** Cadence du minuteur de la mesure de taille : le singleton de l'enfilage (15 min) et le plafond horaire bornent le trafic. */
+const TAILLE_LINKEDIN_POLL_MS = 5 * 60_000;
 
 async function main(): Promise<void> {
   const connectionString = process.env.DATABASE_URL;
@@ -258,6 +261,20 @@ async function main(): Promise<void> {
     releveLinkedIn.unref();
   }
 
+  /** La mesure de taille d'entreprise des engageurs LinkedIn : même condition que la relève, dont elle partage navigateur et verrou. */
+  let tailleLinkedIn: NodeJS.Timeout | null = null;
+  if (process.env.JAY_REACH_LINKEDIN === '1' && !filesIgnorees.includes('linkedin.taille')) {
+    const enfilerTailleLinkedIn = (): void => {
+      void enqueueTailleLinkedIn(boss, pool).catch((err: unknown) => {
+        console.error('[taille-linkedin] enfilage impossible (taille_linkedin_enqueue)');
+        void journaliserErreurMoteur(pool, err instanceof Error ? err : new Error(String(err)), 'taille LinkedIn');
+      });
+    };
+    enfilerTailleLinkedIn();
+    tailleLinkedIn = setInterval(enfilerTailleLinkedIn, TAILLE_LINKEDIN_POLL_MS);
+    tailleLinkedIn.unref();
+  }
+
   // La connexion du compte LinkedIn depuis l'écran : écoute du canal chiffré, et purge des demandes abandonnées.
   let arreterEcouteConnexion: (() => void) | null = null;
   let purgeConnexions: NodeJS.Timeout | null = null;
@@ -298,6 +315,7 @@ async function main(): Promise<void> {
     clearInterval(demandes);
     if (tourLinkedIn) clearInterval(tourLinkedIn);
     if (fichesPost) clearInterval(fichesPost);
+    if (tailleLinkedIn) clearInterval(tailleLinkedIn);
     if (releveLinkedIn) clearInterval(releveLinkedIn);
     clearInterval(ticker);
     clearInterval(releveSalesBlink);

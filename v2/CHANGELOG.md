@@ -27,6 +27,12 @@ Versionnement sémantique.
   À traiter ; marquer un fil intéressé pose un drapeau qui le garde visible sous Intéressés sans l'y enfermer.
 
 ### Ajouté
+- **La taille de l'entreprise d'un contact se mesure sur LinkedIn : tranche d'effectif et nombre de commerciaux.** Chaque source
+  LinkedIn reçoit un réglage « Taille d'entreprise » (catégories TPE, PME, ETI, Grand compte, et minimum de commerciaux) ; une
+  personne dont l'entreprise n'est pas encore mesurée attend la mesure au plus 5 jours, puis passe sans filtre. La fiche contact
+  montre la tranche, la catégorie estimée et les commerciaux (jamais un chiffre non mesuré, avec la raison quand la mesure échoue),
+  la liste des contacts affiche la catégorie « (estimée) » avec la tranche en infobulle, et la commande
+  `jay-reach linkedin taille` permet de mesurer une entreprise à la main.
 - **Le nom d'une personne ouvre son profil LinkedIn dans les tableaux de campagne, et un message d'email ou de LinkedIn se
   retouche avant son départ.** Depuis le tiroir « Relire avant envoi », l'opérateur modifie le texte d'un seul envoi,
   l'enregistre ou l'enregistre et l'envoie d'un geste, ou revient au texte du modèle ; l'aperçu marque un texte modifié. Une

@@ -165,6 +165,7 @@ describe('ce que l\'écran a le droit d\'affirmer', () => {
     aUneSourceDePost: false,
     enAttenteDeValidation: 106,
     postInexploitable: 4,
+    enAttenteDeTaille: 12,
   };
 
   it('dit tout ce que la garde retient quand la campagne nomme le post', () => {
@@ -172,6 +173,7 @@ describe('ce que l\'écran a le droit d\'affirmer', () => {
       sansSource: true,
       postInexploitable: 4,
       enAttenteDeValidation: 106,
+      enAttenteDeTaille: 12,
       echeances: true,
       relecture: true,
     });
@@ -182,6 +184,8 @@ describe('ce que l\'écran a le droit d\'affirmer', () => {
       sansSource: false,
       postInexploitable: 0,
       enAttenteDeValidation: 0,
+      // La mesure de taille retient la personne quelle que soit l'accroche : elle ne dépend pas du post.
+      enAttenteDeTaille: 12,
       echeances: false,
       // Le travail de relecture ne s'annonce pas non plus : « N posts attendent votre relecture »
       // enverrait l'opérateur valider des posts qui ne débloquent personne.

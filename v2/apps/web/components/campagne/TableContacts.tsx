@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import type { ContactCampagne, StatutContactCampagne } from '@jay-reach/core';
+import type { CategorieTaille, ContactCampagne, StatutContactCampagne } from '@jay-reach/core';
 import { Avatar, Puce, Table } from '../ui';
 import type { PuceTon } from '../ui';
 import { BoutonChercherEmail } from './BoutonChercherEmail';
@@ -46,6 +46,10 @@ export interface TableContactsLibelles {
   colonneAction: string;
   emailVerifie: string;
   emailATrouver: string;
+  /** Étiquette de la catégorie de taille, qui dit qu'elle est estimée, à côté de l'entreprise. */
+  taille: Record<CategorieTaille, string>;
+  /** Infobulle de la taille : la tranche d'effectif mesurée (`max` nul = « et plus »). */
+  trancheTaille: (min: number, max: number | null) => string;
   sansEtape: string;
   statut: Record<StatutContactCampagne, string>;
   chercherEmail: string;
@@ -180,7 +184,21 @@ export function TableContacts({
               <span>
                 <NomVersLinkedin nom={ligne.nom} linkedinUrl={ligne.linkedinUrl} libelleLien={libelles.lienLinkedin(ligne.nom)} />
                 <small>
-                  {[ligne.poste, ligne.entreprise].filter(Boolean).join(' · ') || '—'}
+                  {ligne.poste || ligne.entreprise || ligne.categorieTaille ? (
+                    <>
+                      {[ligne.poste, ligne.entreprise].filter(Boolean).join(' · ')}
+                      {ligne.categorieTaille && (
+                        <>
+                          {ligne.poste || ligne.entreprise ? ' · ' : ''}
+                          <span title={ligne.trancheTaille ? libelles.trancheTaille(ligne.trancheTaille.min, ligne.trancheTaille.max) : undefined}>
+                            {libelles.taille[ligne.categorieTaille]}
+                          </span>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    '—'
+                  )}
                 </small>
               </span>
             </div>

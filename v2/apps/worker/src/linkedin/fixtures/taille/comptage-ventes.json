@@ -1,0 +1,21 @@
+{
+  "data": {
+    "data": {
+      "searchDashClustersByAll": {
+        "metadata": {
+          "totalResultCount": 95,
+          "searchAlert": null
+        },
+        "*elements": []
+      }
+    },
+    "extensions": {}
+  },
+  "meta": {},
+  "included": [
+    {
+      "$type": "com.linkedin.voyager.dash.search.SearchClusterCollectionMetadata",
+      "totalResultCount": 1
+    }
+  ]
+}

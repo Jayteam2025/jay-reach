@@ -35,6 +35,7 @@ const CAMPAGNE: CampagneFil = {
 
 /** Fiche fictive (`lireFiche`, tâche 17) — R75 : la colonne droite ne construit plus son résumé depuis `lireFil` seul. */
 const FICHE: Fiche = {
+  taille: null,
   contact: {
     id: 'contact-1',
     prenom: 'Karim',

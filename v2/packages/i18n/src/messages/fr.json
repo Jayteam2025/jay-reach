@@ -552,6 +552,30 @@
         "empty": "Aucun échange pour l'instant.",
         "outbound": "Message envoyé"
       },
+      "company": {
+        "title": "Entreprise",
+        "name": "Nom",
+        "size": "Taille",
+        "unknown": "Taille inconnue",
+        "headcount": "Effectif",
+        "range": "{min, number}-{max, number} employés",
+        "rangeOpen": "{min, number} employés et plus",
+        "sales": "Commerciaux",
+        "salesValue": "{n, number} en Ventes sur LinkedIn",
+        "measuredOn": "relevé le {date}",
+        "category": {
+          "tpe": "TPE (estimée)",
+          "pme": "PME (estimée)",
+          "eti": "ETI (estimée)",
+          "grand_compte": "Grand compte (estimé)"
+        },
+        "reason": {
+          "sans_poste_en_cours": "Aucun poste en cours sur LinkedIn : l’entreprise n’a pas pu être identifiée.",
+          "entreprise_sans_page": "L’entreprise n’a pas de page LinkedIn exploitable.",
+          "mesure_impossible": "La mesure n’a pas pu aboutir.",
+          "comptage_illisible": "Nombre de commerciaux non mesuré."
+        }
+      },
       "contactInfo": {
         "email": "Email",
         "emailVerified": "vérifié",
@@ -889,7 +913,15 @@
         "excludedTitles": "Intitulés à écarter",
         "excludedTitlesHint": "Une personne dont l'intitulé contient l'un de ces termes est écartée avant tout scoring, donc sans rien coûter. Séparez par des virgules. Préférez un terme précis : « consultant » écarterait aussi « Directeur, ancien consultant ».",
         "requiredTitles": "Intitulés obligatoires",
-        "requiredTitlesHint": "Si vous en indiquez, seules les personnes dont l'intitulé contient l'un d'eux sont gardées. Laissez vide pour n'écarter que par la liste du dessus."
+        "requiredTitlesHint": "Si vous en indiquez, seules les personnes dont l'intitulé contient l'un d'eux sont gardées. Laissez vide pour n'écarter que par la liste du dessus.",
+        "sizeTitle": "Taille d'entreprise",
+        "sizeTpe": "TPE",
+        "sizePme": "PME",
+        "sizeEti": "ETI",
+        "sizeGrandCompte": "Grand compte",
+        "sizeMinSales": "Minimum de commerciaux",
+        "sizeMinSalesInvalid": "Saisissez un nombre entier, par exemple 3 (ou laissez vide pour ne pas filtrer).",
+        "sizeHint": "Mesurée sur LinkedIn pour chaque personne retenue. Une taille illisible ne fait jamais écarter."
       }
     },
     "sequence": {
@@ -1240,7 +1272,8 @@
       "retenues": {
         "titre": "Personnes retenues",
         "sansSource": "Le message écrit une variable de post, mais la campagne n'a aucune source qui part d'un post : personne n'entrera en séquence.",
-        "inexploitable": "{n, plural, one {jusqu'à # personne est retenue} other {jusqu'à # personnes sont retenues}} : la fiche de leur post ne porte pas tout ce que le message écrit (auteur, sujet, date)."
+        "inexploitable": "{n, plural, one {jusqu'à # personne est retenue} other {jusqu'à # personnes sont retenues}} : la fiche de leur post ne porte pas tout ce que le message écrit (auteur, sujet, date).",
+        "enAttenteDeTaille": "{n, plural, one {# personne attend} other {# personnes attendent}} la mesure de la taille de leur entreprise : elles entreront en séquence une fois la taille connue, sauf si elle sort de votre cible."
       }
     }
   },
@@ -2157,7 +2190,8 @@
     "q": {
       "retentionPurge": "File de la purge de rétention : efface les personnes collectées jamais contactées au terme de la durée de conservation.",
       "linkedinFichePost": "File du rattrapage des fiches de post : rouvre un post dont la fiche (auteur, texte, date) est restée incomplète.",
-      "linkedinReleve": "File de la relève des réponses LinkedIn : lit la messagerie du compte connecté et enregistre les réponses des contacts."
+      "linkedinReleve": "File de la relève des réponses LinkedIn : lit la messagerie du compte connecté et enregistre les réponses des contacts.",
+      "linkedinTaille": "File de la mesure de taille d'entreprise des engageurs LinkedIn : identifie l'employeur, compte les commerciaux et écarte les personnes hors cible."
     }
   },
   "motifsPause": {
