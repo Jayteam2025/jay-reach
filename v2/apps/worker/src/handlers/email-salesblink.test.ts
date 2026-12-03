@@ -153,6 +153,7 @@ const MENTION_ORIGINE = /as premier_email/i;
 const MARK_DISPATCHED = /mark_action_dispatched/i;
 // Gel du corps juste avant l'appel SalesBlink : rend la retouche (null par défaut, aucune).
 const GEL_CORPS = /set body_frozen_at = coalesce/i;
+const RENDRE_CREDIT = /jr:rendre_credit_email/i;
 const UPDATE_SUCCES = /update actions set provider_ref/i;
 const UPDATE_BLOQUE = /status = 'blocked'/i;
 const UPDATE_ECHEC = /status = 'failed'/i;
@@ -213,7 +214,8 @@ function gestionnairesBase(): Gestionnaire[] {
         ]),
     },
     { motif: PLAFOND, repondre: () => ligne([]) },
-    { motif: CREDIT, repondre: () => ligne([{ ok: true }]) },
+    { motif: CREDIT, repondre: () => ligne([{ ok: true, jour: '2026-12-03' }]) },
+    { motif: RENDRE_CREDIT, repondre: () => ligne([]) },
     { motif: INSCRIPTION, repondre: () => ligne([ligneInscription()]) },
     { motif: DOMAIN_PATTERNS, repondre: () => ligne([]) },
     { motif: MENTION_ORIGINE, repondre: () => ligne([]) },
@@ -804,6 +806,10 @@ describe('envoyerEmailSalesBlink', () => {
     const retry = appels.find((a) => UPDATE_ESSAIS.test(a.sql));
     expect(retry).toBeDefined();
     expect(retry!.values).toEqual([ACTION_ID, 1]);
+    // #198 : un 429 est un refus net, l'unité est rendue (une fois), au jour de la prise.
+    const rendus429 = appels.filter((a) => RENDRE_CREDIT.test(a.sql));
+    expect(rendus429).toHaveLength(1);
+    expect(rendus429[0]?.values).toEqual([ORG_ID, 'salesblink', '2026-12-03']);
     // L'action ne doit pas etre marquee bloquee ni echouee : elle reste pending.
     expect(appels.some((a) => UPDATE_BLOQUE.test(a.sql))).toBe(false);
     expect(appels.some((a) => UPDATE_ECHEC.test(a.sql))).toBe(false);
@@ -995,6 +1001,8 @@ describe('envoyerEmailSalesBlink', () => {
     const echec = appels.find((a) => UPDATE_ECHEC.test(a.sql));
     expect(echec).toBeDefined();
     expect(echec!.values[0]).toBe(ACTION_ID);
+    // #198 : refus `client`, rien n'est parti, unité rendue une fois.
+    expect(appels.filter((a) => RENDRE_CREDIT.test(a.sql))).toHaveLength(1);
 
     const pause = appels.find((a) => UPDATE_ENROLLMENT_PAUSE.test(a.sql));
     expect(pause).toBeDefined();
@@ -1031,6 +1039,8 @@ describe('envoyerEmailSalesBlink', () => {
     await envoyerEmailSalesBlink({ pool }, jobEmail(), client);
 
     expect(appels.some((a) => UPDATE_ECHEC.test(a.sql))).toBe(true);
+    // #198 : `serveur` = SalesBlink a peut-être reçu, l'unité est GARDÉE.
+    expect(appels.some((a) => RENDRE_CREDIT.test(a.sql))).toBe(false);
     const pause = appels.find((a) => UPDATE_ENROLLMENT_PAUSE.test(a.sql));
     expect(pause).toBeDefined();
     expect(pause!.values).toEqual([ENROLLMENT_ID, 0, 'salesblink_client_error']);
@@ -1230,6 +1240,20 @@ describe('variable manquante du corps : blocage refusé, relecture avant le cré
     expect(appels.some((a) => GEL_CORPS.test(a.sql))).toBe(true);
   });
 
+  it('gel à 0 ligne : l unité de crédit est rendue une fois, rien ne part', async () => {
+    const { pool, appels } = creerPoolFactice(
+      avecBase(
+        { motif: GEL_CORPS, repondre: () => ligne([]) },
+        { motif: BINDING_SELECT, repondre: () => ligne([{ sequence_id: 's', list_id: 'l' }]) },
+      ),
+    );
+    const client = clientFactice();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await envoyerEmailSalesBlink({ pool }, jobEmail(), client);
+    expect(appels.filter((a) => RENDRE_CREDIT.test(a.sql))).toHaveLength(1);
+    expect(client.pousserLeads).not.toHaveBeenCalled();
+  });
+
   it('le blocage d après gel est gardé par le statut', async () => {
     const { pool, appels } = creerPoolFactice(
       avecBase(
@@ -1246,5 +1270,7 @@ describe('variable manquante du corps : blocage refusé, relecture avant le cré
     const blocage = appels.find((a) => UPDATE_BLOQUE.test(a.sql));
     expect(blocage?.sql).toMatch(/status in \('scheduled', 'approved'\)/);
     expect(client.pousserLeads).not.toHaveBeenCalled();
+    // #198 : rien ne part après le gel, l'unité est rendue une fois.
+    expect(appels.filter((a) => RENDRE_CREDIT.test(a.sql))).toHaveLength(1);
   });
 });
