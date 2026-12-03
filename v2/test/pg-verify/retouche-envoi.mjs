@@ -14,11 +14,14 @@
 //   4. retouche-envoi.ts : `body_override_version` non incrémentée (ou version tirée d'un horodatage) — 5 bis rougit.
 //   5. migration 20261202120000 : retirer `actions_body_override_check` — 6 rougit.
 //   6. traitements.ts, rejeu des attentes : enfiler `corps.texte` au lieu du corps nul — 9b rougit.
+//   7. email-salesblink.ts, rendu de l'unité de crédit (#198), chacune de ses sorties retirée seule :
+//      gel à 0 ligne — 10a ; variable manquante après gel — 10b ; `ErreurSalesBlink` `limite` — 10c ;
+//      `client` — 10d ; exception avant l'appel réseau — 10f. Rendre AUSSI sur `serveur` : 10e (unité gardée) rougit.
 import pg from 'pg';
 import {
   retoucherEnvoi, SQL_RETOUCHER_ENVOI, apercuEnvoi, relancerEnvoi, ErreurConflit, reprendreInscription, actionIdempotencyKey,
   reclamerProchaineAction, remettreActionEnAttente, reglerMessagePasEncoreRelation, SQL_RECLAMER_ACTION,
-  runLinkedInDispatch, rejouerActionsLinkedInEnAttente, envoyerEmailSalesBlink, ErreurSalesBlink,
+  runLinkedInDispatch, rejouerActionsLinkedInEnAttente, envoyerEmailSalesBlink, ErreurSalesBlink, SQL_RENDRE_CREDIT_EMAIL,
 } from './_retouche-envoi-bundle.mjs';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -255,11 +258,11 @@ const jobEmail = (m) => ({
   organizationId: m.org, channel: 'email', actionId: m.act,
   email: { enrollmentId: m.insc, contactId: m.contact, stepId: m.etape, campaignId: m.camp, templateParentId: m.famille, senderId: m.sender, locale: 'fr' },
 });
-function clientFactice({ surPousser, echec } = {}) {
+function clientFactice({ surPousser, echec, surCreerListe } = {}) {
   const leads = [];
   return {
     leads,
-    creerGabaritNeutre: async () => 'g', creerListe: async () => 'l', creerSequenceEtape: async () => 's',
+    creerGabaritNeutre: async () => 'g', creerListe: async () => { if (surCreerListe) await surCreerListe(); return 'l'; }, creerSequenceEtape: async () => 's',
     activerEtPlanifier: async () => undefined, repondreDansLeFil: async () => ({ idTache: 't' }),
     pousserLeads: async (_liste, ls) => {
       leads.push(...ls);
@@ -564,6 +567,98 @@ async function section9() {
     rc.job === null && ac.status === 'blocked' && raison === 'missing_variable', JSON.stringify({ ac: ac.status, raison }));
 }
 
+// ------------------------------------------------------------------ 10
+/** Unités de crédit SalesBlink du jour de l'organisation (0 si la ligne n'existe pas encore). */
+const usedDuJour = async (org) => Number((await q(
+  `select coalesce(sum(used), 0) as n from provider_daily_usage where organization_id = $1 and provider_id = 'salesblink' and usage_date = current_date`, [org])).rows[0].n);
+
+/** Envoie un email neuf avec le client donné ; rend l'unité avant, après, l'erreur levée et l'action relue. */
+async function envoyerEtMesurer({ corpsModele, client, pool: pl = pool, preparer }) {
+  const m = await mondeEmail(corpsModele ? { corpsModele } : {});
+  if (preparer) await preparer(m);
+  const avant = await usedDuJour(m.org);
+  const erreur = await erreurDe(() => envoyerEmailSalesBlink({ pool: pl }, jobEmail(m), client));
+  return { m, avant, apres: await usedDuJour(m.org), erreur, action: await actionDb(m.act) };
+}
+
+const cleDeTest = () => { process.env.SALESBLINK_API_KEY = 'cle-de-test'; };
+
+async function section10a() {
+  cleDeTest();
+  // 10a. gel à 0 ligne : l'action est écartée entre le crédit et le gel.
+  const a0 = await mondeEmail();
+  const ia = poolIntercepte(async () => { await q(`update actions set status = 'skipped' where id = $1`, [a0.act]); });
+  const ca = clientFactice();
+  const avantA = await usedDuJour(a0.org);
+  await envoyerEmailSalesBlink({ pool: ia.proxy }, jobEmail(a0), ca);
+  const apresA = await usedDuJour(a0.org);
+  check('10a. gel à 0 ligne : used avant = après (0 -> 0, l\'unité prise puis rendue), rien poussé',
+    ia.etat.appels === 1 && avantA === 0 && apresA === 0 && ca.leads.length === 0, JSON.stringify({ avantA, apresA, leads: ca.leads.length }));
+}
+
+async function section10b() {
+  cleDeTest();
+  // 10b. retouche retirée après la lecture d'avant crédit, sur un corps à trou : bloqué après gel.
+  const b0 = await mondeEmail({ corpsModele: CORPS_A_TROU });
+  await retoucher(b0, b0.act, 'Retouche à retirer', 0);
+  const ib = poolIntercepte(async () => { await erreurDe(() => retoucher(b0, b0.act, null, 1)); });
+  const cb = clientFactice();
+  const avantB = await usedDuJour(b0.org);
+  await envoyerEmailSalesBlink({ pool: ib.proxy }, jobEmail(b0), cb);
+  const apresB = await usedDuJour(b0.org);
+  const ab = await actionDb(b0.act);
+  check('10b. variable manquante après gel : blocked, rien poussé, used avant = après',
+    ab.status === 'blocked' && cb.leads.length === 0 && avantB === 0 && apresB === 0, JSON.stringify({ avantB, apresB, status: ab.status }));
+}
+
+async function section10c() {
+  cleDeTest();
+  // 10c. 429 (limite) : refus net, unité rendue ; l'action reste envoyable pour le nouvel essai.
+  const c = await envoyerEtMesurer({ client: clientFactice({ echec: new ErreurSalesBlink('limite', 429, 'trop') }) });
+  check('10c. 429 : unité rendue (avant = après = 0), nouvel essai prévu (essais = 1), action toujours scheduled',
+    c.erreur === null && c.avant === 0 && c.apres === 0 && c.action.status === 'scheduled' && c.action.payload?.essais === 1, JSON.stringify({ avant: c.avant, apres: c.apres, erreur: c.erreur?.message, action: c.action }));
+  // Un nouvel essai qui échoue encore ne cumule pas : une unité prise, une rendue, à chaque passage.
+  await envoyerEmailSalesBlink({ pool }, jobEmail(c.m), clientFactice({ echec: new ErreurSalesBlink('limite', 429, 'trop') }));
+  check('10c. second passage sous 429 : used toujours 0 (pas de fuite par essai)', (await usedDuJour(c.m.org)) === 0, String(await usedDuJour(c.m.org)));
+}
+
+async function section10d() {
+  cleDeTest();
+  // 10d. client : échec définitif, unité rendue.
+  const d = await envoyerEtMesurer({ client: clientFactice({ echec: new ErreurSalesBlink('client', 422, 'refus') }) });
+  check('10d. client : failed, unité rendue (avant = après = 0)',
+    d.erreur === null && d.action.status === 'failed' && d.avant === 0 && d.apres === 0, JSON.stringify({ avant: d.avant, apres: d.apres, erreur: d.erreur?.message, status: d.action.status }));
+}
+
+async function section10e() {
+  cleDeTest();
+  // 10e. serveur : SalesBlink a peut-être reçu, unité GARDÉE (reseau de même).
+  const e = await envoyerEtMesurer({ client: clientFactice({ echec: new ErreurSalesBlink('serveur', 503, 'indispo') }) });
+  check('10e. serveur : unité GARDÉE (avant 0, après 1), nouvel essai prévu', e.erreur === null && e.avant === 0 && e.apres === 1 && e.action.payload?.essais === 1, JSON.stringify({ avant: e.avant, apres: e.apres, erreur: e.erreur?.message }));
+  const r = await envoyerEtMesurer({ client: clientFactice({ echec: new ErreurSalesBlink('reseau', null, 'coupé') }) });
+  check('10e. reseau : unité GARDÉE (avant 0, après 1)', r.erreur === null && r.avant === 0 && r.apres === 1, JSON.stringify({ avant: r.avant, apres: r.apres }));
+}
+
+async function section10f() {
+  cleDeTest();
+  // 10f. exception quelconque avant le premier appel réseau qui livre : unité rendue, l'erreur remonte (pg-boss rejoue).
+  const f = await envoyerEtMesurer({ client: clientFactice({ surCreerListe: async () => { throw new Error('panne locale avant pousserLeads'); } }) });
+  check('10f. exception avant pousserLeads : elle remonte, unité rendue (avant = après = 0)',
+    f.erreur?.message === 'panne locale avant pousserLeads' && f.avant === 0 && f.apres === 0, JSON.stringify({ avant: f.avant, apres: f.apres, erreur: f.erreur?.message }));
+}
+
+async function section10g() {
+  cleDeTest();
+  // 10g. témoins : un envoi réussi garde son unité ; et le rendu ne descend jamais sous zéro ni ne touche un autre jour.
+  const g = await envoyerEtMesurer({ client: clientFactice() });
+  check('10g. envoi réussi : unité gardée (avant 0, après 1), action dispatched', g.avant === 0 && g.apres === 1 && g.action.status === 'dispatched', JSON.stringify({ avant: g.avant, apres: g.apres, status: g.action.status }));
+  const h = await organisation();
+  await q(`insert into provider_daily_usage (organization_id, provider_id, usage_date, used, daily_cap) values ($1, 'salesblink', current_date - 1, 5, 100), ($1, 'salesblink', current_date, 0, 100)`, [h.org]);
+  await q(SQL_RENDRE_CREDIT_EMAIL, [h.org, 'salesblink', new Date().toISOString().slice(0, 10)]);
+  const veille = Number((await q(`select used from provider_daily_usage where organization_id = $1 and usage_date = current_date - 1`, [h.org])).rows[0].used);
+  check('10g. rendre sur un compteur à 0 : reste à 0 (jamais négatif) ; le jour voisin n\'est pas touché', (await usedDuJour(h.org)) === 0 && veille === 5, JSON.stringify({ aujourdhui: await usedDuJour(h.org), veille }));
+}
+
 async function main() {
   await jouer(
     ['1. retouche puis réclamation', section1],
@@ -577,6 +672,13 @@ async function main() {
     ['7. enregistrer et envoyer', section7],
     ['8. email : variable manquante du corps et retouche', section8],
     ['9. LinkedIn : corps à trou jamais en file', section9],
+    ['10a. crédit email : gel à 0 ligne, unité rendue (#198)', section10a],
+    ['10b. crédit email : variable manquante après gel, unité rendue', section10b],
+    ['10c. crédit email : 429 (limite), unité rendue à chaque essai', section10c],
+    ['10d. crédit email : erreur client, unité rendue', section10d],
+    ['10e. crédit email : serveur et réseau, unité GARDÉE', section10e],
+    ['10f. crédit email : exception avant l\'appel réseau, unité rendue', section10f],
+    ['10g. crédit email : témoins (envoi réussi, jamais négatif, autre jour)', section10g],
   );
   console.log('\nVerdict par section :');
   for (const [nom, ok] of verdicts) console.log(`  ${ok ? 'OK  ' : 'FAIL'} ${nom}`);

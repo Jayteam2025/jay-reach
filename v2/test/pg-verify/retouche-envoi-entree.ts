@@ -13,5 +13,5 @@ export {
 } from '../../packages/core/src/linkedin/file.js';
 export { runLinkedInDispatch } from '../../apps/worker/src/handlers/dispatch.js';
 export { rejouerActionsLinkedInEnAttente } from '../../apps/worker/src/traitements.js';
-export { envoyerEmailSalesBlink, SQL_GELER_CORPS_EMAIL } from '../../apps/worker/src/handlers/email-salesblink.js';
+export { envoyerEmailSalesBlink, SQL_GELER_CORPS_EMAIL, SQL_RENDRE_CREDIT_EMAIL } from '../../apps/worker/src/handlers/email-salesblink.js';
 export { ErreurSalesBlink } from '../../packages/providers/src/outreach/index.js';
