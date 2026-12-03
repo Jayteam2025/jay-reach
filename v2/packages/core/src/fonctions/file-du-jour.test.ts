@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ForbiddenError } from '../roles.js';
 import type { Executeur } from '../executeur.js';
 import type { Contexte } from './contexte.js';
@@ -33,6 +33,15 @@ const contactId = '22222222-2222-2222-2222-222222222222';
 const campagneId = '33333333-3333-3333-3333-333333333333';
 
 describe('reporterEnvoi', () => {
+  // Le report part de max(heure prévue, maintenant) (#196) : l'horloge est figée AVANT les heures prévues des
+  // tests, sinon « maintenant » les écraserait.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-10T08:00:00.000Z') });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('refuse un viewer', async () => {
     await expect(reporterEnvoi(faux({}, 'viewer'), { actionId })).rejects.toThrow(ForbiddenError);
   });
@@ -153,6 +162,78 @@ describe('reporterEnvoi', () => {
       'jr:reporter_ecrire': [],
     });
     await expect(reporterEnvoi(ctx, { actionId })).rejects.toThrow(ErreurIntrouvable);
+  });
+});
+
+describe('reporterEnvoi : LinkedIn (#196)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-10T08:00:00.000Z') });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const lire = (channel: string, scheduled_for: string) => ({
+    id: actionId, scheduled_for, dispatch_after: null, sender_id: null, contact_id: contactId, channel,
+  });
+  const ordre = (ctx: Contexte) => appelsDe(ctx).map((a) => (/jr:(\w+)/.exec(String(a[0])) ?? [])[1]);
+
+  it('décale la ligne de file AVANT l\u2019action, puis relit la fenêtre d\u2019enfilage', async () => {
+    const ctx = faux({
+      'jr:reporter_lire': [lire('linkedin_message', '2026-09-14T09:00:00.000Z')],
+      'jr:reporter_ecrire': [{}],
+      'jr:reporter_file_prise': [{ prise: false }],
+      'jr:reporter_fenetre_enfilage': [{ fenetre: false }],
+    });
+    await reporterEnvoi(ctx, { actionId });
+    const o = ordre(ctx);
+    expect(o.indexOf('reporter_file')).toBeGreaterThan(o.indexOf('reporter_lire'));
+    expect(o.indexOf('reporter_file')).toBeLessThan(o.indexOf('reporter_ecrire'));
+    expect(o.indexOf('reporter_fenetre_enfilage')).toBeGreaterThan(o.indexOf('reporter_ecrire'));
+    const file = appelsDe(ctx).find((a) => /jr:reporter_file \*\//i.test(String(a[0])));
+    expect(String(file?.[0])).toMatch(/greatest\(scheduled_for, \$3\)/);
+    expect(file?.[1]).toEqual([actionId, 'org-1', '2026-09-15T09:00:00.000Z']);
+  });
+
+  it('un message déjà réclamé : « Trop tard », l\u2019action n\u2019est pas écrite', async () => {
+    const ctx = faux({
+      'jr:reporter_lire': [lire('linkedin_message', '2026-09-14T09:00:00.000Z')],
+      'jr:reporter_ecrire': [{}],
+      'jr:reporter_file_prise': [{ prise: true }],
+    });
+    await expect(reporterEnvoi(ctx, { actionId })).rejects.toThrow(ErreurConflit);
+    expect(ordre(ctx)).not.toContain('reporter_ecrire');
+  });
+
+  it('un enfilage a lu l\u2019ancienne heure : conflit à réessayer', async () => {
+    const ctx = faux({
+      'jr:reporter_lire': [lire('linkedin_invite', '2026-09-14T09:00:00.000Z')],
+      'jr:reporter_ecrire': [{}],
+      'jr:reporter_file_prise': [{ prise: false }],
+      'jr:reporter_fenetre_enfilage': [{ fenetre: true }],
+    });
+    await expect(reporterEnvoi(ctx, { actionId })).rejects.toThrow(/réessayez/);
+  });
+
+  it('une heure prévue passée depuis hier : le report part de maintenant, jamais du passé', async () => {
+    const ctx = faux({
+      'jr:reporter_lire': [lire('linkedin_message', '2026-09-08T09:00:00.000Z')],
+      'jr:reporter_ecrire': [{}],
+      'jr:reporter_file_prise': [{ prise: false }],
+      'jr:reporter_fenetre_enfilage': [{ fenetre: false }],
+    });
+    await reporterEnvoi(ctx, { actionId });
+    const ecriture = appelsDe(ctx).find((a) => /jr:reporter_ecrire/i.test(String(a[0])));
+    // maintenant = 10/09 08h, + 1 jour = 11/09 08h, hors 9-18 -> recalé à 9h.
+    expect((ecriture?.[1] as unknown[] | undefined)?.[1]).toBe('2026-09-11T09:00:00.000Z');
+  });
+
+  it('un email ne touche pas la file', async () => {
+    const ctx = faux({
+      'jr:reporter_lire': [lire('email', '2026-09-14T09:00:00.000Z')],
+      'jr:reporter_ecrire': [{}],
+    });
+    await reporterEnvoi(ctx, { actionId });
+    expect(ordre(ctx).some((n) => n?.startsWith('reporter_file'))).toBe(false);
   });
 });
 
@@ -301,6 +382,85 @@ describe('relancerEnvoi', () => {
   it('lève toujours ErreurIntrouvable quand l’action n’existe vraiment pas (pas de preuve d’envoi non plus)', async () => {
     const ctx = faux({ 'jr:relancer_envoi': [], 'jr:relancer_deja_parti': [] });
     await expect(relancerEnvoi(ctx, { actionId })).rejects.toThrow(ErreurIntrouvable);
+  });
+});
+
+describe('relancerEnvoi : LinkedIn (#197)', () => {
+  const file = (...lignes: Array<{ status: string; error_code?: string | null }>) =>
+    lignes.map((l, i) => ({ id: `q-${i}`, status: l.status, error_code: l.error_code ?? null }));
+  const insc = (o: Partial<{ status: string; stop_reason: string | null; current_step: number; rang: number | null }> = {}) => [
+    { id: 'insc-1', status: 'paused', stop_reason: 'linkedin_refus:profil_introuvable', current_step: 1, rang: 1, ...o },
+  ];
+  const monde = (extra: Record<string, unknown[]> = {}) =>
+    faux({
+      'jr:relancer_canal': [{ channel: 'linkedin_message' }],
+      'jr:relancer_file_lire': file({ status: 'failed', error_code: 'profil_introuvable' }),
+      'jr:relancer_envoi_linkedin': [{ contact_id: contactId }],
+      'jr:relancer_inscription_lire': insc(),
+      'jr:relancer_inscription_reactiver': [{}],
+      ...extra,
+    });
+  const noms = (ctx: Contexte) => appelsDe(ctx).map((a) => (/jr:(\w+)/.exec(String(a[0])) ?? [])[1]);
+
+  it('verrous file, action, inscription ; réactive l\u2019inscription puis marque la ligne', async () => {
+    const ctx = monde();
+    await relancerEnvoi(ctx, { actionId });
+    const n = noms(ctx);
+    const pos = (x: string) => n.indexOf(x);
+    expect(pos('relancer_file_lire')).toBeLessThan(pos('relancer_envoi_linkedin'));
+    expect(pos('relancer_envoi_linkedin')).toBeLessThan(pos('relancer_inscription_lire'));
+    expect(pos('relancer_inscription_lire')).toBeLessThan(pos('relancer_inscription_reactiver'));
+    expect(pos('relancer_inscription_reactiver')).toBeLessThan(pos('relancer_marque_file'));
+    const action = appelsDe(ctx).find((a) => /jr:relancer_envoi_linkedin/.test(String(a[0])));
+    expect(String(action?.[0])).toMatch(/'pending_approval'::action_status else 'scheduled'::action_status/);
+    const marque = appelsDe(ctx).find((a) => /jr:relancer_marque_file/.test(String(a[0])));
+    expect(marque?.[1]).toEqual(['q-0', 'org-1']);
+  });
+
+  it.each([
+    ['une ligne pending', file({ status: 'pending' })],
+    ['une ligne processing', file({ status: 'processing' })],
+    ['une ligne sent', file({ status: 'sent' }, { status: 'failed' })],
+    ['un résultat indéterminé', file({ status: 'failed', error_code: 'resultat_indetermine' })],
+    ['une ligne la plus récente annulée', file({ status: 'cancelled' }, { status: 'failed' })],
+  ])('refuse %s sans rien écrire', async (_nom, lignes) => {
+    const ctx = monde({ 'jr:relancer_file_lire': lignes });
+    await expect(relancerEnvoi(ctx, { actionId })).rejects.toThrow(/peut-être déjà parti/);
+    expect(noms(ctx)).not.toContain('relancer_envoi_linkedin');
+  });
+
+  it.each([
+    ['active', { status: 'active' }],
+    ['en pause d\u2019absence', { status: 'paused_absence' }],
+    ['en pause pour un autre motif', { stop_reason: 'gate_variable' }],
+    ['sur une autre étape', { current_step: 3 }],
+    ['étape supprimée (rang illisible)', { rang: null }],
+    ['ayant répondu', { status: 'replied' }],
+    ['arrêtée', { status: 'stopped' }],
+    ['terminée mais pas sur cette étape', { status: 'completed', current_step: 3, rang: 1 }],
+  ])('refuse une inscription %s', async (_nom, o) => {
+    const ctx = monde({ 'jr:relancer_inscription_lire': insc(o) });
+    await expect(relancerEnvoi(ctx, { actionId })).rejects.toThrow(/séquence de ce contact est arrêtée/);
+    expect(noms(ctx)).not.toContain('relancer_marque_file');
+  });
+
+  it('inscription terminée sur sa dernière étape : laissée telle quelle, ligne marquée', async () => {
+    const ctx = monde({ 'jr:relancer_inscription_lire': insc({ status: 'completed', stop_reason: null, current_step: 2, rang: 1 }) });
+    await relancerEnvoi(ctx, { actionId });
+    expect(noms(ctx)).not.toContain('relancer_inscription_reactiver');
+    expect(noms(ctx)).toContain('relancer_marque_file');
+  });
+
+  it('aucune ligne de file : pas de marque, le rejeu des attentes la reprendra', async () => {
+    const ctx = monde({ 'jr:relancer_file_lire': [] });
+    await relancerEnvoi(ctx, { actionId });
+    expect(noms(ctx)).not.toContain('relancer_marque_file');
+  });
+
+  it('un email garde le chemin d\u2019avant : aucune lecture de la file', async () => {
+    const ctx = faux({ 'jr:relancer_canal': [{ channel: 'email' }], 'jr:relancer_envoi': [{ contact_id: contactId }] });
+    await relancerEnvoi(ctx, { actionId });
+    expect(noms(ctx)).not.toContain('relancer_file_lire');
   });
 });
 

@@ -16,6 +16,8 @@ import { renderTemplate, lireValeursContact } from '../messages/index.js';
 import type { EtatEnvoi } from './aujourdhui.js';
 import { peutRetoucher } from './retouche-envoi.js';
 import { SQL_MENTION_ORIGINE } from '../types.js';
+import { dansUneTransaction } from '../transaction.js';
+import { sqlEtatApresDeblocage } from '../sequencer/approbation.js';
 import { lireCanalEtape, sqlRangEtape, type CanalEtapeLu } from './etapes-sql.js';
 import type { CodeNomEtape } from './nom-etape.js';
 
@@ -82,67 +84,121 @@ interface LigneEnvoiAReporter {
   dispatch_after: string | null;
   sender_id: string | null;
   contact_id: string | null;
+  channel?: string;
 }
+
+/**
+ * Pour LinkedIn, ce qui décide d'un départ est la ligne de `linkedin_action_queue` (son `status`, son
+ * `scheduled_for`), pas l'action : `actions.scheduled_for` vaut l'instant du tick et ne gouverne rien (#196).
+ * Le report décale donc AUSSI la ligne encore `pending`. `greatest` : une ligne en attente d'acceptation
+ * (prochaine vérification lointaine) n'est jamais avancée par un report.
+ */
+export const SQL_REPORTER_FILE = `update linkedin_action_queue /* jr:reporter_file */
+     set scheduled_for = greatest(scheduled_for, $3), updated_at = now()
+   where action_id = $1 and organization_id = $2 and status = 'pending'`;
+
+/**
+ * Le message est-il déjà pris (réclamé, parti, ou résultat indéterminé) ? Lu APRÈS le `update` de la file,
+ * donc sur un nouvel instantané : une réclamation committée entre-temps y est visible (décision 3 du 02/12 :
+ * « Trop tard »). Même prédicat que le filet de `retoucherEnvoi`.
+ */
+export const SQL_REPORTER_FILE_PRISE = `select exists (
+     select 1 from linkedin_action_queue q /* jr:reporter_file_prise */
+      where q.action_id = $1 and q.organization_id = $2
+        and (q.status in ('processing', 'sent') or (q.status = 'failed' and q.error_code = 'resultat_indetermine'))) as prise`;
+
+/**
+ * Une ligne `pending` plus ancienne que le nouvel instant APRÈS l'écriture de l'action : un enfilage a lu
+ * l'ancienne heure avant la transaction (`SQL_ENFILER_ACTION_LINKEDIN` lit l'action `for share`). Il n'y a
+ * pas de second `update` de la file ici : il inverserait l'ordre des verrous (file puis action).
+ */
+export const SQL_REPORTER_FENETRE_ENFILAGE = `select exists (
+     select 1 from linkedin_action_queue q /* jr:reporter_fenetre_enfilage */
+      where q.action_id = $1 and q.organization_id = $2 and q.status = 'pending' and q.scheduled_for < $3) as fenetre`;
+
+const CANAUX_LINKEDIN = ['linkedin_invite', 'linkedin_message'];
 
 /**
  * Reporte un envoi programmé d'un jour, recalé dans la prochaine fenêtre
  * d'envoi de son expéditeur (heures ouvrées + fuseau, `sequencer/scheduling.ts`).
  * `dispatch_after` conserve son écart avec `scheduled_for` (le lead time du
  * canal, posé au tick — `LEAD_TIME_HEURES`, `sequence.ts`).
+ *
+ * #196 : le report part de `max(heure prévue, maintenant)`, sinon une heure déjà passée (ligne retenue par
+ * les plafonds depuis hier) redonnait un « report » dans le passé. Pour LinkedIn il décale aussi la ligne de
+ * file, dans la même transaction, AVANT l'action (ordre des verrous : file puis action, comme la réclamation
+ * et `enregistrerResultat`).
  */
 export async function reporterEnvoi(ctx: Contexte, entree: unknown): Promise<void> {
   exiger(ctx, 'operator');
   const { actionId } = valider(schemaActionId, entree);
 
-  const res = await ctx.ex.query<LigneEnvoiAReporter>(
-    `select a.id, a.scheduled_for, a.dispatch_after, a.sender_id, e.contact_id
-       from actions a /* jr:reporter_lire */
-       join enrollments e on e.id = a.enrollment_id
-      where a.id = $1 and a.organization_id = $2 and a.status in ('scheduled', 'approved', 'pending_approval')`,
-    [actionId, ctx.organisationId],
-  );
-  const ligne = res.rows[0];
-  if (!ligne) throw new ErreurIntrouvable('Envoi');
-
-  let sender: { timezone: string | null; business_hours: unknown } | undefined;
-  if (ligne.sender_id) {
-    const senderRes = await ctx.ex.query<{ timezone: string | null; business_hours: unknown }>(
-      `select timezone, business_hours from senders /* jr:reporter_expediteur */ where id = $1`,
-      [ligne.sender_id],
+  const contactId = await dansUneTransaction(ctx.ex, async (tx) => {
+    const res = await tx.query<LigneEnvoiAReporter>(
+      `select a.id, a.scheduled_for, a.dispatch_after, a.sender_id, e.contact_id, a.channel::text as channel
+         from actions a /* jr:reporter_lire */
+         join enrollments e on e.id = a.enrollment_id
+        where a.id = $1 and a.organization_id = $2 and a.status in ('scheduled', 'approved', 'pending_approval')`,
+      [actionId, ctx.organisationId],
     );
-    sender = senderRes.rows[0];
-  }
+    const ligne = res.rows[0];
+    if (!ligne) throw new ErreurIntrouvable('Envoi');
 
-  const maintenant = new Date();
-  const base = new Date(ligne.scheduled_for ?? ligne.dispatch_after ?? maintenant.toISOString());
-  const plusUnJour = base.getTime() + 24 * 3600_000;
-  const decale = shiftIntoBusinessHours(
-    plusUnJour,
-    heuresOuvreesDe(sender?.business_hours),
-    decalageFuseauMinutes(sender?.timezone ?? null, maintenant),
-  );
+    let sender: { timezone: string | null; business_hours: unknown } | undefined;
+    if (ligne.sender_id) {
+      const senderRes = await tx.query<{ timezone: string | null; business_hours: unknown }>(
+        `select timezone, business_hours from senders /* jr:reporter_expediteur */ where id = $1`,
+        [ligne.sender_id],
+      );
+      sender = senderRes.rows[0];
+    }
 
-  // `dispatch_after` recule (ou avance) du même écart que `scheduled_for` par
-  // rapport à sa valeur d'origine — le lead time du canal (`applyLeadTime`,
-  // `scheduling.ts`) ne doit pas changer de sens à cause d'un report.
-  const ecartMs =
-    ligne.dispatch_after && ligne.scheduled_for
-      ? new Date(ligne.dispatch_after).getTime() - new Date(ligne.scheduled_for).getTime()
-      : 0;
+    const maintenant = new Date();
+    const prevu = new Date(ligne.scheduled_for ?? ligne.dispatch_after ?? maintenant.toISOString());
+    const base = Math.max(prevu.getTime(), maintenant.getTime());
+    const plusUnJour = base + 24 * 3600_000;
+    const decale = shiftIntoBusinessHours(
+      plusUnJour,
+      heuresOuvreesDe(sender?.business_hours),
+      decalageFuseauMinutes(sender?.timezone ?? null, maintenant),
+    );
+    const nouvelInstant = new Date(decale).toISOString();
+    const estLinkedin = ligne.channel !== undefined && CANAUX_LINKEDIN.includes(ligne.channel);
 
-  // Filtre d'organisation ET de statut repris ici (pas seulement à la lecture,
-  // `jr:reporter_lire`) : sans lui, un `id` deviné d'une autre organisation, ou
-  // une action qui aurait changé d'état entre la lecture et l'écriture, serait
-  // modifiée quand même (tour de correction 1, A1).
-  const ecriture = await ctx.ex.query(
-    `update actions /* jr:reporter_ecrire */
-        set scheduled_for = $2, dispatch_after = $3
-      where id = $1 and organization_id = $4 and status in ('scheduled', 'approved', 'pending_approval')`,
-    [actionId, new Date(decale).toISOString(), new Date(decale + ecartMs).toISOString(), ctx.organisationId],
-  );
-  if (ecriture.rowCount === 0) throw new ErreurIntrouvable('Envoi');
+    if (estLinkedin) {
+      await tx.query(SQL_REPORTER_FILE, [actionId, ctx.organisationId, nouvelInstant]);
+      const prise = await tx.query<{ prise: boolean }>(SQL_REPORTER_FILE_PRISE, [actionId, ctx.organisationId]);
+      if (prise.rows[0]?.prise === true) throw new ErreurConflit('Trop tard : ce message part déjà.');
+    }
 
-  await ecrireEvenementEnvoi(ctx, 'action_rescheduled', ligne.contact_id, 'Envoi reporté d’un jour par l’opérateur.');
+    // `dispatch_after` recule (ou avance) du même écart que `scheduled_for` par
+    // rapport à sa valeur d'origine — le lead time du canal (`applyLeadTime`,
+    // `scheduling.ts`) ne doit pas changer de sens à cause d'un report.
+    const ecartMs =
+      ligne.dispatch_after && ligne.scheduled_for
+        ? new Date(ligne.dispatch_after).getTime() - new Date(ligne.scheduled_for).getTime()
+        : 0;
+
+    // Filtre d'organisation ET de statut repris ici (pas seulement à la lecture,
+    // `jr:reporter_lire`) : sans lui, un `id` deviné d'une autre organisation, ou
+    // une action qui aurait changé d'état entre la lecture et l'écriture, serait
+    // modifiée quand même (tour de correction 1, A1).
+    const ecriture = await tx.query(
+      `update actions /* jr:reporter_ecrire */
+          set scheduled_for = $2, dispatch_after = $3
+        where id = $1 and organization_id = $4 and status in ('scheduled', 'approved', 'pending_approval')`,
+      [actionId, nouvelInstant, new Date(decale + ecartMs).toISOString(), ctx.organisationId],
+    );
+    if (ecriture.rowCount === 0) throw new ErreurIntrouvable('Envoi');
+
+    if (estLinkedin) {
+      const fenetre = await tx.query<{ fenetre: boolean }>(SQL_REPORTER_FENETRE_ENFILAGE, [actionId, ctx.organisationId, nouvelInstant]);
+      if (fenetre.rows[0]?.fenetre === true) throw new ErreurConflit('Envoi en cours de mise en file : réessayez.');
+    }
+    return ligne.contact_id;
+  });
+
+  await ecrireEvenementEnvoi(ctx, 'action_rescheduled', contactId, 'Envoi reporté d’un jour par l’opérateur.');
 }
 
 // ---------------------------------------------------------------------------
@@ -249,10 +305,24 @@ export async function ecarterDuneCampagne(ctx: Contexte, entree: unknown): Promi
  * l'action existe mais porte cette preuve, `ErreurConflit` plutôt
  * qu'`ErreurIntrouvable`, pour ne pas dire à tort qu'il n'y a rien à
  * relancer.
+ *
+ * LinkedIn (#197) : voir `relancerEnvoiLinkedin`. Repasser l'action `scheduled` ne suffisait pas : un
+ * LinkedIn `failed` vient toujours de `arreterSequenceDeLaLigne` (ligne de file `failed` sans `reprise_le`,
+ * inscription en pause), et au tick suivant `mettreEnPauseActionsLinkedInOrphelines` la retrouvait et la
+ * remettait `failed`.
  */
 export async function relancerEnvoi(ctx: Contexte, entree: unknown): Promise<void> {
   exiger(ctx, 'operator');
   const { actionId } = valider(schemaActionId, entree);
+
+  const canal = await ctx.ex.query<{ channel: string }>(
+    `select channel::text as channel from actions /* jr:relancer_canal */ where id = $1 and organization_id = $2`,
+    [actionId, ctx.organisationId],
+  );
+  if (canal.rows[0] !== undefined && CANAUX_LINKEDIN.includes(canal.rows[0].channel)) {
+    await relancerEnvoiLinkedin(ctx, actionId);
+    return;
+  }
 
   const res = await ctx.ex.query<{ contact_id: string | null }>(
     `update actions a /* jr:relancer_envoi */
@@ -275,6 +345,119 @@ export async function relancerEnvoi(ctx: Contexte, entree: unknown): Promise<voi
   }
 
   await ecrireEvenementEnvoi(ctx, 'action_retried', ligne.contact_id, 'Envoi relancé.');
+}
+
+/** Les lignes de file de l'action, la plus récente en tête, VERROUILLÉES (file d'abord : ordre file, action, inscription). */
+export const SQL_RELANCER_FILE_LIRE = `select q.id, q.status::text as status, q.error_code
+     from linkedin_action_queue q /* jr:relancer_file_lire */
+    where q.action_id = $1 and q.organization_id = $2
+    order by q.created_at desc, q.id desc
+      for update`;
+
+/**
+ * L'action repart dans l'état où une action débloquée retourne (`sqlEtatApresDeblocage`) : si la politique
+ * exige l'accord d'un humain, elle retourne dans la file d'approbation, comme les trois autres chemins de
+ * déblocage. Même garde `message_id` que la relance email.
+ */
+export const SQL_RELANCER_ACTION_LINKEDIN = `update actions a /* jr:relancer_envoi_linkedin */
+        set status = ${sqlEtatApresDeblocage('a', 'camp')}, scheduled_for = now(), error = null, body_frozen_at = null
+       from enrollments e
+       join campaigns camp on camp.id = e.campaign_id
+      where a.id = $1 and a.organization_id = $2 and a.enrollment_id = e.id and a.status = 'failed'
+        and (a.payload ->> 'message_id') is null
+      returning e.contact_id`;
+
+/**
+ * L'inscription, verrouillée (`for update`), avec le RANG de l'étape de l'action : même formule que
+ * `rangDeLEtape` du worker. `rang` est nul quand l'étape a été supprimée (rang illisible : on refuse) ; sans le `case`, le `count(*)` d'une
+ * étape absente rendrait 0 et validerait à tort une inscription sur sa première étape.
+ */
+export const SQL_RELANCER_INSCRIPTION_LIRE = `select e.id, e.status::text as status, e.stop_reason, e.current_step,
+          case when s.id is null then null else (select count(*)::int from sequence_steps o
+            where o.campaign_id = s.campaign_id and o.position < s.position) end as rang
+     from actions a /* jr:relancer_inscription_lire */
+     join enrollments e on e.id = a.enrollment_id and e.organization_id = a.organization_id
+     left join sequence_steps s on s.id = a.step_id
+    where a.id = $1 and a.organization_id = $2
+      for update of e`;
+
+/**
+ * Réactive l'inscription mise en pause par l'échec (`linkedin_refus:<code>`) ; `next_action_at` nul comme
+ * `reprendreInscription` quand un rejeu est attendu : le départ réel posera l'échéance (`cloreDepartReel`).
+ */
+export const SQL_RELANCER_INSCRIPTION_REACTIVER = `update enrollments /* jr:relancer_inscription_reactiver */
+        set status = 'active', stop_reason = null, resume_at = null, ended_at = null, next_action_at = null
+      where id = $1 and organization_id = $2 and status = 'paused' and stop_reason like 'linkedin_refus:%'`;
+
+/**
+ * Marque la ligne refusée comme REPRISE par un humain : seule une ligne marquée est réenfilée par
+ * `rejouerActionsLinkedInReprises`, et `mettreEnPauseActionsLinkedInOrphelines` l'exclut (sans la marque il
+ * remettait aussitôt l'action `failed`). Seuls `reprendreInscription` et ce geste posent `reprise_le`.
+ */
+export const SQL_RELANCER_MARQUE_FILE = `update linkedin_action_queue /* jr:relancer_marque_file */
+        set reprise_le = now(), updated_at = now()
+      where id = $1 and organization_id = $2 and status = 'failed' and error_code is distinct from 'resultat_indetermine'
+        and reprise_le is null`;
+
+/**
+ * Relance d'un LinkedIn `failed` (#197), dans UNE transaction, verrous dans l'ordre file, action, inscription.
+ * Refus (`ErreurConflit`, tout est annulé) : un message peut être déjà parti (ligne `pending`, `processing`,
+ * `sent`, ou `failed` `resultat_indetermine`, ou ligne la plus récente qui n'est pas un échec définitif), ou
+ * la séquence ne peut plus repartir. Garde de rang (relecture du 03/12) : l'inscription doit être en pause
+ * `linkedin_refus:%` SUR l'étape de l'action (`current_step = rang`), ou `completed` sur sa dernière étape
+ * (`rang = current_step - 1`, laissée telle quelle). Une pause d'absence, un autre motif, une autre étape, une
+ * réponse ou un arrêt ne repartent pas : relancer ferait partir un message hors séquence.
+ */
+async function relancerEnvoiLinkedin(ctx: Contexte, actionId: string): Promise<void> {
+  const contactId = await dansUneTransaction(ctx.ex, async (tx) => {
+    const lignes = await tx.query<{ id: string; status: string; error_code: string | null }>(SQL_RELANCER_FILE_LIRE, [
+      actionId,
+      ctx.organisationId,
+    ]);
+    const prise = lignes.rows.some(
+      (l) =>
+        l.status === 'pending' || l.status === 'processing' || l.status === 'sent' ||
+        (l.status === 'failed' && l.error_code === 'resultat_indetermine'),
+    );
+    const recente = lignes.rows[0];
+    if (prise || (recente !== undefined && recente.status !== 'failed')) {
+      throw new ErreurConflit('Cet envoi est peut-être déjà parti : il ne peut pas être relancé.');
+    }
+
+    const res = await tx.query<{ contact_id: string | null }>(SQL_RELANCER_ACTION_LINKEDIN, [actionId, ctx.organisationId]);
+    const ligne = res.rows[0];
+    if (!ligne) {
+      const dejaParti = await tx.query<{ id: string }>(
+        `select id from actions /* jr:relancer_deja_parti */
+          where id = $1 and organization_id = $2 and status = 'failed' and (payload ->> 'message_id') is not null`,
+        [actionId, ctx.organisationId],
+      );
+      if ((dejaParti.rowCount ?? 0) > 0) throw new ErreurConflit('Cet envoi est déjà parti.');
+      throw new ErreurIntrouvable('Envoi en échec');
+    }
+
+    const insc = await tx.query<{ id: string; status: string; stop_reason: string | null; current_step: number; rang: number | null }>(
+      SQL_RELANCER_INSCRIPTION_LIRE,
+      [actionId, ctx.organisationId],
+    );
+    const i = insc.rows[0];
+    const refuse = (): never => {
+      throw new ErreurConflit('La séquence de ce contact est arrêtée : l’envoi ne peut pas repartir.');
+    };
+    if (!i || i.rang === null) return refuse();
+    if (i.status === 'paused' && (i.stop_reason ?? '').startsWith('linkedin_refus:') && i.current_step === i.rang) {
+      const reactivee = await tx.query(SQL_RELANCER_INSCRIPTION_REACTIVER, [i.id, ctx.organisationId]);
+      if (reactivee.rowCount === 0) return refuse();
+    } else if (!(i.status === 'completed' && i.rang === i.current_step - 1)) {
+      return refuse();
+    }
+
+    // Aucune ligne de file : rien à marquer, le rejeu des attentes la reprend.
+    if (recente) await tx.query(SQL_RELANCER_MARQUE_FILE, [recente.id, ctx.organisationId]);
+    return ligne.contact_id;
+  });
+
+  await ecrireEvenementEnvoi(ctx, 'action_retried', contactId, 'Envoi relancé.');
 }
 
 // ---------------------------------------------------------------------------

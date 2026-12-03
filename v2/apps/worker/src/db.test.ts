@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { Pool } from 'pg';
 import type { ScrapedSignal } from '@jay-reach/providers/signals';
-import { insertSignals, enqueueLinkedInAction } from './db.js';
+import { insertSignals, enqueueLinkedInAction, SQL_ENFILER_ACTION_LINKEDIN } from './db.js';
 
 const NOW = new Date('2026-09-17T00:00:00.000Z');
 const JOURS = 24 * 60 * 60 * 1000;
@@ -113,6 +113,14 @@ describe('enqueueLinkedInAction — methode par defaut', () => {
       method: 'extension_auto',
     };
     expect(job.method).toBe('extension_auto');
+  });
+});
+
+describe('enqueueLinkedInAction — heure de l action (#196)', () => {
+  it('la ligne naît à l heure de l action quand elle est future, jamais avant now(), et lit l action for share', () => {
+    expect(SQL_ENFILER_ACTION_LINKEDIN).toMatch(/scheduled_for\)/);
+    expect(SQL_ENFILER_ACTION_LINKEDIN).toMatch(/greatest\(now\(\), coalesce\(\(select a\.scheduled_for from actions a/);
+    expect(SQL_ENFILER_ACTION_LINKEDIN).toMatch(/a\.organization_id = \$1::uuid for share/);
   });
 });
 

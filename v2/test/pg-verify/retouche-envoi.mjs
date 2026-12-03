@@ -14,11 +14,21 @@
 //   4. retouche-envoi.ts : `body_override_version` non incrémentée (ou version tirée d'un horodatage) — 5 bis rougit.
 //   5. migration 20261202120000 : retirer `actions_body_override_check` — 6 rougit.
 //   6. traitements.ts, rejeu des attentes : enfiler `corps.texte` au lieu du corps nul — 9b rougit.
+// Bugs d'envoi #196 / #197 (note 2026-12-03-bugs-envoi-conception.md), sections 10 à 14 :
+//   7. R1, file-du-jour.ts `reporterEnvoi` : retirer le décalage de la file (`SQL_REPORTER_FILE`) — 10 (a, b, c) rougit ;
+//      retirer `SQL_REPORTER_FILE_PRISE` (le « Trop tard ») — 11 et 12a rougissent.
+//   8. R2, file.ts `SQL_RECLAMER_ACTION` : retirer `and scheduled_for <= $2` — 12b rougit.
+//   9. R3, db.ts `SQL_ENFILER_ACTION_LINKEDIN` : lire `now()` au lieu de l'heure de l'action — 13 rougit.
+//  10. R4, `relancerEnvoiLinkedin` : retirer la garde de rang (`i.current_step === i.rang`) — 14d rougit ;
+//      retirer la marque `reprise_le` (`SQL_RELANCER_MARQUE_FILE`) — 14a, 14b et 14e rougissent.
+//  11. R4.5, traitements.ts `rejouerActionsLinkedInReprises` : `e.status = 'active'` au lieu de `in ('active', 'completed')` — 14b rougit.
 import pg from 'pg';
 import {
   retoucherEnvoi, SQL_RETOUCHER_ENVOI, apercuEnvoi, relancerEnvoi, ErreurConflit, reprendreInscription, actionIdempotencyKey,
   reclamerProchaineAction, remettreActionEnAttente, reglerMessagePasEncoreRelation, SQL_RECLAMER_ACTION,
   runLinkedInDispatch, rejouerActionsLinkedInEnAttente, envoyerEmailSalesBlink, ErreurSalesBlink,
+  reporterEnvoi, approuverEnvoi, enregistrerResultat, arreterSequenceDeLaLigne,
+  rejouerActionsLinkedInReprises, mettreEnPauseActionsLinkedInOrphelines,
 } from './_retouche-envoi-bundle.mjs';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -179,7 +189,8 @@ async function courseMoteurDAbord({ retouche, texte, versionVue, libelle }) {
   const B = await connexion();
   try {
     await B.c.query('begin');
-    const claimed = await B.c.query(SQL_RECLAMER_ACTION, [m.queue, new Date().toISOString(), m.org]);
+    // `$2` doit dépasser `scheduled_for` (R2) : l'horloge du conteneur n'est pas celle de Node, d'où la marge.
+    const claimed = await B.c.query(SQL_RECLAMER_ACTION, [m.queue, dans(120_000).toISOString(), m.org]);
     check(`${libelle}a. B a réclamé (sans commit) et lu ${retouche ? 'la retouche' : 'le texte du modèle'}`,
       claimed.rows[0]?.messageBody === (retouche ?? MODELE), JSON.stringify(claimed.rows[0]));
     const ecr = suivre(retoucher(m, m.act, texte, versionVue, {}, A.c));
@@ -564,6 +575,217 @@ async function section9() {
     rc.job === null && ac.status === 'blocked' && raison === 'missing_variable', JSON.stringify({ ac: ac.status, raison }));
 }
 
+
+// ------------------------------------------------------------------ bugs d'envoi #196 / #197
+const nl = (d) => new Date(d).getTime();
+const etatLignes = async (actionId) =>
+  (await q(`select id, status::text as status, error_code, reprise_le, scheduled_for from linkedin_action_queue where action_id = $1 order by created_at desc, id desc`, [actionId])).rows;
+const inscDb = async (id) => (await q(`select status::text, stop_reason, current_step, next_action_at from enrollments where id = $1`, [id])).rows[0];
+const actionPlan = async (id) => (await q(`select status::text, scheduled_for, error from actions where id = $1`, [id])).rows[0];
+const messageDe = (e) => String(e?.message ?? 'aucune erreur');
+/** Un pool à UNE connexion, dont on connaît le pid : `reporterEnvoi` loue un client, on veut savoir lequel attend. */
+async function poolDedie() {
+  const p = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
+  const pid = (await p.query('select pg_backend_pid() as pid')).rows[0].pid;
+  return { p, pid };
+}
+const reporter = (m, ex = pool) => reporterEnvoi(ctxOp(m, ex), { actionId: m.act });
+const relancer = (m, ex = pool) => relancerEnvoi(ctxOp(m, ex), { actionId: m.act });
+/** Une séquence à deux étapes LinkedIn : après l'étape 0 en échec puis relancée, l'étape 1 donne une échéance à poser. */
+async function monde2Etapes(opts) {
+  const m = await mondeLinkedin(opts);
+  await q(`insert into sequence_steps (campaign_id, position, channel, delay_hours) values ($1, 1, 'linkedin_message', 24)`, [m.camp]);
+  return m;
+}
+/**
+ * L'échec LinkedIn tel que le produit le code réel : réclamation, résultat `failed` de la file, puis
+ * `arreterSequenceDeLaLigne` (action `failed`, inscription en pause `linkedin_refus:<code>`).
+ */
+async function echecReel(m, code = 'profil_introuvable') {
+  const rec = await reclamer(m);
+  await enregistrerResultat(pool, { organizationId: m.org, queueId: m.queue, status: 'failed', errorCode: code, errorMessage: 'refus de test' });
+  await arreterSequenceDeLaLigne(pool, m.org, m.queue, code, 'refus de test');
+  return rec;
+}
+
+// ------------------------------------------------------------------ 10 : P1, le report atteint la file
+async function section10() {
+  const m = await mondeLinkedin();
+  const avant = await ligneFile(m.queue);
+  await reporter(m);
+  const apres = await ligneFile(m.queue);
+  const a = await actionPlan(m.act);
+  check('10a. la ligne de file est décalée à l\'instant de l\'action reportée (relu en base)',
+    nl(apres.scheduled_for) === nl(a.scheduled_for) && nl(apres.scheduled_for) > nl(avant.scheduled_for) + 20 * 3600_000, JSON.stringify({ avant, apres, action: a.scheduled_for }));
+  const rec = await reclamer(m);
+  check('10b. reclamerProchaineAction (maintenant injecté, +2 min) ne la prend pas : queue_empty', rec.action === null && rec.motif === 'queue_empty', JSON.stringify(rec));
+  check('10c. la ligne reste pending', (await ligneFile(m.queue)).status === 'pending');
+  // Témoin : sans report, la MÊME ligne est réclamée à ce même instant (la preuve de 10b ne vient pas d'un monde qui ne réclame rien).
+  const t = await mondeLinkedin();
+  const rt = await reclamer(t);
+  check('10d. témoin sans report : la ligne EST réclamée', rt.action?.id === t.queue, JSON.stringify(rt));
+}
+
+// ------------------------------------------------------------------ 11 : P2, ligne déjà réclamée
+async function section11() {
+  const m = await mondeLinkedin();
+  const rec = await reclamer(m);
+  const avant = await actionPlan(m.act);
+  check('11a. précondition : la ligne est processing (réclamée par le code réel)', rec.action?.id === m.queue && (await ligneFile(m.queue)).status === 'processing');
+  const e = await erreurDe(() => reporter(m));
+  check('11b. reporter : « Trop tard », ErreurConflit', e instanceof ErreurConflit && /Trop tard/.test(e.message), messageDe(e));
+  const apres = await actionPlan(m.act);
+  check('11c. l\'action est inchangée (transaction annulée)', nl(apres.scheduled_for) === nl(avant.scheduled_for) && apres.status === avant.status, JSON.stringify({ avant, apres }));
+}
+
+// ------------------------------------------------------------------ 12 : P3, courses report / réclamation
+async function section12() {
+  // 12a : la réclamation d'abord (A begin + R2 sans commit), le report attend puis « trop tard ».
+  const m = await mondeLinkedin();
+  const A = await connexion();
+  const B = await poolDedie();
+  try {
+    await A.c.query('begin');
+    const claim = await A.c.query(SQL_RECLAMER_ACTION, [m.queue, dans(120_000).toISOString(), m.org]);
+    check('12a. A a réclamé sans commit', claim.rowCount === 1);
+    const avant = await actionPlan(m.act);
+    const rep = suivre(reporter(m, B.p));
+    const bloque = await attendreVerrou(B.pid);
+    check('12a. B (reporter) est réellement en attente d\'un verrou (Lock)', bloque);
+    check('12a. le report n\'a pas rendu : il attend A', !rep.fini);
+    await A.c.query('commit');
+    await rep.promesse;
+    check('12a. après le commit de A, le report est « Trop tard »', rep.erreur instanceof ErreurConflit && /Trop tard/.test(rep.erreur.message), messageDe(rep.erreur));
+    const apres = await actionPlan(m.act);
+    check('12a. l\'action n\'a pas été décalée', nl(apres.scheduled_for) === nl(avant.scheduled_for));
+  } finally {
+    await A.c.query('rollback').catch(() => undefined);
+    await A.c.end(); await B.p.end();
+  }
+  // 12b : le report d'abord, committé ENTRE la sélection de la ligne et l'update de réclamation : race_retry.
+  const n = await mondeLinkedin();
+  const { proxy, etat } = poolIntercepte(async () => { await reporter(n); }, "set status = 'processing', processing_started_at");
+  const rec = await reclamerProchaineAction(proxy, n.org, dans(120_000));
+  check('12b. l\'update de réclamation a bien été intercepté après la sélection', etat.appels === 1, String(etat.appels));
+  check('12b. la réclamation rend race_retry (le report a gagné)', rec.action === null && rec.motif === 'race_retry', JSON.stringify(rec));
+  const f = await ligneFile(n.queue);
+  check('12b. la ligne reste pending, jamais réclamée', f.status === 'pending');
+}
+
+// ------------------------------------------------------------------ 13 : P4, report sans ligne puis approbation
+async function section13() {
+  const m = await mondeLinkedin({ enfiler: false, statut: 'pending_approval' });
+  await reporter(m);
+  check('13a. précondition : aucune ligne de file au moment du report', (await etatLignes(m.act)).length === 0);
+  await approuverEnvoi(ctxOp(m), { actionId: m.act });
+  const jobs = [];
+  await rejouerActionsLinkedInEnAttente({ pool, boss: { insert: async (lot) => { jobs.push(...lot); } } });
+  const job = jobs.find((j) => j.data.organizationId === m.org);
+  check('13b. le rejeu des attentes enfile l\'action approuvée (created_at antidaté, filtre des 2 min passé)', job !== undefined);
+  const queue = job ? await runLinkedInDispatch(pool, job.data) : null;
+  const ligne = queue ? await ligneFile(queue) : null;
+  const a = await actionPlan(m.act);
+  check('13c. la ligne est née à l\'instant reporté (action.scheduled_for), pas à now()',
+    ligne !== null && nl(ligne.scheduled_for) === nl(a.scheduled_for) && nl(ligne.scheduled_for) > Date.now() + 12 * 3600_000, JSON.stringify({ ligne, action: a.scheduled_for }));
+  const rec = await reclamer(m);
+  check('13d. rien ne part avant l\'heure : queue_empty', rec.action === null && rec.motif === 'queue_empty', JSON.stringify(rec));
+}
+
+// ------------------------------------------------------------------ 14 : P5 / P6, la relance d'un échec LinkedIn
+async function section14() {
+  // 14a : état réel d'un échec, relance, balayage des orphelines (ne doit rien faire), rejeu des reprises, départ réel.
+  const m = await monde2Etapes();
+  await echecReel(m);
+  const apresEchec = await inscDb(m.insc);
+  check('14a. précondition (code réel) : action failed, inscription paused linkedin_refus, current_step = rang 0',
+    (await actionPlan(m.act)).status === 'failed' && apresEchec.status === 'paused' && apresEchec.stop_reason === 'linkedin_refus:profil_introuvable' && apresEchec.current_step === 0, JSON.stringify(apresEchec));
+  await relancer(m);
+  const insc = await inscDb(m.insc);
+  const lignes = await etatLignes(m.act);
+  check('14a. relancée : action scheduled, inscription active sans échéance, ligne refusée marquée reprise',
+    (await actionPlan(m.act)).status === 'scheduled' && insc.status === 'active' && insc.stop_reason === null && insc.next_action_at === null && lignes[0].reprise_le !== null,
+    JSON.stringify({ insc, lignes }));
+  // Les balayages sont GLOBAUX (toutes organisations) : on juge l'effet sur NOTRE action, pas leur compte.
+  await mettreEnPauseActionsLinkedInOrphelines({ pool });
+  check('14a. le balayage des orphelines ne défait PAS la relance (action toujours scheduled, inscription active, ligne sans nouvel échec)',
+    (await actionPlan(m.act)).status === 'scheduled' && (await inscDb(m.insc)).status === 'active', JSON.stringify(await inscDb(m.insc)));
+  await rejouerActionsLinkedInReprises({ pool });
+  const apresRejeu = await etatLignes(m.act);
+  check('14a. le rejeu des reprises réenfile : une nouvelle ligne pending, plus récente que la refusée',
+    apresRejeu.length === 2 && apresRejeu[0].status === 'pending', JSON.stringify({ apresRejeu }));
+  const rec = await reclamer(m);
+  check('14a. la nouvelle ligne est réclamée', rec.action !== null && rec.action.id === apresRejeu[0].id, JSON.stringify(rec));
+  await enregistrerResultat(pool, { organizationId: m.org, queueId: apresRejeu[0].id, status: 'sent' });
+  const fin = await inscDb(m.insc);
+  check('14a. départ réel : current_step = rang + 1 (1), échéance de l\'étape suivante posée, inscription active',
+    fin.status === 'active' && fin.current_step === 1 && fin.next_action_at !== null, JSON.stringify(fin));
+
+  // 14b : dernière étape, inscription laissée `completed` par l'échec (R4.5).
+  const d = await mondeLinkedin();
+  await q(`update enrollments set status = 'completed', ended_at = now() where id = $1`, [d.insc]);
+  await echecReel(d);
+  const dApres = await inscDb(d.insc);
+  check('14b. précondition (code réel) : action failed, inscription restée completed', (await actionPlan(d.act)).status === 'failed' && dApres.status === 'completed' && dApres.current_step === 1, JSON.stringify(dApres));
+  await relancer(d);
+  check('14b. relancée : inscription laissée completed, action scheduled, ligne marquée reprise',
+    (await inscDb(d.insc)).status === 'completed' && (await actionPlan(d.act)).status === 'scheduled' && (await etatLignes(d.act))[0].reprise_le !== null);
+  await mettreEnPauseActionsLinkedInOrphelines({ pool });
+  check('14b. orphelines : l\'action reste scheduled', (await actionPlan(d.act)).status === 'scheduled');
+  await rejouerActionsLinkedInReprises({ pool });
+  const lD = await etatLignes(d.act);
+  check('14b. le rejeu des reprises voit l\'inscription completed : une nouvelle ligne pending', lD.length === 2 && lD[0].status === 'pending', JSON.stringify({ lD }));
+  await reclamer(d);
+  await enregistrerResultat(pool, { organizationId: d.org, queueId: lD[0].id, status: 'sent' });
+  const dFin = await inscDb(d.insc);
+  check('14b. départ réel : inscription toujours completed, current_step inchangé (1)', dFin.status === 'completed' && dFin.current_step === 1, JSON.stringify(dFin));
+
+  // 14c : politique d'approbation exigée : l'action retourne dans la file d'approbation, comme les autres déblocages.
+  const c = await mondeLinkedin();
+  await q(`update campaigns set approval_policy = '{"mode":"all"}'::jsonb where id = $1`, [c.camp]);
+  await echecReel(c);
+  await relancer(c);
+  check('14c. politique « tout approuver » : l\'action est pending_approval, pas scheduled', (await actionPlan(c.act)).status === 'pending_approval');
+  await rejouerActionsLinkedInReprises({ pool });
+  check('14c. pending_approval : le rejeu des reprises ne la réenfile pas', (await etatLignes(c.act)).length === 1);
+  await approuverEnvoi(ctxOp(c), { actionId: c.act });
+  await rejouerActionsLinkedInReprises({ pool });
+  check('14c. une fois approuvée, le rejeu des reprises la réenfile', (await etatLignes(c.act)).length === 2);
+
+  // 14d : inscription qui n'est plus celle de l'échec : refus, TOUT annulé (action restée failed, pas de marque).
+  const refus = async (libelle, prepare, motif = /séquence de ce contact est arrêtée/) => {
+    const w = await mondeLinkedin();
+    await echecReel(w);
+    await prepare(w);
+    const insc0 = await inscDb(w.insc);
+    const e = await erreurDe(() => relancer(w));
+    const l = await etatLignes(w.act);
+    const insc1 = await inscDb(w.insc);
+    check(`${libelle} : refusée`, e instanceof ErreurConflit && motif.test(e.message), messageDe(e));
+    check(`${libelle} : rien n'a bougé (action failed, pas de marque, inscription intacte)`,
+      (await actionPlan(w.act)).status === 'failed' && l.every((x) => x.reprise_le === null) && JSON.stringify(insc0) === JSON.stringify(insc1), JSON.stringify({ l, insc1 }));
+  };
+  await refus('14d. pause d\'absence', (w) => q(`update enrollments set status = 'paused_absence', stop_reason = 'absence' where id = $1`, [w.insc]));
+  await refus('14d. pause pour un autre motif', (w) => q(`update enrollments set stop_reason = 'gate_variable' where id = $1`, [w.insc]));
+  await refus('14d. inscription sur une autre étape (current_step 3)', (w) => q(`update enrollments set current_step = 3 where id = $1`, [w.insc]));
+  await refus('14d. inscription active', (w) => q(`update enrollments set status = 'active', stop_reason = null where id = $1`, [w.insc]));
+  await refus('14d. étape supprimée (rang illisible)', (w) => q(`update actions set step_id = null where id = $1`, [w.act]));
+  await refus('14e. inscription ayant répondu', (w) => q(`update enrollments set status = 'replied' where id = $1`, [w.insc]));
+  await refus('14e. inscription arrêtée', (w) => q(`update enrollments set status = 'stopped' where id = $1`, [w.insc]));
+
+  // 14f : P6, un envoi peut être parti : refus net, rien d'écrit.
+  const u = await mondeLinkedin();
+  await echecReel(u, 'resultat_indetermine');
+  const eu = await erreurDe(() => relancer(u));
+  check('14f. résultat indéterminé : relance refusée « peut-être déjà parti »', eu instanceof ErreurConflit && /peut-être déjà parti/.test(eu.message), messageDe(eu));
+  check('14f. rien d\'écrit : action failed, ligne sans marque', (await actionPlan(u.act)).status === 'failed' && (await etatLignes(u.act))[0].reprise_le === null);
+  // Une ligne plus récente qui n'est pas un échec définitif (ici pending) : refus aussi.
+  const v = await mondeLinkedin();
+  await echecReel(v);
+  await q(`insert into linkedin_action_queue (organization_id, contact_id, linkedin_url, kind, method, action_id, status) values ($1, $2, $3, 'message', 'serveur', $4, 'pending')`, [v.org, v.contact, v.url, v.act]);
+  const ev = await erreurDe(() => relancer(v));
+  check('14f. une ligne pending plus récente : relance refusée', ev instanceof ErreurConflit && /peut-être déjà parti/.test(ev.message), messageDe(ev));
+}
+
 async function main() {
   await jouer(
     ['1. retouche puis réclamation', section1],
@@ -577,6 +799,11 @@ async function main() {
     ['7. enregistrer et envoyer', section7],
     ['8. email : variable manquante du corps et retouche', section8],
     ['9. LinkedIn : corps à trou jamais en file', section9],
+    ['10. report : la ligne de file est décalée (#196)', section10],
+    ['11. report : ligne déjà réclamée, « trop tard »', section11],
+    ['12. report et réclamation : les deux ordres de la course', section12],
+    ['13. report sans ligne, approbation, rejeu : la ligne naît à l\'heure reportée', section13],
+    ['14. relance d\'un échec LinkedIn : l\'inscription, la marque, le rejeu (#197)', section14],
   );
   console.log('\nVerdict par section :');
   for (const [nom, ok] of verdicts) console.log(`  ${ok ? 'OK  ' : 'FAIL'} ${nom}`);
