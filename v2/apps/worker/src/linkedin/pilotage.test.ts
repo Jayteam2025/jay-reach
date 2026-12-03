@@ -870,14 +870,14 @@ describe('la commande taille', () => {
   const MORT = z.object({ statut: z.number(), corps: z.string() }).parse(JSON.parse(charger('comptage-queryid-mort.json')));
 
   /** Pilote qui rend les fixtures de la tache 1 selon l'URL demandee ; `arrivee` = URL rendue apres une navigation. */
-  function piloteTaille(o: { postes?: string; ventes?: { statut: number; corps: string }; arrivee?: string } = {}): {
+  function piloteTaille(o: { postes?: string; ventes?: { statut: number; corps: string }; arrivee?: string; depart?: string } = {}): {
     p: Pilote;
     requetes: string[];
     pages: string[];
   } {
     const requetes: string[] = [];
     const pages: string[] = [];
-    let courante = 'https://www.linkedin.com/feed/';
+    let courante = o.depart ?? 'https://www.linkedin.com/feed/';
     const { p: base } = piloteFaux();
     const p: Pilote = {
       ...base,
@@ -887,6 +887,8 @@ describe('la commande taille', () => {
       },
       url: async () => courante,
       requete: async (u) => {
+        // Comme le vrai navigateur : hors d'une page LinkedIn, lire le jeton dans document.cookie leve une DOMException.
+        if (!/^https:\/\/www\.linkedin\.com\//.test(courante)) throw new DOMException('Access is denied for this document.', 'SecurityError');
         requetes.push(u);
         if (/positionGroups/.test(u)) return { statut: 200, corps: o.postes ?? charger('positionGroups-deux-postes.json') };
         return o.ventes ?? { statut: 200, corps: charger('comptage-ventes.json') };
@@ -929,6 +931,14 @@ describe('la commande taille', () => {
     const traces = appels.filter((a) => /linkedin_taille_manuelle_tracer/.test(a.sql));
     expect(traces).toHaveLength(2);
     expect(traces.every((t) => t.params.length === 1)).toBe(true);
+  });
+
+  it('partie de la page neutre laissee par la releve de sortie, elle revient sur LinkedIn avant la premiere requete', async () => {
+    const { p, pages, requetes } = piloteTaille({ depart: 'about:blank' });
+    const { d, sortie } = dependances({ env: ACTIF, session: ligneSession(), pilote: p });
+    expect(await executerCommande(['taille', 'jean-dupont'], d), sortie.join('\n')).toBe(0);
+    expect(pages).toEqual(['https://www.linkedin.com/feed/']);
+    expect(requetes).toHaveLength(2);
   });
 
   it('un nom public nu est accepte, sans navigation', async () => {
