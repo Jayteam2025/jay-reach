@@ -55,7 +55,7 @@ fi
 
 echo "[taille-producteur] bundle (esbuild)…"
 ESB="$DIR/apps/worker/node_modules/.bin/esbuild"
-BASE_AVANT=e4951d4   # dernier commit AVANT la garde de taille : sert de reference de non-regression
+BASE_AVANT=ca534dc   # commit de main d ou part la branche, AVANT la garde de taille : reference de non-regression qui survit au squash
 git -C "$DIR" show "$BASE_AVANT:v2/apps/worker/src/producer.ts"   | sed 's/^function sqlPairesEligibles/export function sqlPairesEligibles/' > "$DIR/apps/worker/src/_producer-avant.ts"   || { echo "[taille-producteur] AVANT_FAIL"; exit 10; }
 echo "export { sqlPairesEligibles } from '../../apps/worker/src/_producer-avant.js';" > "$DIR/test/pg-verify/_avant-entree.ts"
 "$ESB" "$DIR/test/pg-verify/taille-producteur-entree.ts" --bundle --platform=node --format=esm --packages=external   --alias:@jay-reach/core="$DIR/packages/core/src/index.ts"   --outfile="$DIR/apps/worker/_taille-producteur-bundle.mjs" >/dev/null 2>&1   || { echo "[taille-producteur] BUNDLE_FAIL"; exit 11; }
