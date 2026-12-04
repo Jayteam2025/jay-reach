@@ -843,3 +843,45 @@ a.jr-puce, button.jr-puce { min-height: 24px; }
 .jr-envoi-en-cours .jr-puce .point { animation: jr-pouls 1.8s ease-in-out infinite; }
 @keyframes jr-pouls { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
 @media (prefers-reduced-motion: reduce) { .jr-envoi-en-cours .jr-puce .point { animation: none; } }
+
+/* Ajout manuel de personnes (carte 500, maquette maquettes/ajout-manuel/) */
+.jr-ajouts-en-cours .jr-table td:first-child { width: 38%; overflow-wrap: anywhere; }
+.jr-ajouts-en-cours .motif { color: var(--jr-secondaire); font-size: var(--jr-petit); display: block; margin-top: 2px; }
+.jr-ajouts-en-cours .num .jr-aide-erreur { display: block; margin-top: 4px; }
+.jr-onglets-tiroir { display: flex; gap: 2px; border-bottom: 1px solid var(--jr-filet); margin: 0 -24px 16px; padding: 0 24px; overflow-x: auto; }
+.jr-onglets-tiroir button { font: inherit; font-weight: 500; color: var(--jr-secondaire); background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 10px 9px; cursor: pointer; white-space: nowrap; }
+.jr-onglets-tiroir button:hover { color: var(--jr-encre); }
+.jr-onglets-tiroir button:focus-visible { outline: 2px solid var(--jr-accent); outline-offset: -2px; }
+.jr-onglets-tiroir button[aria-selected="true"] { color: var(--jr-accent); border-bottom-color: var(--jr-accent); font-weight: 600; }
+.jr-saisie-profils { display: grid; gap: 8px; }
+.jr-saisie-profils .tete, .jr-saisie-profils .ligne { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 32px; gap: 8px; align-items: center; }
+.jr-saisie-profils .tete { font-size: var(--jr-petit); color: var(--jr-secondaire); }
+.jr-saisie-profils .jr-champ { padding: 7px 10px; font-size: 13.5px; }
+.jr-saisie-profils .retirer { font: inherit; font-size: 18px; line-height: 1; color: var(--jr-secondaire); background: none; border: 0; cursor: pointer; width: 32px; height: 32px; border-radius: var(--jr-rayon-controle); }
+.jr-saisie-profils .retirer:hover { background: var(--jr-fond); color: var(--jr-encre); }
+.jr-saisie-profils .retirer:focus-visible { outline: 2px solid var(--jr-accent); outline-offset: 2px; }
+.jr-saisie-profils .erreur-ligne { grid-column: 1 / -1; margin: 2px 0 4px; }
+.jr-lectures { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; background: var(--jr-linkedin-doux); border-radius: var(--jr-rayon); padding: 10px 14px; margin: 0 0 16px; font-size: 13.5px; }
+.jr-lectures b { font-family: ui-monospace, "Geist Mono", monospace; font-weight: 600; color: var(--jr-linkedin); }
+.jr-lectures .reserve { font-size: var(--jr-petit); }
+.jr-apercu { display: grid; gap: 0; }
+.jr-apercu .groupe { display: flex; justify-content: space-between; align-items: baseline; margin: 18px 0 6px; font-size: var(--jr-petit); font-weight: 600; color: var(--jr-secondaire); }
+.jr-apercu .groupe:first-child { margin-top: 16px; }
+.jr-apercu .groupe b { font-family: ui-monospace, "Geist Mono", monospace; font-weight: 600; color: var(--jr-encre); }
+.jr-apercu .personne { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--jr-filet); align-items: start; }
+.jr-apercu .personne:has(+ .groupe), .jr-apercu .personne:last-child { border-bottom: 0; }
+.jr-apercu .personne .qui b { font-weight: 600; display: block; overflow-wrap: anywhere; }
+.jr-apercu .personne .qui small { color: var(--jr-secondaire); font-size: var(--jr-petit); display: block; overflow-wrap: anywhere; }
+.jr-apercu .personne .detail { grid-column: 1 / -1; font-size: var(--jr-petit); color: var(--jr-secondaire); }
+.jr-apercu .personne .detail .jr-case { font-size: var(--jr-petit); color: var(--jr-encre); margin-top: 6px; }
+.jr-apercu .personne .detail.attention { color: var(--jr-encre); font-weight: 500; }
+.jr-apercu .personne.inerte .qui b { color: var(--jr-secondaire); font-weight: 500; }
+.jr-apercu .jr-bandeau { margin-top: 16px; }
+.jr-mappage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; align-items: center; font-size: 13.5px; margin-bottom: 12px; }
+.jr-mappage .paire { display: contents; }
+.jr-mappage .col { font-family: ui-monospace, "Geist Mono", monospace; font-size: 12.5px; color: var(--jr-secondaire); overflow-wrap: anywhere; }
+.jr-depot { border: 1px dashed var(--jr-filet); border-radius: var(--jr-rayon); padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+.jr-depot b { font-weight: 600; overflow-wrap: anywhere; }
+.jr-depot label.jr-bouton { cursor: pointer; flex: none; }
+.jr-depot label.jr-bouton:focus-within { outline: 2px solid var(--jr-accent); outline-offset: 2px; }
+.jr-masque { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

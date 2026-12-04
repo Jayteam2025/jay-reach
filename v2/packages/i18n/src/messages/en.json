@@ -866,7 +866,8 @@
           "postal_code": "Postal code",
           "country": "Country",
           "siren": "SIREN",
-          "website": "Website"
+          "website": "Website",
+          "post_url": "Post link"
         },
         "csvBefore": "Before confirming",
         "csvRowsRead": "Rows read",
@@ -2186,12 +2187,147 @@
   "mentionOrigine": {
     "engageurLinkedin": "You are receiving this message because you reacted to or commented on a public LinkedIn post. Your professional details come from LinkedIn and from our contact enrichment. To object to this processing and stop being contacted, simply reply to this message."
   },
+  "ajoutManuel": {
+    "erreurLead": "This person could not be added. Try again; if it keeps happening, contact your administrator.",
+    "retraitEnAttente": "A pending request cannot be removed: the server is processing it.",
+    "droitRequis": "This action requires the operator role.",
+    "entreeInvalide": "The input is invalid. Check it and try again.",
+    "campagneIntrouvable": "This campaign no longer exists.",
+    "erreurInattendue": "An unexpected error occurred. Try again.",
+    "demandeIntrouvable": "This request no longer exists.",
+    "bouton": "Add people",
+    "titre": "Add people",
+    "intro": "They join this campaign without going through scoring or the company size filter.",
+    "fermer": "Close",
+    "annuler": "Cancel",
+    "onglets": {
+      "profils": "LinkedIn profiles",
+      "formulaire": "Form",
+      "csv": "CSV file"
+    },
+    "lecturesRestantes": "{n, plural, =0 {No more profiles can be read this week.} one {<b>#</b> profile can still be read this week.} other {<b>#</b> profiles can still be read this week.}}",
+    "lecturesReserve": "The last {reserve} reads are kept for checking replies.",
+    "tropDePersonnes": "At most {max} people at a time.",
+    "profils": {
+      "colProfil": "LinkedIn profile",
+      "colPost": "Post (optional)",
+      "profil": "Profile {n}",
+      "post": "Post {n}",
+      "retirerLigne": "Remove line {n}",
+      "nouveauProfil": "Paste one or more profiles",
+      "nouveauProfilLibelle": "New profile",
+      "nouveauPost": "Post URL",
+      "nouveauPostLibelle": "New post",
+      "aide": "Paste a list: each line becomes one person. The engine reads the first name, job title and company on LinkedIn, then enrolls the person.",
+      "erreurEntreprise": "This is a company page. Paste a person's profile (linkedin.com/in/…).",
+      "erreurProfil": "This is not a profile address. Paste a linkedin.com/in/… address.",
+      "verifier": "{n, plural, =0 {Check profiles} one {Check # profile} other {Check # profiles}}"
+    },
+    "formulaire": {
+      "prenom": "First name",
+      "nom": "Last name",
+      "entreprise": "Company",
+      "poste": "Job title",
+      "email": "Email",
+      "profil": "LinkedIn profile",
+      "post": "Post the person reacted to (optional)",
+      "aide": "An email or a LinkedIn profile is required. With a first name, nothing is read on LinkedIn: what you enter is used as is.",
+      "verifier": "Check"
+    },
+    "csv": {
+      "consigne": "A file of at most {max} rows, with an email or LinkedIn profile column.",
+      "choisir": "Choose a file",
+      "changer": "Change file",
+      "lignesLues": "{n, plural, one {# row read} other {# rows read}}",
+      "colonnes": "File columns",
+      "ignorer": "Ignore",
+      "sansIdentite": "{n, plural, one {# row without email or profile will be skipped.} other {# rows without email or profile will be skipped.}}",
+      "aide": "Rows join this campaign's manual list. Those with a post are enrolled once the engine has read the post.",
+      "tropDeLignes": "This file has {n} rows; this drawer takes at most {max}. Import it from Sources › CSV file, which creates a list for it.",
+      "versSources": "Open Sources",
+      "verifier": "{n, plural, =0 {Check rows} one {Check # row} other {Check # rows}}"
+    },
+    "apercu": {
+      "groupes": {
+        "ajoutable": "To add",
+        "dejaAilleurs": "Already in another campaign",
+        "dejaIci": "Already in this campaign, skipped",
+        "refuse": "Refused"
+      },
+      "profilALire": "Profile to read",
+      "prete": "Ready",
+      "aDecider": "Your call",
+      "enCoursAilleurs": "Active elsewhere",
+      "avecPost": "With a post",
+      "sansPost": "No post",
+      "sansPostBloque": "This campaign's first message quotes the post: without one, this person will stay in Today's queue.",
+      "contacteeAilleurs": "Contacted on {date} in “{campagne}”.",
+      "inscriteAilleurs": "Enrolled on {date} in “{campagne}”.",
+      "ajouterQuandMeme": "Add anyway",
+      "ecarterDabord": "Their sequence is still running there: remove them from “{campagne}” first to add them here.",
+      "motifs": {
+        "ne_plus_contacter": "Marked “do not contact”.",
+        "exclusion": "Removed by an exclusion.",
+        "a_repondu": "Replied on {date}. A person who has replied receives nothing more.",
+        "a_reponduSansDate": "Already replied. A person who has replied receives nothing more.",
+        "url_invalide": "This is not a person's profile.",
+        "sans_identite": "No email and no LinkedIn profile.",
+        "prenom_manquant": "First name missing: without a LinkedIn profile to read, it must be entered.",
+        "post_invalide": "This is not the address of a LinkedIn post."
+      },
+      "modifier": "Edit entries",
+      "ajouter": "{n, plural, =0 {Add people} one {Add # person} other {Add # people}}",
+      "erreurs": "{n, plural, one {# person could not be added; the others were saved.} other {# people could not be added; the others were saved.}}"
+    },
+    "notification": {
+      "inscrits": "{n, plural, one {# person enrolled.} other {# people enrolled.}}",
+      "enAttente": "{n, plural, one {# person waiting: the engine reads LinkedIn, then enrolls them.} other {# people waiting: the engine reads LinkedIn, then enrolls them.}}",
+      "rien": "Nobody was added."
+    },
+    "enCours": {
+      "titre": "Pending additions",
+      "lectures": "{n, plural, =0 {no more profiles can be read this week} one {# profile can still be read this week} other {# profiles can still be read this week}}",
+      "retirer": "Remove",
+      "sansAdresse": "Unknown address",
+      "puces": {
+        "aLire": "Profile to read",
+        "enAttente": "Waiting",
+        "echec": "Failed",
+        "profilIntrouvable": "Profile not found",
+        "refuse": "Refused"
+      },
+      "motifs": {
+        "aLireAvecPost": "With a post. Enrolled once the profile and the post have been read.",
+        "aLire": "Enrolled once the profile has been read.",
+        "budgetEpuise": "No free reads left this week. Resumes as soon as a read frees up.",
+        "session_absente": "No LinkedIn session open. Reconnect the account in Settings › LinkedIn.",
+        "profil_introuvable": "LinkedIn returns no page at this address.",
+        "adresse_de_profil_absente": "No profile address to read.",
+        "contact_introuvable": "This person's record no longer exists.",
+        "liste_introuvable": "This campaign's list no longer exists.",
+        "campagne_introuvable": "This campaign no longer exists.",
+        "postSeul": "Enrolled once the post has been read.",
+        "essais_epuises": "Reading failed several times. Remove the request, then add the person again.",
+        "enregistrement_refuse": "The profile was read, but saving was refused: some data for this person is invalid.",
+        "collecte_illisible": "LinkedIn returned a page the reader could not understand. Remove the request, then add the person again.",
+        "prenom_manquant": "The profile has no first name: this person cannot be written to.",
+        "post_invalide": "The post address is not a LinkedIn post. Remove the request, then add the person again.",
+        "autre": "Reading failed. Remove the request, then add the person again.",
+        "ne_plus_contacter": "Marked “do not contact”.",
+        "exclusion": "Removed by an exclusion.",
+        "deja_inscrit": "Already enrolled in this campaign.",
+        "deja_ailleurs": "Their sequence is running in another campaign.",
+        "refusAutre": "Enrollment was refused."
+      }
+    }
+  },
   "jobs": {
     "q": {
       "retentionPurge": "Retention purge queue: deletes collected people who were never contacted once the retention period has elapsed.",
       "linkedinFichePost": "Post sheet catch-up queue: reopens a post whose sheet (author, text, date) was left incomplete.",
       "linkedinReleve": "LinkedIn replies polling queue: reads the connected account's inbox and records contacts' replies.",
-      "linkedinTaille": "LinkedIn company size measurement queue: identifies each engager's employer, counts salespeople and excludes people outside the target."
+      "linkedinTaille": "LinkedIn company size measurement queue: identifies each engager's employer, counts salespeople and excludes people outside the target.",
+      "linkedinAjoutManuel": "Manual lead entry queue: reads the requested LinkedIn profiles and posts, completes the contact and enrolls it in the campaign."
     }
   },
   "motifsPause": {

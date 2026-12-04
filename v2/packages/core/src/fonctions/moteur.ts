@@ -412,6 +412,7 @@ export async function lancerTache(ctx: Contexte, entree: unknown): Promise<{ sou
         set run_requested_at = now()
       where s.organization_id = $1
         and s.is_active = true
+        and s.provider_id is distinct from 'manual'
         and exists (
           select 1 from campaign_sources cs
             join campaigns c on c.id = cs.campaign_id

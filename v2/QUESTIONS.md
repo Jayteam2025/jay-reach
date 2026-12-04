@@ -498,3 +498,24 @@ Le tick du séquenceur émettait bien l'action email mais **n'enfilait pas de jo
 - **Chemins publics** : `/login`, `/api/extension/*` (auth par token, pas par session), `/api/health`, `/extension/auth`.
 - La `EvalError` d'origine venait du chargement du SDK Supabase au démarrage à vide ; `updateSession` ne l'importe que si l'URL + la clé anon sont présentes, ce qui évite le problème.
 - **Test de non-régression** demandé par JB : `apps/web/lib/auth-guard.ts` isole la politique en fonction pure `decideAccess`, testée par `apps/web/lib/auth-guard.test.ts` (les 15 routes applicatives redirigent sans session quand Supabase est configuré). Le test échoue si une route applicative devient accessible sans session.
+
+## Ouvert — Rodage des trois premiers envois non appliqué [constaté le 04/12/2026, carte 500]
+
+**Question.** CLAUDE.md (règle 1) et `docs/04-sequenceur.md` exigent que les trois premiers envois d'un couple
+`template_id` + `version` passent par la file, quel que soit le canal. Aucun code ne l'applique : `message_templates.sent_count`
+n'est jamais incrémenté par le moteur (voir le commentaire de `packages/core/src/fonctions/messages.ts`), et rien ne détourne
+ces premiers envois vers la file. La revue T17 le notait déjà (`docs/REVUE-T17-sequenceur-pre-envoi.md`, ligne 11).
+**Décision prise.** Hors du périmètre de l'ajout manuel : une personne ajoutée à la main suit le même chemin d'envoi que les
+autres, sans rodage. Rien n'est changé dans ce lot.
+**Impact si l'arbitrage humain diffère.** Un lot dédié : compter les envois réels par couple template + version (à partir de
+`actions`, pas de `sent_count`) et forcer l'approbation tant que le compte est sous trois.
+
+## Ouvert — Appels Anthropic hors de `packages/providers` [constaté le 04/12/2026, carte 500]
+
+**Question.** La règle 4 de CLAUDE.md interdit tout appel direct à Anthropic hors de `packages/providers/*`. Deux fichiers du
+worker importent `@anthropic-ai/sdk` directement : `apps/worker/src/scorer-anthropic.ts` (scoring des signaux) et
+`apps/worker/src/sujet-post-anthropic.ts` (sujet du post). Ils sont isolés derrière des interfaces du worker (`SignalScorer`,
+`RedacteurDeSujet`), mais ces interfaces ne vivent pas dans `packages/providers`.
+**Décision prise.** Hors du périmètre de l'ajout manuel, aucun déplacement dans ce lot.
+**Impact si l'arbitrage humain diffère.** Déplacer les deux implémentations dans `packages/providers` derrière un contrat
+commun, puis les injecter dans le worker comme les autres providers.

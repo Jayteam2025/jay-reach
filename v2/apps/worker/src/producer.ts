@@ -326,6 +326,7 @@ export async function enqueueDiscoverForActiveSources(
        from sources s
        join source_providers sp on sp.source_id = s.id
       where s.is_active = true and sp.is_active = true
+        and s.provider_id is distinct from 'manual'
         -- Les sources LinkedIn ne passent JAMAIS par la planification : ce tour
         -- revient toutes les quinze minutes, soit quatre-vingt-seize passages
         -- par jour pour un plafond de trois. Elles partent a la demande
@@ -1078,6 +1079,7 @@ export async function enqueueRequestedRuns(boss: PgBoss, pool: Pool): Promise<nu
     `update sources s
         set run_requested_at = null
       where run_requested_at is not null
+        and provider_id is distinct from 'manual'
       returning id, organization_id, config,
         exists (
           select 1 from campaign_sources cs
@@ -1189,6 +1191,7 @@ export async function enqueueLinkedInTours(boss: PgBoss, pool: Pool): Promise<nu
            from sources so
           where so.organization_id = $1
             and so.is_active
+            and so.provider_id is distinct from 'manual'
             and so.config->>'sourceType' = any($2::text[])
             and exists (
               select 1 from campaign_sources cs

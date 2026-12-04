@@ -11,7 +11,7 @@
  * relire et rien à cloisonner — une fiche échue l'est pour tout le monde. Dit ici parce que
  * c'est précisément l'endroit où un lecteur attend l'inverse.
  */
-import { CLES_REGLAGES, normaliserUrlPost, plafondDuJour, sqlSourceAUneCampagneQuiNommeUnPost } from '@jay-reach/core';
+import { type Executeur, CLES_REGLAGES, normaliserUrlPost, plafondDuJour, sqlSourceAUneCampagneQuiNommeUnPost } from '@jay-reach/core';
 import type { Pool } from 'pg';
 import type { FichePost } from './fiche-post.js';
 // Sens d'import inhabituel (un utilitaire LinkedIn qui lit le moteur), et assumé : c'est la SEULE
@@ -55,7 +55,7 @@ export function clePost(urlOuUrn: string): string {
  * - `capture_attempts` compte chaque appel.
  */
 export async function enregistrerFichePost(
-  pool: Pool,
+  pool: Executeur,
   organizationId: string,
   fiche: FichePost,
   opts: { fenetreJours: number },
@@ -108,7 +108,7 @@ export async function enregistrerFichePost(
 
 /** Rattache un signal à la fiche du post qui l'a fait naître. */
 export async function rattacherSignalAuPost(
-  pool: Pool,
+  pool: Executeur,
   organizationId: string,
   signalId: string,
   postId: string,
@@ -263,7 +263,7 @@ export async function fichesARattraper(
  *    pas ; la taire laisserait l'opérateur croire qu'il a jusqu'à l'échéance pour valider ses
  *    posts alors que la purge aura tout emporté avant.
  */
-export async function fenetreValidationPost(ex: Pick<Pool, 'query'>, organizationId: string): Promise<number> {
+export async function fenetreValidationPost(ex: Executeur, organizationId: string): Promise<number> {
   const brut = await plafondDuJour(ex, organizationId, 'linkedin_fenetre_validation_post_jours');
   const defaut = CLES_REGLAGES.find((r) => r.cle === 'linkedin_fenetre_validation_post_jours')!.defaut as number;
   const jours = Number.isFinite(brut) && brut > 0 ? Math.trunc(brut) : defaut;

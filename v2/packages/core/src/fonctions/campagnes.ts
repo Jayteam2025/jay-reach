@@ -2365,7 +2365,8 @@ export async function lancer(ctx: Contexte, entree: unknown): Promise<{ ok: true
     );
     await tx.query(
       `update sources /* jr:lancer_premier_passage */ set run_requested_at = now()
-        where is_active = true and id in (select source_id from campaign_sources where campaign_id = $1)`,
+        where is_active = true and provider_id is distinct from 'manual'
+          and id in (select source_id from campaign_sources where campaign_id = $1)`,
       [campagneId],
     );
   });
