@@ -47,13 +47,13 @@ await registerQueues(boss);
 
 let seq = 0;
 /** Une organisation, une campagne (statut au choix) à UNE étape email dont le corps est `corps`, une inscription active. */
-async function monde(corps, { campagneStatus = 'active', enrollmentStatus = 'active', locale = 'fr' } = {}) {
+async function monde(corps, { campagneStatus = 'active', enrollmentStatus = 'active', locale = 'fr', objet = null } = {}) {
   seq += 1;
   const n = `${Date.now().toString(36)}${seq}`;
   const org = (await q(`insert into organizations (name, slug) values ($1, $2) returning id`, [`Org ${n}`, `org-${n}`])).rows[0].id;
   const campagne = (await q(`insert into campaigns (organization_id, name, status) values ($1, 'C', $2) returning id`, [org, campagneStatus])).rows[0].id;
   const gabarit = (
-    await q(`insert into message_templates (organization_id, name, channel, locale, body) values ($1, 'Modele', 'email', $3, $2) returning id`, [org, corps, locale])
+    await q(`insert into message_templates (organization_id, name, channel, locale, body, subject) values ($1, 'Modele', 'email', $3, $2, $4) returning id`, [org, corps, locale, objet])
   ).rows[0].id;
   const etape = (
     await q(`insert into sequence_steps (campaign_id, position, channel, template_parent_id) values ($1, 0, 'email', $2) returning id`, [campagne, gabarit])
@@ -79,10 +79,12 @@ const actionBloquee = (m) =>
     [m.org, m.enrollment, m.etape, `${m.enrollment}:${m.etape}:0`],
   );
 const action = async (m) => (await q(`select * from actions where enrollment_id = $1`, [m.enrollment])).rows[0];
-const pendingDepuis = (m, heures) =>
+/** Une ligne pending créée il y a `heures` h ; `ecrivable` : l'horloge de 36 h tourne depuis ce même instant. */
+const pendingDepuis = (m, heures, { ecrivable = true } = {}) =>
   q(
-    `insert into accroches (organization_id, enrollment_id, contact_id, campaign_id, status, created_at) values ($1,$2,$3,$4,'pending', now() - make_interval(hours => $5))`,
-    [m.org, m.enrollment, m.contact, m.campagne, heures],
+    `insert into accroches (organization_id, enrollment_id, contact_id, campaign_id, status, created_at, ecrivable_depuis)
+     values ($1,$2,$3,$4,'pending', now() - make_interval(hours => $5), case when $6 then now() - make_interval(hours => $5) end)`,
+    [m.org, m.enrollment, m.contact, m.campagne, heures, ecrivable],
   );
 const jobsAccroche = async (m) =>
   (await q(`select data from pgboss.job where name = 'accroche.ecrire' and data->>'organisationId' = $1`, [m.org])).rows.map((r) => r.data);
@@ -242,7 +244,59 @@ async function isolation() {
   check('f3. repousser l\'accroche d\'une autre organisation : sans effet', (await accroche(a)).next_attempt_at === null);
 }
 
-await jouer(creation, delai, enfilage, ecriture, lendemain, isolation);
+async function ecrivabilite() {
+  console.log('\n# (g) l\'horloge de 36 h ne tourne que pendant que l\'accroche est écrivable');
+  const pause = await monde('{{accroche_ia}} Bonjour', { campagneStatus: 'paused' });
+  await pendingDepuis(pause, 40, { ecrivable: false });
+  await actionBloquee(pause);
+  await balayerAccroches(pool, boss);
+  let a = await accroche(pause);
+  check('g1. campagne en pause depuis plus de 36 h : la ligne reste pending, horloge arrêtée', a.status === 'pending' && a.ecrivable_depuis === null, JSON.stringify({ s: a.status, e: a.ecrivable_depuis }));
+  check('g2. une ligne non écrivable n\'est jamais enfilée', (await jobsAccroche(pause)).length === 0);
+  check('g2b. l\'action reste bloquée pendant la pause', (await action(pause)).block_reason === 'accroche_en_attente');
+  await q(`update campaigns set status = 'active' where id = $1`, [pause.campagne]);
+  await balayerAccroches(pool, boss);
+  a = await accroche(pause);
+  check('g3. à la reprise : horloge posée, pas d\'expiration immédiate', a.status === 'pending' && a.ecrivable_depuis !== null && Date.now() - a.ecrivable_depuis.getTime() < 120000, JSON.stringify({ s: a.status, e: a.ecrivable_depuis }));
+  check('g3b. à la reprise : enfilée', (await jobsAccroche(pause)).length === 1);
+  await q(`update campaigns set status = 'paused' where id = $1`, [pause.campagne]);
+  await balayerAccroches(pool, boss);
+  check('g4. repassée en pause : l\'horloge est remise à zéro', (await accroche(pause)).ecrivable_depuis === null);
+
+  const vieille = await monde('{{accroche_ia}}');
+  await pendingDepuis(vieille, 37);
+  await balayerAccroches(pool, boss);
+  const v = await accroche(vieille);
+  check('g5. écrivable depuis plus de 36 h : failed delai_depasse', v.status === 'failed' && v.error === 'delai_depasse', JSON.stringify({ s: v.status, e: v.error }));
+
+  console.log('\n# (h) jamais enfilée tant que non écrivable (inscription, suppression, post à relire)');
+  const arretee = await monde('{{accroche_ia}}', { enrollmentStatus: 'stopped' });
+  await pendingDepuis(arretee, 1, { ecrivable: false });
+  const supprime = await monde('{{accroche_ia}}');
+  await pendingDepuis(supprime, 1, { ecrivable: false });
+  const lk = (await q(`select linkedin_url from contacts where id = $1`, [supprime.contact])).rows[0].linkedin_url;
+  await q(`insert into suppressions (organization_id, scope, value, reason) values ($1, 'linkedin', $2, 'unsubscribe')`, [supprime.org, lk]);
+  const post = await monde('{{accroche_ia}}');
+  await pendingDepuis(post, 1, { ecrivable: false });
+  const source = (await q(`insert into sources (organization_id, name, provider_id) values ($1, 'S', 'test') returning id`, [post.org])).rows[0].id;
+  const lp = (await q(`insert into linkedin_posts (organization_id, post_key, url, subject, review_status, expires_at) values ($1, 'k1', 'https://exemple.invalid/p/1', 'Un sujet', 'pending', now() + interval '10 days') returning id`, [post.org])).rows[0].id;
+  const sig = (await q(`insert into signals (organization_id, source_id, external_id, kind, occurred_at, linkedin_post_id) values ($1, $2, 'e1', 'job_posting', now(), $3) returning id`, [post.org, source, lp])).rows[0].id;
+  await q(`update enrollments set signal_id = $2 where id = $1`, [post.enrollment, sig]);
+  await balayerAccroches(pool, boss);
+  check('h1. inscription arrêtée : pas enfilée', (await jobsAccroche(arretee)).length === 0 && (await accroche(arretee)).ecrivable_depuis === null);
+  check('h2. contact supprimé : pas enfilée', (await jobsAccroche(supprime)).length === 0);
+  check('h3. post à relire : pas enfilée, horloge arrêtée', (await jobsAccroche(post)).length === 0 && (await accroche(post)).ecrivable_depuis === null);
+  await q(`update linkedin_posts set review_status = 'approved' where id = $1`, [lp]);
+  await balayerAccroches(pool, boss);
+  check('h4. post relu : enfilée, horloge posée', (await jobsAccroche(post)).length === 1 && (await accroche(post)).ecrivable_depuis !== null);
+
+  console.log('\n# (i) une campagne dont seul l\'objet utilise la variable crée sa ligne');
+  const objet = await monde('Bonjour {{prenom}}', { objet: '{{accroche_ia}} : une question' });
+  await balayerAccroches(pool, boss);
+  check('i1. variable dans l\'objet seul : ligne créée', (await lignes(objet)) === 1);
+}
+
+await jouer(creation, delai, enfilage, ecriture, lendemain, isolation, ecrivabilite);
 await boss.stop({ graceful: false, timeout: 2000 }).catch(() => undefined);
 await pool.end();
 process.exit(failures === 0 ? 0 : 1);

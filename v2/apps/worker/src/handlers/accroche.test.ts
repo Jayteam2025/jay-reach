@@ -16,8 +16,8 @@ const JOB: JobAccroche = { organisationId: ORG, accrocheId: ACC };
 const CONTEXTE: ContexteEcriture = {
   statut: 'pending',
   creeeLe: new Date('2026-12-04T08:00:00Z'),
-  inscriptionActive: true,
-  supprime: false,
+  ecrivable: true,
+  tentatives: 0,
   campagneId: '44444444-4444-4444-8444-444444444444',
   enrollmentId: ENR,
   locale: 'fr',
@@ -44,7 +44,7 @@ function deps(surcharge: Partial<DependancesAccroche> = {}) {
   );
   const d: DependancesAccroche = {
     lireContexte: vi.fn(async () => CONTEXTE),
-    lireEtapes: vi.fn(async () => [{ position: 0, canal: 'email', corps: '{{accroche_ia}}\n\nBonne journée.' }]),
+    lireEtapes: vi.fn(async () => [{ position: 0, canal: 'email', corps: '{{accroche_ia}}\n\nBonne journée.', dansLeCorps: true }]),
     longueurSansAccroche: vi.fn(async () => 100),
     lireRegles: vi.fn(async () => ''),
     lireComptes: vi.fn(async () => []),
@@ -54,6 +54,7 @@ function deps(surcharge: Partial<DependancesAccroche> = {}) {
     alea: () => 0.9,
     compterTentative: vi.fn(async () => undefined),
     repousserAuLendemain: vi.fn(async () => undefined),
+    repousserDansMinutes: vi.fn(async () => undefined),
     terminerSansTexte: vi.fn(async () => undefined),
     ecrire: vi.fn(async () => undefined),
     relacher: vi.fn(async () => undefined),
@@ -93,21 +94,70 @@ describe('traiterEcritureAccroche', () => {
     }
   });
 
-  it('post du lead non relu : rien, le balayage reviendra', async () => {
-    const { d, complete } = deps({ lireContexte: vi.fn(async () => ({ ...CONTEXTE, post: { etat: 'a_relire' as const } })) });
-    expect(await traiterEcritureAccroche(d, JOB)).toEqual({ etat: 'rien', raison: 'post_a_relire' });
+  it('accroche non écrivable (campagne en pause, inscription inactive, suppression, post à relire) : rien, aucun crédit', async () => {
+    const { d, complete } = deps({ lireContexte: vi.fn(async () => ({ ...CONTEXTE, ecrivable: false })) });
+    expect(await traiterEcritureAccroche(d, JOB)).toEqual({ etat: 'rien', raison: 'non_ecrivable' });
+    expect(d.prendreCredit).not.toHaveBeenCalled();
     expect(complete).not.toHaveBeenCalled();
     expect(d.terminerSansTexte).not.toHaveBeenCalled();
+    expect(d.relacher).not.toHaveBeenCalled();
   });
 
-  it('inscription inactive ou contact supprimé : aucune dépense, la ligne reste pending', async () => {
-    for (const contexte of [{ ...CONTEXTE, inscriptionActive: false }, { ...CONTEXTE, supprime: true }]) {
-      const { d, complete } = deps({ lireContexte: vi.fn(async () => contexte) });
-      expect((await traiterEcritureAccroche(d, JOB)).etat).toBe('rien');
-      expect(d.prendreCredit).not.toHaveBeenCalled();
-      expect(complete).not.toHaveBeenCalled();
-      expect(d.terminerSansTexte).not.toHaveBeenCalled();
-    }
+  it('deux appels déjà faits : failed erreur_llm, relâche, sans crédit ni appel', async () => {
+    const { d, complete } = deps({ lireContexte: vi.fn(async () => ({ ...CONTEXTE, tentatives: 2 })) });
+    expect(await traiterEcritureAccroche(d, JOB)).toEqual({ etat: 'terminee', statut: 'failed', motif: 'erreur_llm' });
+    expect(d.prendreCredit).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+    expect(d.relacher).toHaveBeenCalledWith(ORG, ENR);
+  });
+
+  it('une tentative déjà faite : un seul appel de plus, puis json_invalide', async () => {
+    const complete = vi.fn(async () => ({ text: 'x', usage: { input_tokens: 1, output_tokens: 1 } }));
+    const { d } = deps({ lireContexte: vi.fn(async () => ({ ...CONTEXTE, tentatives: 1 })), modelePour: vi.fn(async () => ({ modele: 'm', complete })) });
+    expect(await traiterEcritureAccroche(d, JOB)).toEqual({ etat: 'terminee', statut: 'failed', motif: 'json_invalide' });
+    expect(complete).toHaveBeenCalledTimes(1);
+  });
+
+  it('complete qui lève une fois : reprise dans 30 minutes, pas d\'exception, tentative comptée', async () => {
+    const complete = vi.fn(async () => {
+      throw new Error('429');
+    });
+    const { d } = deps({ modelePour: vi.fn(async () => ({ modele: 'm', complete })) });
+    expect(await traiterEcritureAccroche(d, JOB)).toEqual({ etat: 'reportee' });
+    expect(d.repousserDansMinutes).toHaveBeenCalledWith(ORG, ACC, 30);
+    expect(d.compterTentative).toHaveBeenCalledTimes(1);
+    expect(d.terminerSansTexte).not.toHaveBeenCalled();
+    expect(d.relacher).not.toHaveBeenCalled();
+  });
+
+  it('complete qui lève à la seconde tentative : failed erreur_llm et relâche', async () => {
+    const complete = vi.fn(async () => {
+      throw new Error('500');
+    });
+    const { d } = deps({ lireContexte: vi.fn(async () => ({ ...CONTEXTE, tentatives: 1 })), modelePour: vi.fn(async () => ({ modele: 'm', complete })) });
+    expect(await traiterEcritureAccroche(d, JOB)).toEqual({ etat: 'terminee', statut: 'failed', motif: 'erreur_llm' });
+    expect(d.repousserDansMinutes).not.toHaveBeenCalled();
+    expect(d.relacher).toHaveBeenCalledWith(ORG, ENR);
+  });
+
+  it('plafond sous 40 caractères : guard_failed longueur, sans crédit ni appel', async () => {
+    const { d, complete } = deps({
+      lireEtapes: vi.fn(async () => [{ position: 0, canal: 'linkedin_invite', corps: '{{accroche_ia}}', dansLeCorps: true }]),
+      longueurSansAccroche: vi.fn(async () => 270),
+    });
+    expect(await traiterEcritureAccroche(d, JOB)).toEqual({ etat: 'terminee', statut: 'guard_failed', motif: 'longueur' });
+    expect(d.prendreCredit).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+    expect(d.relacher).toHaveBeenCalledTimes(1);
+  });
+
+  it('une variable seulement dans l\'objet n\'abaisse pas le plafond d\'une invitation', async () => {
+    const { d } = deps({
+      lireEtapes: vi.fn(async () => [{ position: 0, canal: 'linkedin_invite', corps: 'Bonjour', dansLeCorps: false }]),
+      longueurSansAccroche: vi.fn(async () => 270),
+    });
+    await traiterEcritureAccroche(d, JOB);
+    expect(d.longueurSansAccroche).not.toHaveBeenCalled();
   });
 
   it('crédit refusé repousse au lendemain sans tentative ni échec', async () => {
@@ -200,8 +250,8 @@ describe('traiterEcritureAccroche', () => {
     const invitation = deps({
       modelePour,
       lireEtapes: vi.fn(async () => [
-        { position: 0, canal: 'email', corps: '{{accroche_ia}}' },
-        { position: 1, canal: 'linkedin_invite', corps: '{{accroche_ia}} et la suite' },
+        { position: 0, canal: 'email', corps: '{{accroche_ia}}', dansLeCorps: true },
+        { position: 1, canal: 'linkedin_invite', corps: '{{accroche_ia}} et la suite', dansLeCorps: true },
       ]),
       longueurSansAccroche: vi.fn(async () => 200),
     });
@@ -218,8 +268,8 @@ describe('traiterEcritureAccroche', () => {
     const { d } = deps({
       modelePour: vi.fn(async () => ({ modele: 'm', complete })),
       lireEtapes: vi.fn(async () => [
-        { position: 1, canal: 'email', corps: 'PREMIERE {{accroche_ia}}' },
-        { position: 3, canal: 'email', corps: 'SECONDE {{accroche_ia}}' },
+        { position: 1, canal: 'email', corps: 'PREMIERE {{accroche_ia}}', dansLeCorps: true },
+        { position: 3, canal: 'email', corps: 'SECONDE {{accroche_ia}}', dansLeCorps: true },
       ]),
     });
     await traiterEcritureAccroche(d, JOB);

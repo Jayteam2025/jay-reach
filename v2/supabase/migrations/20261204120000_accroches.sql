@@ -24,6 +24,9 @@ create table public.accroches (
   -- Motif court : code de refus, de garde ou d'erreur.
   error text,
   next_attempt_at timestamptz,
+  -- Début de la période où la ligne est écrivable (inscription et campagne actives, pas de suppression, post relu).
+  -- La garde de 36 h compte depuis cet instant, pas depuis la création : une pause ne condamne personne.
+  ecrivable_depuis timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   written_at timestamptz

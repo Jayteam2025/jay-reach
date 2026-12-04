@@ -238,17 +238,51 @@ export async function lireExemplesPourConsigne(
 /** Motif POSIX d'une accroche dans un corps : même tolérance que `utiliseAccroche` (espaces, repli). */
 const MOTIF_ACCROCHE_SQL = '\\{\\{\\s*accroche_ia\\s*(\\|[^}]*)?\\}\\}';
 
-/** Délai au-delà duquel une accroche encore `pending` est abandonnée (spec précision 13 : plus de 24 h). */
+/** Suppression active couvrant le contact `c` (même règle que le tick, `hasActiveSuppression`). */
+const SQL_SUPPRESSION_ACTIVE = (contact: string, org: string): string => `exists (
+          select 1 from suppressions sp
+           where sp.organization_id = ${org}
+             and (sp.expires_at is null or sp.expires_at > now())
+             and (
+               (sp.scope = 'email' and sp.value = ${contact}.email) or
+               (sp.scope = 'linkedin' and app.url_linkedin_normalisee(sp.value) = app.url_linkedin_normalisee(${contact}.linkedin_url)) or
+               (sp.scope = 'account' and sp.value = ${contact}.account_id::text)
+             )
+        )`;
+
+/**
+ * « Écrivable » : le prédicat UNIQUE qui dit si une accroche `pending` peut être écrite maintenant. Inscription
+ * active, campagne active, aucune suppression active pour le contact, post du lead pas en attente de relecture.
+ * Réutilisé par l'enfilage, l'horloge de 36 h et le contexte de l'écriture : trois lectures du même critère ne
+ * peuvent pas diverger. `alias` est celui de la table `accroches` dans la requête appelante.
+ */
+export function sqlEcrivable(alias: string): string {
+  return `exists (
+    select 1
+      from enrollments e_w
+      join campaigns camp_w on camp_w.id = e_w.campaign_id and camp_w.organization_id = e_w.organization_id
+      join contacts c_w on c_w.id = e_w.contact_id and c_w.organization_id = e_w.organization_id
+      left join signals sig_w on sig_w.id = e_w.signal_id and sig_w.organization_id = e_w.organization_id
+      left join linkedin_posts lp_w on lp_w.id = sig_w.linkedin_post_id and lp_w.organization_id = e_w.organization_id
+     where e_w.id = ${alias}.enrollment_id and e_w.organization_id = ${alias}.organization_id
+       and e_w.status = 'active' and camp_w.status = 'active'
+       and (lp_w.id is null or lp_w.review_status = 'approved')
+       and not ${SQL_SUPPRESSION_ACTIVE('c_w', `${alias}.organization_id`)}
+  )`;
+}
+
+/** Délai d'écrivabilité au-delà duquel une accroche encore `pending` est abandonnée (spec précision 13 : plus de 24 h). */
 export const DELAI_MAX_ACCROCHE_HEURES = 36;
 
 /** Tout ce que l'écriture d'UNE accroche lit sur le lead, en une requête. */
 export interface ContexteEcriture {
   readonly statut: StatutAccroche;
   readonly creeeLe: Date;
-  readonly inscriptionActive: boolean;
+  /** `sqlEcrivable` : inscription et campagne actives, pas de suppression, post relu. Sinon on ne dépense rien. */
+  readonly ecrivable: boolean;
+  /** Appels au modèle déjà faits pour cette accroche, toutes exécutions confondues (2 au plus). */
+  readonly tentatives: number;
   readonly enrollmentId: string;
-  /** Une suppression active couvre le contact (même règle que le tick) : on ne dépense rien pour lui. */
-  readonly supprime: boolean;
   readonly campagneId: string;
   readonly locale: string | null;
   readonly nomOrganisation: string;
@@ -265,10 +299,10 @@ export interface ContexteEcriture {
 interface LigneContexte {
   status: StatutAccroche;
   created_at: Date;
-  enrollment_status: string;
+  ecrivable: boolean;
+  attempts: number;
   enrollment_id: string;
   campaign_id: string;
-  supprime: boolean;
   locale: string | null;
   org_name: string;
   first_name: string | null;
@@ -291,23 +325,13 @@ export async function lireContexteEcriture(
   accrocheId: string,
 ): Promise<ContexteEcriture | null> {
   const res = await ex.query<LigneContexte>(
-    `select acc.status, acc.created_at, e.status::text as enrollment_status, acc.enrollment_id,
+    `select acc.status, acc.created_at, acc.attempts, acc.enrollment_id, ${sqlEcrivable('acc')} as ecrivable,
             e.campaign_id, org.name as org_name,
             c.locale, c.first_name, c.job_title,
             a.name as company_name, a.taille_tranche_min as taille_min, a.taille_tranche_max as taille_max,
             sig.kind::text as signal_kind, sig.title as signal_title,
             to_char(sig.occurred_at, 'YYYY-MM-DD') as signal_date,
-            lp.id as post_id, lp.review_status, lp.subject as post_subject, lp.author_display_name as post_author,
-            exists (
-              select 1 from suppressions sp
-               where sp.organization_id = $1
-                 and (sp.expires_at is null or sp.expires_at > now())
-                 and (
-                   (sp.scope = 'email' and sp.value = c.email) or
-                   (sp.scope = 'linkedin' and app.url_linkedin_normalisee(sp.value) = app.url_linkedin_normalisee(c.linkedin_url)) or
-                   (sp.scope = 'account' and sp.value = c.account_id::text)
-                 )
-            ) as supprime
+            lp.id as post_id, lp.review_status, lp.subject as post_subject, lp.author_display_name as post_author
        from accroches acc /* jr:accroche_contexte */
        join enrollments e on e.id = acc.enrollment_id and e.organization_id = acc.organization_id
        join organizations org on org.id = acc.organization_id
@@ -332,9 +356,9 @@ export async function lireContexteEcriture(
   return {
     statut: l.status,
     creeeLe: l.created_at,
-    inscriptionActive: l.enrollment_status === 'active',
+    ecrivable: l.ecrivable,
+    tentatives: l.attempts,
     enrollmentId: l.enrollment_id,
-    supprime: l.supprime,
     campagneId: l.campaign_id,
     locale: l.locale,
     nomOrganisation: l.org_name,
@@ -353,10 +377,12 @@ export interface EtapeAvecAccroche {
   readonly position: number;
   readonly canal: string;
   readonly corps: string;
+  /** La variable est dans le corps (pas seulement dans l'objet) : seul ce cas pèse sur le plafond d'une invitation. */
+  readonly dansLeCorps: boolean;
 }
 
 /**
- * Les étapes qui utilisent la variable, par position croissante. Variante de langue : même règle que
+ * Les étapes qui utilisent la variable (corps OU objet), par position croissante. Variante de langue : même règle que
  * `resolveTemplate` du worker (version active de la locale du contact ; sans locale, la dernière active).
  * Une étape sans variante pour la langue n'apparaît pas : le tick la bloque `missing_locale`.
  */
@@ -366,12 +392,12 @@ export async function lireEtapesAvecAccroche(
   campagneId: string,
   locale: string | null,
 ): Promise<EtapeAvecAccroche[]> {
-  const res = await ex.query<{ position: number; channel: string; body: string }>(
-    `select s.position, s.channel::text as channel, t.body /* jr:accroche_etapes */
+  const res = await ex.query<{ position: number; channel: string; body: string; subject: string | null }>(
+    `select s.position, s.channel::text as channel, t.body, t.subject /* jr:accroche_etapes */
        from sequence_steps s
        join campaigns camp on camp.id = s.campaign_id and camp.organization_id = $1
        join lateral (
-         select t.body from message_templates t
+         select t.body, t.subject from message_templates t
           where t.organization_id = $1
             and (t.id = s.template_parent_id or t.parent_id = s.template_parent_id)
             and t.is_active
@@ -382,7 +408,9 @@ export async function lireEtapesAvecAccroche(
       order by s.position`,
     [organisationId, campagneId, locale],
   );
-  return res.rows.filter((r) => utiliseAccroche(r.body)).map((r) => ({ position: r.position, canal: r.channel, corps: r.body }));
+  return res.rows
+    .filter((r) => utiliseAccroche(r.body) || utiliseAccroche(r.subject ?? ''))
+    .map((r) => ({ position: r.position, canal: r.channel, corps: r.body, dansLeCorps: utiliseAccroche(r.body) }));
 }
 
 /** Les règles de style de l'opérateur (texte libre, vide par défaut). */
@@ -412,6 +440,20 @@ export async function repousserAccrocheAuLendemain(ex: Executeur, organisationId
         set next_attempt_at = (((now() at time zone $3)::date + 1)::timestamp at time zone $3), updated_at = now()
       where id = $2 and organization_id = $1 and status = 'pending'`,
     [organisationId, accrocheId, fuseau],
+  );
+}
+
+/** Erreur technique du modèle : nouvel essai dans `minutes`, sans rien dire d'autre (la tentative est déjà comptée). */
+export async function repousserAccrocheDansMinutes(
+  ex: Executeur,
+  organisationId: string,
+  accrocheId: string,
+  minutes: number,
+): Promise<void> {
+  await ex.query(
+    `update accroches set next_attempt_at = now() + make_interval(mins => $3), updated_at = now() /* jr:accroche_repousser_minutes */
+      where id = $2 and organization_id = $1 and status = 'pending'`,
+    [organisationId, accrocheId, minutes],
   );
 }
 
@@ -474,7 +516,7 @@ export async function creerAccrochesManquantes(ex: Executeur): Promise<number> {
             join message_templates t on t.organization_id = e.organization_id
                                     and (t.id = s.template_parent_id or t.parent_id = s.template_parent_id)
            where s.campaign_id = e.campaign_id and t.is_active
-             and t.body ~* '${MOTIF_ACCROCHE_SQL}'
+             and (t.body ~* '${MOTIF_ACCROCHE_SQL}' or coalesce(t.subject, '') ~* '${MOTIF_ACCROCHE_SQL}')
         )
         and not exists (
           select 1 from suppressions sp
@@ -491,11 +533,12 @@ export async function creerAccrochesManquantes(ex: Executeur): Promise<number> {
   return res.rowCount ?? 0;
 }
 
-/** Les accroches `pending` à enfiler : dont l'heure d'essai est passée ou absente. */
+/** Les accroches `pending` à enfiler : écrivables (le reste ne dépense rien et encombrerait la file) et dont l'heure d'essai est passée ou absente. */
 export async function lireAccrochesAEnfiler(ex: Executeur): Promise<{ id: string; organisationId: string }[]> {
   const res = await ex.query<{ id: string; organization_id: string }>(
     `select id, organization_id from accroches /* jr:accroche_a_enfiler */
       where status = 'pending' and (next_attempt_at is null or next_attempt_at <= now())
+        and ${sqlEcrivable('accroches')}
       order by created_at asc
       limit 500`,
   );
@@ -503,14 +546,31 @@ export async function lireAccrochesAEnfiler(ex: Executeur): Promise<{ id: string
 }
 
 /**
- * Garde de temps : une accroche `pending` créée il y a plus de `DELAI_MAX_ACCROCHE_HEURES` h passe `failed`
- * (`delai_depasse`). Rend les inscriptions concernées : l'appelant relâche leurs actions bloquées.
+ * Tient `ecrivable_depuis` à jour : posée (`now()`) sur les `pending` écrivables où elle est nulle, remise à nul sur
+ * les `pending` qui ne le sont plus. `updated_at` ne bouge que si la valeur change. Rend le nombre de lignes touchées.
+ */
+export async function majHorlogeEcrivable(ex: Executeur): Promise<number> {
+  const pose = await ex.query(
+    `update accroches set ecrivable_depuis = now(), updated_at = now() /* jr:accroche_horloge_pose */
+      where status = 'pending' and ecrivable_depuis is null and ${sqlEcrivable('accroches')}`,
+  );
+  const retire = await ex.query(
+    `update accroches set ecrivable_depuis = null, updated_at = now() /* jr:accroche_horloge_retire */
+      where status = 'pending' and ecrivable_depuis is not null and not ${sqlEcrivable('accroches')}`,
+  );
+  return (pose.rowCount ?? 0) + (retire.rowCount ?? 0);
+}
+
+/**
+ * Garde de temps : une accroche `pending` écrivable depuis plus de `DELAI_MAX_ACCROCHE_HEURES` h passe `failed`
+ * (`delai_depasse`). L'horloge (`ecrivable_depuis`) ne tourne que pendant l'écrivabilité : une pause de campagne
+ * ne condamne personne, et à la reprise le délai repart de zéro. Rend les inscriptions concernées : l'appelant relâche leurs actions bloquées.
  */
 export async function expirerAccrochesEnAttente(ex: Executeur): Promise<{ organisationId: string; enrollmentId: string }[]> {
   const res = await ex.query<{ organization_id: string; enrollment_id: string }>(
     `update accroches /* jr:accroche_expirer */
         set status = 'failed', error = 'delai_depasse', next_attempt_at = null, updated_at = now()
-      where status = 'pending' and created_at < now() - make_interval(hours => $1)
+      where status = 'pending' and ecrivable_depuis < now() - make_interval(hours => $1)
       returning organization_id, enrollment_id`,
     [DELAI_MAX_ACCROCHE_HEURES],
   );

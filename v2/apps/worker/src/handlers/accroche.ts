@@ -32,11 +32,13 @@ import {
   lireEtapesAvecAccroche,
   lireExemplesPourConsigne,
   lireReglesDeTon,
+  majHorlogeEcrivable,
   organisationsAvecAccroches,
   relacherActionsEnAttenteDAccroche,
   relacherAttentesResolues,
   renderTemplate,
   repousserAccrocheAuLendemain,
+  repousserAccrocheDansMinutes,
   resolveScoringModel,
   selectionnerExemplesAppris,
   tauxMesures,
@@ -64,11 +66,16 @@ export type JobAccroche = z.infer<typeof schemaJobAccroche>;
 export const PLAFOND_ACCROCHE_DEFAUT = 280;
 /** Une invitation LinkedIn tient toute la note en 300 caractères. */
 export const PLAFOND_INVITATION = 300;
+/** Appels au modèle au plus par accroche, cumulés sur toutes les exécutions (spec). */
 const TENTATIVES_LLM_MAX = 2;
+/** Un appel qui a levé une erreur technique est retenté dans ce délai, jamais en boucle. */
+const REPRISE_ERREUR_LLM_MINUTES = 30;
+/** Sous ce plafond, une accroche ne tient pas : l'échec de longueur est certain, on ne dépense rien. */
+const PLAFOND_MIN_ACCROCHE = 40;
 const LANGUES = ['fr', 'en', 'nl'] as const;
 
 export type IssueEcriture =
-  | { readonly etat: 'rien'; readonly raison: 'absente' | 'pas_pending' | 'inscription_inactive' | 'supprime' | 'post_a_relire' | 'sans_modele' }
+  | { readonly etat: 'rien'; readonly raison: 'absente' | 'pas_pending' | 'non_ecrivable' | 'sans_modele' }
   | { readonly etat: 'reportee' }
   | { readonly etat: 'terminee'; readonly statut: 'written' | 'refused' | 'guard_failed' | 'failed'; readonly motif: string | null };
 
@@ -94,6 +101,7 @@ export interface DependancesAccroche {
   alea(): number;
   compterTentative(organisationId: string, accrocheId: string): Promise<void>;
   repousserAuLendemain(organisationId: string, accrocheId: string): Promise<void>;
+  repousserDansMinutes(organisationId: string, accrocheId: string, minutes: number): Promise<void>;
   terminerSansTexte(
     organisationId: string,
     accrocheId: string,
@@ -141,7 +149,7 @@ function langueDe(locale: string | null): 'fr' | 'en' | 'nl' {
 async function plafondPour(d: DependancesAccroche, org: string, enrollmentId: string, etapes: EtapeAvecAccroche[]): Promise<number> {
   const plafonds = await Promise.all(
     etapes.map(async (e) =>
-      e.canal === 'linkedin_invite'
+      e.canal === 'linkedin_invite' && e.dansLeCorps
         ? PLAFOND_INVITATION - (await d.longueurSansAccroche(org, enrollmentId, e.corps))
         : PLAFOND_ACCROCHE_DEFAUT,
     ),
@@ -155,11 +163,9 @@ export async function traiterEcritureAccroche(d: DependancesAccroche, job: JobAc
   const ctx = await d.lireContexte(org, job.accrocheId);
   if (!ctx) return { etat: 'rien', raison: 'absente' };
   if (ctx.statut !== 'pending') return { etat: 'rien', raison: 'pas_pending' };
-  // Rien n'est dépensé pour qui ne partira pas : la ligne reste `pending`, la garde de temps la clôt.
-  if (!ctx.inscriptionActive) return { etat: 'rien', raison: 'inscription_inactive' };
-  if (ctx.supprime) return { etat: 'rien', raison: 'supprime' };
-  // Un post pas encore relu : l'angle `post_reagi` n'est pas permis et la relecture est humaine ; le balayage reviendra.
-  if (ctx.post.etat === 'a_relire') return { etat: 'rien', raison: 'post_a_relire' };
+  // Rien n'est dépensé pour qui ne partira pas (inscription ou campagne inactive, suppression, post pas encore relu) :
+  // la ligne reste `pending`, son horloge de 36 h est arrêtée, le balayage reviendra.
+  if (!ctx.ecrivable) return { etat: 'rien', raison: 'non_ecrivable' };
 
   const etapes = await d.lireEtapes(org, ctx.campagneId, ctx.locale);
   const premiere = etapes[0];
@@ -175,6 +181,9 @@ export async function traiterEcritureAccroche(d: DependancesAccroche, job: JobAc
     return { etat: 'terminee', statut, motif };
   };
 
+  // Deux appels au plus par accroche, toutes exécutions confondues : au-delà, rien n'est dépensé.
+  if (ctx.tentatives >= TENTATIVES_LLM_MAX) return terminer('failed', 'erreur_llm');
+
   const llm = await d.modelePour(org);
   if (!llm) return terminer('failed', 'sans_cle');
 
@@ -186,6 +195,7 @@ export async function traiterEcritureAccroche(d: DependancesAccroche, job: JobAc
     d.lireExemples(org, famille),
     plafondPour(d, org, ctx.enrollmentId, etapes),
   ]);
+  if (plafond < PLAFOND_MIN_ACCROCHE) return terminer('guard_failed', 'longueur', { famille, angle: null, model: null });
   const angleImpose = choisirAngleImpose(d.alea, anglesPermis(entrees), comptes, famille);
   const consigne = construireConsigne({
     entrees,
@@ -200,14 +210,24 @@ export async function traiterEcritureAccroche(d: DependancesAccroche, job: JobAc
   });
 
   let user = consigne.user;
-  for (let tentative = 1; tentative <= TENTATIVES_LLM_MAX; tentative += 1) {
+  for (let faites = ctx.tentatives; faites < TENTATIVES_LLM_MAX; faites += 1) {
     // Un crédit par appel. Refusé : ni tentative ni échec, l'écriture repart demain.
     if (!(await d.prendreCredit(org))) {
       await d.repousserAuLendemain(org, job.accrocheId);
       return { etat: 'reportee' };
     }
     await d.compterTentative(org, job.accrocheId);
-    const reponse = await llm.complete({ tier: 'smart', system: consigne.system, user, jsonMode: true });
+    let reponse: Awaited<ReturnType<ModeleLLM['complete']>>;
+    try {
+      reponse = await llm.complete({ tier: 'smart', system: consigne.system, user, jsonMode: true });
+    } catch (err) {
+      // Erreur technique (clé révoquée, 429, 5xx) : l'appel a eu lieu, il est compté et son crédit n'est pas rendu.
+      // Jamais relancée à pg-boss ni au balayage : un essai de plus dans 30 minutes, puis `erreur_llm`.
+      console.error(`[accroche] appel au modèle en échec (${err instanceof Error ? err.name : 'erreur'})`);
+      if (faites + 1 >= TENTATIVES_LLM_MAX) return terminer('failed', 'erreur_llm', { famille, angle: angleImpose, model: llm.modele });
+      await d.repousserDansMinutes(org, job.accrocheId, REPRISE_ERREUR_LLM_MINUTES);
+      return { etat: 'reportee' };
+    }
     const analyse = analyserSortie(reponse.text);
     if (!analyse.ok) {
       user = `${consigne.user}\n\nTa réponse précédente a été rejetée : ${analyse.erreur}\nCorrige et réponds uniquement par l'objet JSON demandé.`;
@@ -263,6 +283,7 @@ export function dependancesAccrocheReelles(pool: Pool, encryptionKey?: string): 
     alea: Math.random,
     compterTentative: (org, id) => compterTentativeAccroche(pool, org, id),
     repousserAuLendemain: (org, id) => repousserAccrocheAuLendemain(pool, org, id),
+    repousserDansMinutes: (org, id, minutes) => repousserAccrocheDansMinutes(pool, org, id, minutes),
     terminerSansTexte: async (org, id, statut, motif, extra) => {
       await terminerAccrocheSansTexte(pool, org, id, statut, motif, extra);
     },
@@ -299,13 +320,14 @@ export async function balayerAccroches(pool: Pool, boss: PgBoss): Promise<BilanB
   await etape('creation', async () => {
     bilan.creees = await creerAccrochesManquantes(pool);
   });
+  // L'horloge de 36 h ne tourne que pendant que l'accroche est écrivable : posée ici, avant la garde.
+  await etape('horloge', async () => {
+    await majHorlogeEcrivable(pool);
+  });
   // Les expirées AVANT l'enfilage : une accroche abandonnée ne doit pas repartir en file.
   await etape('delai', async () => {
-    const expirees = await expirerAccrochesEnAttente(pool);
-    bilan.expirees = expirees.length;
-    for (const { organisationId, enrollmentId } of expirees) {
-      await relacherActionsEnAttenteDAccroche(pool, organisationId, enrollmentId);
-    }
+    // Pas de relâche ici : l'étape « relache » ci-dessous ferme toute action dont l'accroche n'est plus `pending`.
+    bilan.expirees = (await expirerAccrochesEnAttente(pool)).length;
   });
   await etape('enfilage', async () => {
     for (const { id, organisationId } of await lireAccrochesAEnfiler(pool)) {
