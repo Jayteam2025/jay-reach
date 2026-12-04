@@ -81,7 +81,7 @@ restée `accroche_en_attente` dont l'accroche n'est plus `pending`, pour la cour
   40 caractères (300 moins le modèle rendu sans l'accroche, pour une invitation LinkedIn) : `guard_failed` (`longueur`), sans appel ;
 - **crédit à part** : chaque appel au modèle prend une unité du crédit du jour `anthropic_accroche`, au plafond réglable `accroches_par_jour`
   (50 par défaut, `ACCROCHE_DAILY_CAP`, réglable par organisation, jour et remise à zéro au fuseau de l'organisation). La notation et la
-  fiche de post gardent `anthropic` et `scoring_par_jour` : l'un n'épuise pas l'autre. Crédit épuisé : l'accroche est reportée au
+  fiche de post gardent `anthropic` et `scoring_par_jour` : l'un n'épuise pas l'autre. Elle se règle et se lit dans Réglages › Plafonds (« Accroches par jour »), et l'écran Aujourd'hui signale un plafond à zéro. Crédit épuisé : l'accroche est reportée au
   début du lendemain, sans appel, sans tentative comptée ;
 - deux appels au modèle au plus par accroche, toutes exécutions confondues ; un JSON invalide compte comme une tentative, et la
   seconde reçoit l'erreur exacte de la première ;

@@ -413,6 +413,11 @@ describe('lireAujourdhui', () => {
       const scoring = await lireAujourdhui(faux({ 'from organization_settings': [{ key: 'scoring_par_jour', value: 0 }] }));
       expect(types(scoring)).toContain('plafond_a_zero');
 
+      const accroches = await lireAujourdhui(faux({ 'from organization_settings': [{ key: 'accroches_par_jour', value: 0 }] }));
+      const alerteAccroches = accroches.alertes.find((al) => al.type === 'plafond_a_zero');
+      expect(alerteAccroches?.lien).toBe('/settings/limits');
+      expect(alerteAccroches?.texte).not.toContain('accroches_par_jour');
+
       // Zéro par défaut, jamais une panne.
       const relecture = await lireAujourdhui(faux({ 'from organization_settings': [{ key: 'relecture_premiers_envois_defaut', value: 0 }] }));
       expect(types(relecture)).not.toContain('plafond_a_zero');

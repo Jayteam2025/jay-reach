@@ -1417,6 +1417,7 @@
         "title": "Consommation du jour",
         "scoring": "Scorings (Anthropic)",
         "enrichissement": "Enrichissements demandés (FullEnrich)",
+        "accroches": "Accroches écrites (Anthropic)",
         "envois": "Envois",
         "aide": "Les compteurs se remettent à zéro à minuit, heure de l'organisation ({fuseau}), envois compris. Un plafond atteint met la tâche en attente jusqu'au lendemain, rien n'est perdu.",
         "valeur": "{etat, select, pause {{utilise} · plafond à 0 (en pause)} sansLimite {{utilise} · aucune limite réglée} other {{utilise} / {plafond}}}"
@@ -1455,6 +1456,10 @@
         "enrichissementsParJour": {
           "nom": "Enrichissements par jour",
           "description": "crédits FullEnrich pour trouver des emails"
+        },
+        "accrochesParJour": {
+          "nom": "Accroches par jour",
+          "description": "appels au modèle pour écrire les accroches, à part de la notation"
         },
         "linkedinPostsParJour": {
           "nom": "Posts LinkedIn par jour",

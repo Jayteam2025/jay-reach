@@ -120,6 +120,22 @@ describe('plafonds', () => {
     expect(sqlEnvois).toMatch(/channel = 'email'/);
   });
 
+  it('mesure la consommation du jour des accroches sur leur propre provider, avec leur plafond (50 par défaut)', async () => {
+    const ctx = faux({
+      'from organization_settings': [],
+      accroches_today: [{ n: 7 }],
+      scored_today: [{ n: 100 }],
+      'from actions': [{ n: 0 }],
+      'from senders': [{ plafond: 90 }],
+    });
+    const c = await lireConsommationDuJour(ctx);
+    expect(c.accroches).toEqual({ utilise: 7, plafond: 50 });
+    expect(c.scoring.utilise).toBe(100);
+    const appels = (ctx.ex.query as unknown as ReturnType<typeof vi.fn>).mock.calls as unknown[][];
+    const sql = appels.map((call) => String(call[0])).find((x) => /accroches_today/.test(x));
+    expect(sql).toMatch(/provider_id = 'anthropic_accroche'/);
+  });
+
   it('la borne de la jauge d’envois revient en timestamptz avant comparaison (I5, revue finale) : le second `at time zone` manquait, la borne retombait sur minuit UTC', async () => {
     const ctx = faux({
       'from organization_settings': [],

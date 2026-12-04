@@ -27,6 +27,7 @@ Versionnement sémantique.
   À traiter ; marquer un fil intéressé pose un drapeau qui le garde visible sous Intéressés sans l'y enfermer.
 
 ### Ajouté
+- **Jay Reach est en français seul : en et nl se replient sur fr** (fusion profonde des catalogues dans `apps/web/lib/messages-repli.ts`) ; le test de parité n'exige plus que en/nl couvrent fr, il garde « aucune clé hors fr » et les variables ICU identiques.
 - **Une accroche écrite par l'IA, dans le ton de l'opérateur, pour chaque personne : la variable `{{accroche_ia}}`.** L'opérateur la
   place où il veut dans un modèle d'étape (sauf courrier). L'IA choisit l'angle (post réagi, titre, nomination, offre d'emploi,
   entreprise) à partir des seules données déjà en base, écrit une phrase par inscription, et une garde automatique rejette toute
@@ -36,7 +37,7 @@ Versionnement sémantique.
   exemples appris des réponses obtenues, et affiche les envois et réponses par angle (« pas encore mesuré » sous 30 envois). La
   fiche contact montre l'accroche, son angle et le motif d'un refus. Une campagne qui n'utilise pas la variable ne change pas.
   La commande `jay-reach accroche essai` écrit des accroches sans rien enregistrer ni envoyer (elle consomme le crédit du jour des accroches), pour juger la garde et le ton avant activation ; son option `--campagne` la limite à une campagne, même en brouillon ou en pause.
-  Les accroches ont leur propre crédit du jour, `accroches_par_jour` (50 par défaut, réglable par organisation) : la notation, qui épuise déjà
+  Les accroches ont leur propre crédit du jour, `accroches_par_jour` (50 par défaut, réglable par organisation, ligne « Accroches par jour » dans Réglages › Plafonds avec sa consommation du jour, et avertissement sur « Aujourd'hui » quand il est à zéro) : la notation, qui épuise déjà
   `scoring_par_jour` chaque jour, ne les prive plus de modèle. Au plus 10 exemples de l'opérateur (les plus récents actifs) sont injectés dans la consigne.
   Une campagne qui utilise la variable compte comme une campagne qui nomme un post : la fiche du post se relit avant toute écriture
   ou dépense. Une action bloquée faute d'accroche (refusée, rejetée par la garde ou en échec) se retouche depuis la File du jour

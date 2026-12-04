@@ -754,7 +754,7 @@ export async function lirePlafondEnvois(ctx: Contexte): Promise<number | null> {
 export async function lireConsommationDuJour(
   ctx: Contexte,
   reglages?: Awaited<ReturnType<typeof lireReglages>>,
-): Promise<{ scoring: Jauge; enrichissement: Jauge; envois: JaugeEnvois }> {
+): Promise<{ scoring: Jauge; enrichissement: Jauge; accroches: Jauge; envois: JaugeEnvois }> {
   const reglagesResolus = reglages ?? (await lireReglages(ctx));
   const fuseau = String(reglagesResolus.fuseau);
   // Même clé de jour que le worker (`app.consume_provider_credit`, appelé avec
@@ -776,6 +776,13 @@ export async function lireConsommationDuJour(
       where organization_id = $1 and provider_id = 'fullenrich' and usage_date = $2::date`,
     [ctx.organisationId, jour],
   );
+  // Les accroches IA ont leur propre crédit du jour, distinct de `anthropic` (la notation).
+  const accrochesRes = await ctx.ex.query<{ n: number }>(
+    `select coalesce(used, 0)::int as n /* accroches_today */
+       from provider_daily_usage
+      where organization_id = $1 and provider_id = 'anthropic_accroche' and usage_date = $2::date`,
+    [ctx.organisationId, jour],
+  );
   // Même fragment que le menu (`lireResumeCoquille`, `aujourdhui.ts`) : sans
   // définition partagée, les deux écrans ont déjà affiché deux nombres
   // différents pour « envois du jour ».
@@ -792,6 +799,7 @@ export async function lireConsommationDuJour(
     // (`credentials.config.daily_cap`, cf. `lireReglages`) — même valeur que
     // `plafondEnrichissementDuJour(ctx)`, sans le relire.
     enrichissement: { utilise: enrichRes.rows[0]?.n ?? 0, plafond: Number(reglagesResolus.enrichissements_par_jour) },
+    accroches: { utilise: accrochesRes.rows[0]?.n ?? 0, plafond: Number(reglagesResolus.accroches_par_jour) },
     envois: { utilise: envoisUtiliseRes.rows[0]?.n ?? 0, plafond: await lirePlafondEnvois(ctx) },
   };
 }
