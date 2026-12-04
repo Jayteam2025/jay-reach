@@ -20,7 +20,8 @@ import {
   registerQueues,
   lireValeursContact,
   renderTemplate,
-  accrocheEnAttentePour,
+  etatAccrochePour,
+  rendreCorpsDeLEtape,
   relacherActionsEnAttenteDAccroche,
   relacherAttentesResolues,
 } from './_accroche-tick-bundle.mjs';
@@ -145,7 +146,13 @@ async function campagneSansLaVariable() {
   const a = await action(m);
   check('d. aucune ligne accroche créée', (await lignes(m)) === 0);
   check('d. l\'action part normalement (scheduled, sans motif)', a?.status === 'scheduled' && a?.block_reason === null, JSON.stringify(a));
-  check('d. accrocheEnAttentePour ne lit ni n\'écrit rien', (await accrocheEnAttentePour(pool, m.org, m.enrollment, 'Bonjour {{prenom}}')) === false && (await lignes(m)) === 0);
+  const ligne = await chargerLigneInscription(pool, m.enrollment);
+  const rendu = await rendreCorpsDeLEtape(pool, ligne, m.gabarit);
+  check('d. le rendu d\'un corps sans la variable ne lit ni n\'écrit rien', rendu.accrocheEnAttente === false && rendu.texte === 'Bonjour Test' && (await lignes(m)) === 0, JSON.stringify(rendu));
+  const etat = await etatAccrochePour(pool, m.org, m.enrollment);
+  check('d. etatAccrochePour crée la ligne pending, une seule fois', etat?.statut === 'pending' && etat.texte === null && (await etatAccrochePour(pool, m.org, m.enrollment))?.statut === 'pending' && (await lignes(m)) === 1, JSON.stringify(etat));
+  const autreOrg = await monde('x');
+  check('d. etatAccrochePour filtre l\'organisation (inscription d\'une autre org : null, rien créé)', (await etatAccrochePour(pool, autreOrg.org, m.enrollment)) === null);
 }
 
 async function relachePostPuisAccroche() {
@@ -164,6 +171,32 @@ async function relachePostPuisAccroche() {
   check('e. le départ rebloque accroche_en_attente, jamais missing_variable',
     a?.status === 'blocked' && a?.block_reason === 'accroche_en_attente', JSON.stringify(a));
   check('e. rien n\'est enfilé', (await jobsDispatch(m)).length === 0);
+}
+
+async function ligneChargeePerimee() {
+  console.log('\n# (g) ligne chargée avec accroche pending, passée written avant le rendu : part avec le texte frais');
+  const m = await monde('{{accroche_ia}} Bonjour {{prenom}}');
+  await tickDueEnrollments(pool, new Date());
+  const perimee = await chargerLigneInscription(pool, m.enrollment);
+  check('g. la ligne chargée ne porte pas l\'accroche (pending)', perimee.accroche_text === null);
+  await etatAccroche(m, 'written', TEXTE);
+  const rendu = await rendreCorpsDeLEtape(pool, perimee, m.gabarit);
+  check('g. le rendu lit l\'état frais : texte injecté, rien de manquant, pas d\'attente',
+    rendu.texte === `${TEXTE} Bonjour Test` && rendu.variablesManquantes.length === 0 && rendu.accrocheEnAttente === false, JSON.stringify(rendu));
+  // Le même scénario de bout en bout : l'action retenue est relâchée puis rejouée, elle part avec le texte.
+  await relacherActionsEnAttenteDAccroche(pool, m.org, m.enrollment);
+  await vieillir(m);
+  await rejouerActionsLinkedInEnAttente({ pool, boss });
+  const jobs = await jobsDispatch(m);
+  check('g. l\'action est enfilée avec l\'accroche, jamais missing_variable',
+    jobs.length === 1 && jobs[0]?.linkedin?.messageBody === `${TEXTE} Bonjour Test` && (await action(m)).block_reason === null, JSON.stringify(jobs));
+  // Et l'inverse : accroche écrite puis passée failed avant le rendu, sur une ligne chargée écrite : missing_variable nommée.
+  const n = await monde('{{accroche_ia}} Bonjour');
+  await q(`insert into accroches (organization_id, enrollment_id, contact_id, campaign_id, status, text) values ($1,$2,$3,$4,'written',$5)`, [n.org, n.enrollment, n.contact, n.campagne, TEXTE]);
+  const lue = await chargerLigneInscription(pool, n.enrollment);
+  await etatAccroche(n, 'failed', null);
+  const r2 = await rendreCorpsDeLEtape(pool, lue, n.gabarit);
+  check('g2. écrite au chargement puis failed : le rendu ne réutilise pas le texte périmé', r2.variablesManquantes.includes('accroche_ia') && r2.accrocheEnAttente === false, JSON.stringify(r2));
 }
 
 async function balayageDesAttentesResolues() {
@@ -214,7 +247,7 @@ async function balayageDesAttentesResolues() {
   check('f6. la relâche par inscription filtre l\'organisation', touches === 0 && (await action(g)).status === 'blocked', String(touches));
 }
 
-await jouer(blocageEtRelache, accrocheEnEchec, campagneSansLaVariable, relachePostPuisAccroche, balayageDesAttentesResolues);
+await jouer(blocageEtRelache, accrocheEnEchec, campagneSansLaVariable, relachePostPuisAccroche, ligneChargeePerimee, balayageDesAttentesResolues);
 await boss.stop({ graceful: false, timeout: 2000 }).catch(() => undefined);
 await pool.end();
 process.exit(failures === 0 ? 0 : 1);

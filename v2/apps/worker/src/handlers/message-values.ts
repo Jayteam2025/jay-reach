@@ -7,7 +7,13 @@
  * rendu depuis le tick jusqu'à la file de dispatch.
  */
 import type { Pool } from 'pg';
-import { accrocheEnAttentePour, construireValeursContact, renderTemplate } from '@jay-reach/core';
+import {
+  construireValeursContact,
+  etatAccrochePour,
+  renderTemplate,
+  texteAccrocheEcrite,
+  utiliseAccroche,
+} from '@jay-reach/core';
 import { emailGateAllows, type GateDecision, type GateInput } from '@jay-reach/providers/email-validation';
 import { domainOf, loadDomainPatterns, type DomainPattern } from '../domain-patterns.js';
 import type { EmailStatus } from '../enrichment-persist.js';
@@ -228,8 +234,13 @@ export async function rendreCorpsDeLEtape(
   const resolu = await resolveTemplate(pool, templateParentId, ligne.locale);
   if (resolu.missingLocale) return { ...vide, langueManquante: true };
   if (resolu.body === null) return vide;
-  const rendu = renderTemplate(resolu.body, buildMessageValues(ligne, extraits));
-  const accrocheEnAttente = await accrocheEnAttentePour(pool, ligne.organization_id, ligne.id, resolu.body);
+  // L'accroche se lit ICI, à l'instant du rendu, et son texte est injecté AVANT de compter les manquantes :
+  // `ligne.accroche_text` date du chargement de la ligne (dans le tick, du début du lot) et peut être périmé.
+  const etat = utiliseAccroche(resolu.body) ? await etatAccrochePour(pool, ligne.organization_id, ligne.id) : null;
+  const valeurs = buildMessageValues(ligne, extraits);
+  if (etat) valeurs['accroche_ia'] = texteAccrocheEcrite(etat) ?? undefined;
+  const rendu = renderTemplate(resolu.body, valeurs);
+  const accrocheEnAttente = etat?.statut === 'pending';
   return {
     templateId: resolu.id,
     texte: rendu.text,

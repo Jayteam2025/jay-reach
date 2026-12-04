@@ -15,7 +15,9 @@
  */
 import type { Pool } from 'pg';
 import {
-  accrocheEnAttentePour,
+  etatAccrochePour,
+  texteAccrocheEcrite,
+  utiliseAccroche,
   envoiRetenuParUnPost,
   renderTemplate,
   deciderModeEnvoi,
@@ -518,13 +520,19 @@ export async function envoyerEmailSalesBlink(
     console.warn(`[email-salesblink] action ${actionId} bloquée : gabarit introuvable`);
     return;
   }
-  const valeurs = buildMessageValues(ligne);
   const gabaritObjet = resolved.subject ?? resolved.name ?? '';
-  // Accroche IA : en attente, elle n'est pas « manquante » (elle arrive) mais retient l'action. Le
-  // test est le même que celui du tick (`accrocheEnAttentePour`) ; corps et objet sont jugés séparément
-  // pour qu'une retouche du corps ne retienne pas l'action à cause d'un objet qui n'utilise pas l'accroche.
-  const accrocheCorps = await accrocheEnAttentePour(pool, job.organizationId, email.enrollmentId, resolved.body);
-  const accrocheObjet = await accrocheEnAttentePour(pool, job.organizationId, email.enrollmentId, gabaritObjet);
+  // Accroche IA : lue ICI, une seule fois, à l'instant du rendu (le texte écrit depuis le chargement de la ligne est
+  // injecté AVANT de compter les manquantes : une valeur périmée ferait un `missing_variable`, cul-de-sac). En attente,
+  // elle n'est pas « manquante » (elle arrive) mais retient l'action. Corps et objet sont jugés séparément pour
+  // qu'une retouche du corps ne retienne pas l'action à cause d'un objet qui n'utilise pas l'accroche.
+  const corpsUtilise = utiliseAccroche(resolved.body);
+  const objetUtilise = utiliseAccroche(gabaritObjet);
+  const etatAccroche = corpsUtilise || objetUtilise ? await etatAccrochePour(pool, job.organizationId, email.enrollmentId) : null;
+  const accrocheEnAttente = etatAccroche?.statut === 'pending';
+  const accrocheCorps = accrocheEnAttente && corpsUtilise;
+  const accrocheObjet = accrocheEnAttente && objetUtilise;
+  const valeurs = buildMessageValues(ligne);
+  if (etatAccroche) valeurs['accroche_ia'] = texteAccrocheEcrite(etatAccroche) ?? undefined;
   const sansAccroche = (manquantes: string[], enAttente: boolean): string[] =>
     enAttente ? manquantes.filter((v) => v !== 'accroche_ia') : manquantes;
   const renduCorps = renderTemplate(resolved.body, valeurs);

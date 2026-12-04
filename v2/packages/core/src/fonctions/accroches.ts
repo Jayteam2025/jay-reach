@@ -6,37 +6,52 @@
  * cul-de-sac : personne ne relâche une variable manquante), puis relâchée à l'écriture.
  */
 import type { Executeur } from '../executeur.js';
-import { utiliseAccroche } from '../messages/variables.js';
 import { sqlEtatApresDeblocage } from '../sequencer/approbation.js';
 
+/** Statuts réels de la colonne `accroches.status`. */
+export type StatutAccroche = 'pending' | 'written' | 'refused' | 'guard_failed' | 'failed';
+
+/** État FRAIS de l'accroche d'une inscription : le statut et, si elle est écrite, son texte. */
+export interface EtatAccroche {
+  readonly statut: StatutAccroche;
+  readonly texte: string | null;
+}
+
 /**
- * Vrai si le corps utilise `{{accroche_ia}}` et que l'accroche de l'inscription est en attente.
+ * Lit l'état de l'accroche d'une inscription, en UNE requête, et c'est la source de vérité du rendu :
+ * l'appelant en injecte le texte dans ses valeurs avant de calculer les variables manquantes. Une
+ * valeur lue plus tôt (jointure du chargement de la ligne) peut être périmée : l'accroche écrite entre
+ * les deux ferait passer `accroche_ia` pour manquante, et `missing_variable` est un cul-de-sac.
  *
  * Une ligne absente est créée `pending` (idempotent) : c'est ce qui met l'inscription dans la file
- * d'écriture. `refused`, `guard_failed` et `failed` rendent faux : l'accroche n'arrivera pas, la
- * variable reste alors réellement manquante et l'action finit `missing_variable`, nommée.
- * Une campagne dont le corps n'utilise pas la variable ne lit ni n'écrit rien.
+ * d'écriture. `refused`, `guard_failed` et `failed` : l'accroche n'arrivera pas, la variable reste
+ * réellement manquante et l'action finit `missing_variable`, nommée. Rend `null` si l'inscription
+ * n'existe pas dans l'organisation. L'appelant ne l'invoque que si le gabarit utilise la variable
+ * (`utiliseAccroche`) : une campagne sans accroche ne lit ni n'écrit rien.
  */
-export async function accrocheEnAttentePour(
+export async function etatAccrochePour(
   ex: Executeur,
   organisationId: string,
   enrollmentId: string,
-  corps: string,
-): Promise<boolean> {
-  if (!utiliseAccroche(corps)) return false;
-  await ex.query(
-    `insert into accroches (organization_id, enrollment_id, contact_id, campaign_id, status) /* jr:accroche_creer_pending */
+): Promise<EtatAccroche | null> {
+  const res = await ex.query<{ status: StatutAccroche; text: string | null }>(
+    `insert into accroches (organization_id, enrollment_id, contact_id, campaign_id, status) /* jr:accroche_etat */
      select e.organization_id, e.id, e.contact_id, e.campaign_id, 'pending'
        from enrollments e
       where e.id = $2 and e.organization_id = $1
-     on conflict (enrollment_id) do nothing`,
+     on conflict (enrollment_id) do update set enrollment_id = excluded.enrollment_id
+       where accroches.organization_id = excluded.organization_id
+     returning status, text`,
     [organisationId, enrollmentId],
   );
-  const res = await ex.query<{ status: string }>(
-    `select status from accroches where enrollment_id = $2 and organization_id = $1 /* jr:accroche_statut */`,
-    [organisationId, enrollmentId],
-  );
-  return res.rows[0]?.status === 'pending';
+  const ligne = res.rows[0];
+  return ligne ? { statut: ligne.status, texte: ligne.text } : null;
+}
+
+/** Texte à injecter dans `accroche_ia` : seulement une accroche écrite, jamais un blanc. */
+export function texteAccrocheEcrite(etat: EtatAccroche | null): string | null {
+  if (etat?.statut !== 'written') return null;
+  return etat.texte?.trim() || null;
 }
 
 /**

@@ -12,10 +12,11 @@
 import type { Pool } from 'pg';
 import {
   actionIdempotencyKey,
-  accrocheEnAttentePour,
   campagneNommeUnPost,
+  etatAccrochePour,
   envoiRetenuParUnPost,
   composeTick,
+  utiliseAccroche,
   postRetientLaPersonne,
   ecrireEvenement,
   placesRestantes,
@@ -1408,12 +1409,9 @@ export async function tickDueEnrollments(pool: Pool, now: Date = new Date(), lim
         // si l'étape attend une accroche. Même fonction que le rendu au départ.
         const gabarit = await resolveTemplate(pool, step.template_parent_id, row.locale);
         if (gabarit.body !== null) {
-          accrocheEnAttente = await accrocheEnAttentePour(
-            pool,
-            row.organization_id,
-            row.id,
-            `${gabarit.body}\n${gabarit.subject ?? gabarit.name ?? ''}`,
-          );
+          if (utiliseAccroche(`${gabarit.body}\n${gabarit.subject ?? gabarit.name ?? ''}`)) {
+            accrocheEnAttente = (await etatAccrochePour(pool, row.organization_id, row.id))?.statut === 'pending';
+          }
         }
       }
     }
