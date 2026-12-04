@@ -36,6 +36,13 @@ create table public.accroches (
 );
 
 create index accroches_org_status_idx on public.accroches (organization_id, status);
+-- Balayage du worker (à enfiler, horloge, délai) : toutes organisations, `pending` seulement, triées par création.
+-- Une ligne par inscription à jamais : sans index partiel, ces requêtes balaieraient toute la table.
+create index accroches_pending_idx on public.accroches (created_at) where status = 'pending';
+-- Fiche contact (accroche la plus récente d'un contact) et cascade de suppression d'un contact.
+create index accroches_contact_idx on public.accroches (contact_id, created_at desc);
+-- Passage à blanc sur une campagne, et cascade de suppression d'une campagne.
+create index accroches_campaign_idx on public.accroches (campaign_id);
 
 create table public.ton_exemples (
   id uuid primary key default gen_random_uuid(),
