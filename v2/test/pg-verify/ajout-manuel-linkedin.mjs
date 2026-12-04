@@ -72,6 +72,7 @@ function pilote(profil = 'ok') {
         appels.push(url);
         if (url.includes('positionGroups')) return EMPLOYEUR;
         if (profil === '404') return { statut: 404, corps: '' };
+        if (profil === 'sansnom') return { statut: 200, corps: pageProfil('', 'Directeur commercial') };
         if (profil === 'boom') throw new Error('Navigation timeout of 30000 ms exceeded');
         return { statut: 200, corps: pageProfil('Jean Test Exemple', 'Directeur commercial') };
       },
@@ -249,6 +250,21 @@ async function introuvableEtSession() {
   check('5d. session retablie : la demande est traitee, le motif s efface', d3.status === 'inscrit' && d3.motif === null, JSON.stringify(d3));
 }
 
+async function budgetApresSession() {
+  console.log('4c. la session revient mais le budget est epuise : le motif session_absente s efface');
+  const m = await monde({ session: false });
+  await q(`insert into organization_settings (organization_id, key, value) values ($1, 'linkedin_visites_profil_par_semaine', '30'::jsonb)`, [m.org]);
+  const id = await demande(m, { contactId: await contact(m), lire: true });
+  await traiterAjoutManuelLinkedIn(deps(pilote()), job(m.org));
+  check('4c1. session absente : motif session_absente', (await dem(id)).motif === 'session_absente');
+  for (let i = 0; i < 9; i += 1) await q(`insert into linkedin_requetes (organization_id, kind) values ($1, 'resolution_profil')`, [m.org]);
+  await activerSessionLinkedIn({ ex: pool, organisationId: m.org, utilisateurId: null, role: null }, IP);
+  const pl = pilote();
+  await traiterAjoutManuelLinkedIn(deps(pl), job(m.org));
+  const d = await dem(id);
+  check('4c2. session revenue, budget epuise : en_attente, motif efface, aucune requete', d.status === 'en_attente' && d.motif === null && pl.appels.length === 0, JSON.stringify(d));
+}
+
 async function refusDeLaGarde() {
   console.log('6. la garde refuse : refuse + motif, rien ne reste du signal');
   const m = await monde();
@@ -335,7 +351,7 @@ async function echecPersistant() {
   check('11a. la suivante attend encore (le passage s arrete sur la panne)', (await dem(suivante)).status === 'en_attente');
   await traiterAjoutManuelLinkedIn(deps(pilote('boom')), job(m.org));
   const d3 = await dem(mauvaise);
-  check('11b. troisieme essai : echec, motif lisible sans pile ni SQL', d3.status === 'echec' && d3.tentatives === 3 && /^[^\n]{5,120}$/.test(d3.motif) && !/timeout|Error|at /.test(d3.motif), JSON.stringify(d3));
+  check('11b. troisieme essai : echec, motif = le code essais_epuises (ni phrase, ni pile, ni SQL)', d3.status === 'echec' && d3.tentatives === 3 && d3.motif === 'essais_epuises', JSON.stringify(d3));
   await traiterAjoutManuelLinkedIn(deps(pilote()), job(m.org));
   check('11c. la demande suivante passe ensuite', (await dem(suivante)).status === 'inscrit', JSON.stringify(await dem(suivante)));
 }
@@ -363,7 +379,7 @@ async function enfilage() {
   check('8a. un job pour l organisation qui attend, aucun pour l autre', envoyes.some((e) => e[1] === m.org && e[0] === 'linkedin.ajout-manuel' && e[2] === m.org) && !envoyes.some((e) => e[1] === v.org), JSON.stringify(envoyes.filter((e) => e[1] === m.org)));
 }
 
-await jouer(postAvecAccroche, fichesEtTick, lectureDeProfil, budget, introuvableEtSession, refusDeLaGarde, isolation, enfilage, mesureExistanteIntacte, famine, echecPersistant, navigateurIndisponible);
+await jouer(postAvecAccroche, fichesEtTick, lectureDeProfil, budget, budgetApresSession, introuvableEtSession, refusDeLaGarde, isolation, enfilage, mesureExistanteIntacte, famine, echecPersistant, navigateurIndisponible);
 await pool.end();
 console.log(failures === 0 ? 'ALL OK' : `${failures} FAIL`);
 process.exit(failures === 0 ? 0 : 1);

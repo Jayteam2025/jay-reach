@@ -32,7 +32,7 @@ export type OngletAjout = 'profils' | 'formulaire' | 'csv';
 export interface TiroirAjoutPersonnesProps {
   campagneId: string;
   ongletInitial: OngletAjout;
-  /** Visites de profil encore libres cette semaine (`visitesProfilRestantes`), réserve déjà retirée. */
+  /** Profils encore lisibles cette semaine (`lecturesProfilRestantes`), réserve déjà retirée. */
   lecturesRestantes: number;
   reserve: number;
   /** Lien de fermeture : la page sans `?ajout=`. */

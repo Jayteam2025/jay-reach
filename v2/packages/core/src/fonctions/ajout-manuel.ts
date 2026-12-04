@@ -454,19 +454,26 @@ export async function ajouterManuellement(
 
 /** Visites de profil laissées à la collecte et à l'envoi : la lecture manuelle ne mange jamais cette réserve. Source unique, le worker l'importe d'ici. */
 export const RESERVE_VISITES_AJOUT_MANUEL = 20;
+/** Visites que coûte la lecture d'UNE personne : résolution d'une adresse à URN, puis la page du profil. Source unique, le worker l'importe d'ici. */
+export const VISITES_PAR_PERSONNE = 2;
 const JOUR_MS = 24 * 60 * 60 * 1000;
 
+/** Profils que la réserve laisse lire : visites libres (plafond - visites - réserve) divisées par le coût d'une personne. Pure. */
+export function lecturesProfilRestantesDe(plafond: number, visites: number): number {
+  return Math.floor(Math.max(0, plafond - visites - RESERVE_VISITES_AJOUT_MANUEL) / VISITES_PAR_PERSONNE);
+}
+
 /**
- * Visites de profil que la lecture manuelle peut encore consommer : plafond hebdomadaire, moins les visites de la
- * fenêtre glissante de sept jours (comptées comme le worker), moins la réserve ; jamais négatif.
+ * Profils que la lecture manuelle peut encore lire : plafond hebdomadaire, moins les visites de la fenêtre glissante
+ * de sept jours (comptées comme le worker), moins la réserve, en personnes (`VISITES_PAR_PERSONNE` visites chacune).
  */
-export async function visitesProfilRestantes(ctx: Contexte): Promise<number> {
+export async function lecturesProfilRestantes(ctx: Contexte): Promise<number> {
   exiger(ctx, 'viewer');
   const [plafond, visites] = await Promise.all([
     lirePlafondLinkedIn(ctx, 'linkedin_visites_profil_par_semaine'),
     compterVisitesProfilLinkedIn(ctx, new Date(Date.now() - 7 * JOUR_MS)),
   ]);
-  return Math.max(0, plafond - visites - RESERVE_VISITES_AJOUT_MANUEL);
+  return lecturesProfilRestantesDe(plafond, visites);
 }
 
 export type DemandeAjout = {
@@ -476,6 +483,7 @@ export type DemandeAjout = {
   motif: string | null;
   tentatives: number;
   postUrl: string | null;
+  lireProfil: boolean;
   createdAt: string;
 };
 
@@ -490,10 +498,11 @@ export async function listerDemandesAjout(ctx: Contexte, campagneId: string): Pr
     motif: string | null;
     tentatives: number;
     post_url: string | null;
+    lire_profil: boolean;
     created_at: Date | string;
   }>(
     `select am.id, coalesce(am.linkedin_url, lower(ct.email)) as cle, am.status, am.motif, am.tentatives,
-            am.post_url, am.created_at /* jr:ajout_demandes_lister */
+            am.post_url, am.lire_profil, am.created_at /* jr:ajout_demandes_lister */
        from ajouts_manuels am
        left join contacts ct on ct.id = am.contact_id and ct.organization_id = am.organization_id
       where am.organization_id = $1 and am.campaign_id = $2 and am.status in ('en_attente', 'echec', 'refuse')
@@ -507,6 +516,7 @@ export async function listerDemandesAjout(ctx: Contexte, campagneId: string): Pr
     motif: r.motif,
     tentatives: r.tentatives,
     postUrl: r.post_url,
+    lireProfil: r.lire_profil,
     createdAt: new Date(r.created_at).toISOString(),
   }));
 }

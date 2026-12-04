@@ -22,7 +22,7 @@ import {
   sourceManuelleDeCampagne,
   listerDemandesAjout,
   retirerDemandeAjout,
-  visitesProfilRestantes,
+  lecturesProfilRestantes,
   RESERVE_VISITES_AJOUT_MANUEL,
 } from './_ajout-manuel-bundle.mjs';
 
@@ -510,21 +510,21 @@ async function demandes() {
   const visites = (kind, age, n) => q(`insert into linkedin_requetes (organization_id, kind, source_run_id, requested_at)
     select $1, $2, case when $2 = 'profil' then $5::uuid end, now() - $3::interval from generate_series(1, $4)`, [b.org, kind, age, n, run]);
   await reg(100);
-  const base = await visitesProfilRestantes(bv);
-  check('7i. sans visite : plafond - reserve', RESERVE_VISITES_AJOUT_MANUEL === 20 && base === 80, String(base));
+  const base = await lecturesProfilRestantes(bv);
+  check('7i. sans visite : (plafond - reserve) / 2 visites par personne', RESERVE_VISITES_AJOUT_MANUEL === 20 && base === 40, String(base));
   await visites('profil', '1 day', 5);
   await visites('resolution_profil', '2 days', 3);
   await visites('messagerie', '1 day', 40);
   await visites('profil', '8 days', 50);
-  const mid = await visitesProfilRestantes(bv);
-  check('7j. visites de la fenetre (profil + resolution) retranchees ; messagerie et hors fenetre ignorees', mid === 72, String(mid));
+  const mid = await lecturesProfilRestantes(bv);
+  check('7j. visites de la fenetre (profil + resolution) retranchees ; messagerie et hors fenetre ignorees', mid === 36, String(mid));
   await visites('profil', '1 hour', 90);
-  const plancher = await visitesProfilRestantes(bv);
+  const plancher = await lecturesProfilRestantes(bv);
   check('7k. jamais negatif : plancher 0', plancher === 0, String(plancher));
   await reg(10);
-  check('7l. plafond sous la reserve : 0', (await visitesProfilRestantes(bv)) === 0);
-  const autreOrg = await visitesProfilRestantes({ ...(await monde()).ctx, role: 'viewer' });
-  check('7m. les visites d une autre organisation ne comptent pas (defaut 100 - 20)', autreOrg === 80, String(autreOrg));
+  check('7l. plafond sous la reserve : 0', (await lecturesProfilRestantes(bv)) === 0);
+  const autreOrg = await lecturesProfilRestantes({ ...(await monde()).ctx, role: 'viewer' });
+  check('7m. les visites d une autre organisation ne comptent pas (defaut (100 - 20) / 2)', autreOrg === 40, String(autreOrg));
 }
 
 await jouer(concurrence, lanceurs, boutons, apercu, enregistrement, csv, demandes);

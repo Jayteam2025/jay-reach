@@ -12,6 +12,8 @@ export type DemandeAffichable = {
   status: 'en_attente' | 'echec' | 'refuse';
   motif: string | null;
   postUrl: string | null;
+  /** Faux : le worker ne relit que le post, sans visite de profil (ni session ni budget en jeu). */
+  lireProfil: boolean;
 };
 
 export type LibelleDemande = { ton: PuceTon; puce: string; motif: string; retirable: boolean };
@@ -22,6 +24,10 @@ const MOTIFS_ECHEC = [
   'contact_introuvable',
   'liste_introuvable',
   'campagne_introuvable',
+  'essais_epuises',
+  'enregistrement_refuse',
+  'collecte_illisible',
+  'prenom_manquant',
 ] as const;
 
 const MOTIFS_REFUS = ['ne_plus_contacter', 'exclusion', 'deja_inscrit', 'deja_ailleurs', 'contact_introuvable'] as const;
@@ -33,14 +39,17 @@ function parmi<T extends string>(liste: readonly T[], valeur: string | null): va
 /** `t` : traducteur de l'espace `ajoutManuel.enCours`. */
 export function libelleDemande(
   d: DemandeAffichable,
-  lecturesRestantes: number,
+  profilsLisibles: number,
   t: (cle: string) => string,
 ): LibelleDemande {
   if (d.status === 'en_attente') {
+    if (!d.lireProfil) {
+      return { ton: 'li', puce: t('puces.enAttente'), motif: t('motifs.postSeul'), retirable: false };
+    }
     if (d.motif === 'session_absente') {
       return { ton: 'attention', puce: t('puces.enAttente'), motif: t('motifs.session_absente'), retirable: false };
     }
-    if (lecturesRestantes <= 0) {
+    if (profilsLisibles <= 0) {
       return { ton: 'attention', puce: t('puces.enAttente'), motif: t('motifs.budgetEpuise'), retirable: false };
     }
     return {

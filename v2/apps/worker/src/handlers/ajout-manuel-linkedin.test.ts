@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Pool } from 'pg';
 import type { Pilote } from '../linkedin/navigateur.js';
+import { ErreurCollecte } from '../linkedin/engageurs.js';
 
 const m = vi.hoisted(() => ({
   verrou: vi.fn(),
@@ -60,7 +61,7 @@ const demande = (i: number, o: Partial<Ligne> = {}): Ligne => ({
   linkedin_url: `https://www.linkedin.com/in/personne-${i}`, post_url: null, lire_profil: true, ...o,
 });
 
-function monde(demandes: Ligne[], opts: { refus?: string } = {}) {
+function monde(demandes: Ligne[], opts: { refus?: string; tentatives?: number } = {}) {
   const tags: string[] = [];
   const sqls: string[] = [];
   const parametres: Record<string, unknown[]> = {};
@@ -71,6 +72,7 @@ function monde(demandes: Ligne[], opts: { refus?: string } = {}) {
     parametres[tag] = params ?? [];
     if (tag === 'ajout_manuel_demandes') return { rows: demandes, rowCount: demandes.length };
     if (tag === 'ajout_manuel_contact') return { rows: [{ id: params?.[0], linkedin_url: 'https://www.linkedin.com/in/x' }], rowCount: 1 };
+    if (tag === 'ajout_manuel_tentative') return { rows: [{ tentatives: opts.tentatives ?? 1 }], rowCount: 1 };
     if (tag === 'ajout_manuel_liste') return { rows: [{}], rowCount: 1 };
     if (tag === 'FICHE') return { rows: [{ id: 'fiche-1', nouvelle: true }], rowCount: 1 };
     if (tag === 'SIGNAL') return { rows: [{ id: 'signal-1' }], rowCount: 1 };
@@ -202,12 +204,66 @@ describe('traiterAjoutManuelLinkedIn', () => {
     expect(b.inscrits).toBe(1);
   });
 
-  it('donnee refusee par la base (23505) : echec lisible sans SQL, le passage continue', async () => {
+  it('donnee refusee par la base (classe 22/23 hors 23505) : echec avec le code enregistrement_refuse, sans SQL en base', async () => {
     const { pool, parametres } = monde([demande(1), demande(2)]);
-    m.inscrire.mockRejectedValueOnce(Object.assign(new Error('duplicate key value violates unique constraint "x"'), { code: '23505' }));
+    m.inscrire.mockRejectedValueOnce(Object.assign(new Error('null value in column "x" violates not-null constraint'), { code: '23502' }));
     const b = await traiterAjoutManuelLinkedIn(dependances(pool, pilote()), { organizationId: ORG });
     expect(b).toMatchObject({ echecs: 1, inscrits: 1 });
-    expect(JSON.stringify(parametres)).not.toMatch(/duplicate key/);
+    expect(parametres.ajout_manuel_fermer).toEqual([ORG, 'd2', 'inscrit', null]);
+    expect(JSON.stringify(parametres)).not.toMatch(/not-null/);
+  });
+
+  it('course 23505 apres une lecture reussie : la transaction est rejouee une fois, sans relire le profil', async () => {
+    const { pool, parametres } = monde([demande(1)]);
+    m.inscrire.mockRejectedValueOnce(Object.assign(new Error('duplicate key'), { code: '23505' }));
+    const b = await traiterAjoutManuelLinkedIn(dependances(pool, pilote()), { organizationId: ORG });
+    expect(b).toMatchObject({ echecs: 0, inscrits: 1 });
+    expect(m.lireProfil).toHaveBeenCalledTimes(1);
+    expect(m.inscrire).toHaveBeenCalledTimes(2);
+    expect(parametres.ajout_manuel_fermer).toEqual([ORG, 'd1', 'inscrit', null]);
+  });
+
+  it('23505 qui persiste apres le rejeu : une tentative de plus, pas d echec immediat', async () => {
+    const { pool, tags } = monde([demande(1)], { tentatives: 1 });
+    m.inscrire.mockRejectedValue(Object.assign(new Error('duplicate key'), { code: '23505' }));
+    const b = await traiterAjoutManuelLinkedIn(dependances(pool, pilote()), { organizationId: ORG });
+    expect(m.inscrire).toHaveBeenCalledTimes(2);
+    expect(tags).toContain('ajout_manuel_tentative');
+    expect(tags).not.toContain('ajout_manuel_fermer');
+    expect(b).toMatchObject({ echecs: 0, inscrits: 0, reportees: 1 });
+  });
+
+  it('derniere tentative : echec avec le code essais_epuises', async () => {
+    const { pool, parametres } = monde([demande(1)], { tentatives: 3 });
+    m.lireProfil.mockRejectedValueOnce(new Error('Navigation timeout'));
+    await traiterAjoutManuelLinkedIn(dependances(pool, pilote()), { organizationId: ORG });
+    expect(parametres.ajout_manuel_fermer).toEqual([ORG, 'd1', 'echec', 'essais_epuises']);
+  });
+
+  it('lecture illisible (ErreurCollecte) : echec avec le code collecte_illisible, le message n est pas en base', async () => {
+    const { pool, parametres } = monde([demande(1)]);
+    m.lireProfil.mockRejectedValueOnce(new ErreurCollecte('Page de profil incomprise.', 'ProfilIllisible', false));
+    await traiterAjoutManuelLinkedIn(dependances(pool, pilote()), { organizationId: ORG });
+    expect(parametres.ajout_manuel_fermer).toEqual([ORG, 'd1', 'echec', 'collecte_illisible']);
+    expect(JSON.stringify(parametres)).not.toMatch(/incomprise/);
+  });
+
+  it('nom vide a la lecture : echec prenom_manquant, aucune inscription', async () => {
+    m.lireProfil.mockResolvedValueOnce({ nom: '  ', intitule: 'Directeur commercial' });
+    const { pool, parametres } = monde([demande(1)]);
+    const b = await traiterAjoutManuelLinkedIn(dependances(pool, pilote()), { organizationId: ORG });
+    expect(m.inscrire).not.toHaveBeenCalled();
+    expect(parametres.ajout_manuel_fermer).toEqual([ORG, 'd1', 'echec', 'prenom_manquant']);
+    expect(b).toMatchObject({ echecs: 1, inscrits: 0 });
+  });
+
+  it('budget epuise : le motif session_absente d un ancien passage est efface', async () => {
+    m.visites.v = 100 - RESERVE_VISITES_AJOUT_MANUEL - 1;
+    const { pool, tags, parametres } = monde([demande(1)]);
+    await traiterAjoutManuelLinkedIn(dependances(pool, pilote()), { organizationId: ORG });
+    expect(tags).toContain('ajout_manuel_session_effacer');
+    expect(tags).not.toContain('ajout_manuel_session_absente');
+    expect(parametres.ajout_manuel_session_effacer).toEqual([ORG, 'd1']);
   });
 
   describe('une panne qui ne tient pas a UNE personne ne compte aucun essai', () => {

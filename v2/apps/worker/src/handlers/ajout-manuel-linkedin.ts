@@ -36,6 +36,7 @@ import {
   lireSessionLinkedIn,
   prendreVerrouLinkedIn,
   RESERVE_VISITES_AJOUT_MANUEL,
+  VISITES_PAR_PERSONNE,
   sourceManuelleDeCampagne,
   sqlPredicatUniciteDePersonne,
   tracerResolutionProfil,
@@ -73,9 +74,7 @@ export type BilanAjoutManuel = {
 };
 
 /** Source unique dans le cœur (la lecture du budget côté web la partage) ; réexportée pour les appelants du worker. */
-export { RESERVE_VISITES_AJOUT_MANUEL };
-/** Visites que coûte la lecture d'UNE personne : résolution d'une adresse à URN, puis la page du profil. */
-const VISITES_PAR_PERSONNE = 2;
+export { RESERVE_VISITES_AJOUT_MANUEL, VISITES_PAR_PERSONNE };
 /** Demandes traitées au plus par passage : le reste attend le passage suivant. */
 export const DEMANDES_PAR_PASSAGE = 10;
 /** Pannes imprévues tolérées sur UNE demande avant de la déclarer en échec : une panne persistante ne bloque pas la file. */
@@ -87,6 +86,10 @@ const UNE_HEURE_MS = 3_600_000;
 const JOUR_MS = 24 * UNE_HEURE_MS;
 
 const nomDe = (err: unknown): string => (err instanceof Error ? err.name : 'Erreur');
+const codePg = (err: unknown): string | undefined => {
+  const code = typeof err === 'object' && err !== null ? (err as { code?: unknown }).code : undefined;
+  return typeof code === 'string' ? code : undefined;
+};
 
 /** Le passage s'arrête : verdict de LinkedIn sur le compte, plafond de l'heure, verrou perdu. Aucune demande touchée. */
 class PassageArrete extends Error {}
@@ -309,20 +312,37 @@ export async function traiterAjoutManuelLinkedIn(d: DependancesAjoutManuel, job:
         [org, id],
       );
       if ((r.rows[0]?.tentatives ?? 0) >= TENTATIVES_MAX_AJOUT_MANUEL) {
-        await fermer(pool, org, id, 'echec', 'Lecture impossible : plusieurs essais ont échoué.');
+        await fermer(pool, org, id, 'echec', 'essais_epuises');
       }
     } catch (err) {
       console.error(`[ajout-manuel] tentative non enregistrée (${nomDe(err)})`);
     }
   };
 
+  /** Le motif `session_absente` n'est posé que tant que la session est la cause ; toute autre suspension l'efface. */
+  const noterSession = async (id: string, absente: boolean): Promise<void> => {
+    if (absente) {
+      await pool.query(
+        `update ajouts_manuels set motif = 'session_absente', updated_at = now() /* jr:ajout_manuel_session_absente */
+          where id = $2 and organization_id = $1 and status = 'en_attente'`,
+        [org, id],
+      );
+    } else {
+      await pool.query(
+        `update ajouts_manuels set motif = null, updated_at = now() /* jr:ajout_manuel_session_effacer */
+          where id = $2 and organization_id = $1 and status = 'en_attente' and motif = 'session_absente'`,
+        [org, id],
+      );
+    }
+  };
+
   const traiterUne = async (dem: Demande): Promise<Issue | 'reportee'> => {
     // Contact et liste : lus AVEC l'organisation de la demande, jamais sur le seul identifiant.
-    type LigneContact = { id: string; linkedin_url: string | null };
+    type LigneContact = { id: string; linkedin_url: string | null; first_name: string | null };
     let contact: LigneContact | null = null;
     if (dem.contact_id !== null) {
       const r = await pool.query<LigneContact>(
-        `select id, linkedin_url from contacts /* jr:ajout_manuel_contact */ where id = $1 and organization_id = $2`,
+        `select id, linkedin_url, first_name from contacts /* jr:ajout_manuel_contact */ where id = $1 and organization_id = $2`,
         [dem.contact_id, org],
       );
       contact = r.rows[0] ?? null;
@@ -360,9 +380,11 @@ export async function traiterAjoutManuelLinkedIn(d: DependancesAjoutManuel, job:
       if (p === null) return 'reportee';
       lecture = await lire(p, url);
       if (lecture === null) return { statut: 'echec', motif: 'profil_introuvable' };
+      // Sans prénom, la première étape buterait sur `missing_variable` : la personne n'est pas inscrite.
+      if (lecture.prenom === null && (contact?.first_name ?? '').trim() === '') return { statut: 'echec', motif: 'prenom_manquant' };
     }
 
-    return dansUneTransaction(pool, async (tx) => {
+    const enregistrer = (): Promise<Issue> => dansUneTransaction(pool, async (tx) => {
       // 1. Contact : complété sans jamais écraser un champ rempli, ou créé / retrouvé par son adresse.
       let contactId: string;
       if (contact !== null) {
@@ -467,6 +489,14 @@ export async function traiterAjoutManuelLinkedIn(d: DependancesAjoutManuel, job:
       await fermer(tx, org, dem.id, 'inscrit', null);
       return { statut: 'inscrit' } as const;
     });
+    // Une course (un autre appel a créé la fiche ou le contact entre la lecture et l'écriture) : la transaction défaite
+    // est rejouée UNE fois, sans relire le profil. Si la violation persiste, elle compte une tentative.
+    try {
+      return await enregistrer();
+    } catch (err) {
+      if (codePg(err) !== '23505') throw err;
+      return enregistrer();
+    }
   };
 
   try {
@@ -485,15 +515,19 @@ export async function traiterAjoutManuelLinkedIn(d: DependancesAjoutManuel, job:
           if (err instanceof PassageArrete) {
             lectureSuspendue = 'arret';
             bilan.reportees += 1;
+            await noterSession(dem.id, false);
             arret = true;
             break;
           }
           if (err instanceof ErreurCollecte) {
             // Une lecture qu'on ne comprend pas, propre à cette personne : un échec lisible, le passage continue.
-            issue = { statut: 'echec', motif: err.message };
-          } else if (erreurPropreAUnePersonne(err)) {
-            console.error(`[ajout-manuel] enregistrement refusé pour une personne (${nomDe(err)})`);
-            issue = { statut: 'echec', motif: 'Enregistrement refusé : une donnée de cette personne est invalide.' };
+            // Le message reste dans le journal : la base ne porte qu'un code, traduit par l'écran.
+            console.error(`[ajout-manuel] lecture illisible pour une personne (${nomDe(err)}) : ${err.message}`);
+            issue = { statut: 'echec', motif: 'collecte_illisible' };
+          } else if (erreurPropreAUnePersonne(err) && codePg(err) !== '23505') {
+            // Un 23505 qui persiste après le rejeu est une course, pas une donnée invalide : il compte une tentative.
+            console.error(`[ajout-manuel] enregistrement refusé pour une personne (${nomDe(err)}) : ${err instanceof Error ? err.message : String(err)}`);
+            issue = { statut: 'echec', motif: 'enregistrement_refuse' };
           } else {
             // Panne imprévue (navigateur, base) : une tentative de plus. À la dernière, la demande est en échec,
             // sans quoi elle resterait en tête de file à consommer des visites à chaque minute. Le passage s'arrête.
@@ -506,13 +540,7 @@ export async function traiterAjoutManuelLinkedIn(d: DependancesAjoutManuel, job:
         }
         if (issue === 'reportee') {
           bilan.reportees += 1;
-          if (suspension() === 'session') {
-            await pool.query(
-              `update ajouts_manuels set motif = 'session_absente', updated_at = now() /* jr:ajout_manuel_session_absente */
-                where id = $2 and organization_id = $1 and status = 'en_attente'`,
-              [org, dem.id],
-            );
-          }
+          await noterSession(dem.id, suspension() === 'session');
           continue;
         }
         traitees += 1;

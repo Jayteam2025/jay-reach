@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Executeur } from '../executeur.js';
 import { ForbiddenError } from '../roles.js';
 import { ErreurEntree, ErreurIntrouvable, type Contexte } from './contexte.js';
-import { ajouterManuellement, apercuAjoutManuel, cleUrlProfil, schemaAjout, schemaApercuAjout } from './ajout-manuel.js';
+import { RESERVE_VISITES_AJOUT_MANUEL, VISITES_PAR_PERSONNE, ajouterManuellement, apercuAjoutManuel, cleUrlProfil, lecturesProfilRestantesDe, schemaAjout, schemaApercuAjout } from './ajout-manuel.js';
 import { urlDePostLinkedin } from './ajout-manuel-demande.js';
 import { inscrireAvecGarde } from './inscription-gardee.js';
 
@@ -176,5 +176,21 @@ describe('ajouterManuellement : un lead en echec', () => {
     });
     expect(r.inscrits).toBe(1);
     expect(r.erreurs).toEqual([{ cle: 'https://www.linkedin.com/in/b', message: 'casse' }]);
+  });
+});
+
+describe('lecturesProfilRestantesDe', () => {
+  it('rend des PROFILS : 9 visites, plafond 30, réserve 20 -> 0 (le worker exige 2 visites par personne)', () => {
+    expect(RESERVE_VISITES_AJOUT_MANUEL).toBe(20);
+    expect(lecturesProfilRestantesDe(30, 9)).toBe(0);
+  });
+  it('divise les visites libres par le coût d une personne, au plancher', () => {
+    expect(VISITES_PAR_PERSONNE).toBe(2);
+    expect(lecturesProfilRestantesDe(30, 8)).toBe(1);
+    expect(lecturesProfilRestantesDe(100, 0)).toBe(40);
+    expect(lecturesProfilRestantesDe(100, 1)).toBe(39);
+  });
+  it('jamais négatif', () => {
+    expect(lecturesProfilRestantesDe(30, 500)).toBe(0);
   });
 });

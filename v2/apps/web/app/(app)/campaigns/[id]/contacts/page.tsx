@@ -9,7 +9,7 @@ import {
   listerDemandesAjout,
   ORDRE_STATUTS,
   RESERVE_VISITES_AJOUT_MANUEL,
-  visitesProfilRestantes,
+  lecturesProfilRestantes,
 } from '@jay-reach/core';
 import type { StatutContactCampagne } from '@jay-reach/core';
 import { contexteCourant } from '../../../../../lib/contexte';
@@ -96,7 +96,7 @@ export default async function CampagneContactsPage({
   }
 
   // Ajouts manuels (carte 500) : les demandes pas encore inscrites restent visibles en tête, jamais filtrées.
-  const [demandes, lecturesRestantes] = await Promise.all([listerDemandesAjout(ctx, id), visitesProfilRestantes(ctx)]);
+  const [demandes, lecturesRestantes] = await Promise.all([listerDemandesAjout(ctx, id), lecturesProfilRestantes(ctx)]);
   const onglet = ongletAjout(sp.ajout);
   const ajoutes = entierPositif(sp.ajoutes);
   const enAttente = entierPositif(sp.attente);
