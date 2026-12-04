@@ -9,6 +9,9 @@ import type { Executeur } from '../executeur.js';
 import { sqlEtatApresDeblocage } from '../sequencer/approbation.js';
 import type { Angle, Famille } from '../accroche/types.js';
 import type { CompteAngle } from '../accroche/apprentissage.js';
+import { CLE_TON_REGLES, fuseauDeLOrganisation } from './plafonds.js';
+import { categorieDeTranche } from './taille-entreprise.js';
+import { utiliseAccroche } from '../messages/variables.js';
 
 /** Statuts réels de la colonne `accroches.status`. */
 export type StatutAccroche = 'pending' | 'written' | 'refused' | 'guard_failed' | 'failed';
@@ -225,4 +228,299 @@ export async function lireExemplesPourConsigne(
     operateur: operateur.rows.map((r) => r.body),
     appris: appris.rows.map((r) => ({ body: r.body, angle: r.angle, famille: r.famille })),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Écriture en arrière-plan (worker). Chaque requête filtre par organisation :
+// le worker utilise la clé de service, la RLS ne le protège pas.
+// ---------------------------------------------------------------------------
+
+/** Motif POSIX d'une accroche dans un corps : même tolérance que `utiliseAccroche` (espaces, repli). */
+const MOTIF_ACCROCHE_SQL = '\\{\\{\\s*accroche_ia\\s*(\\|[^}]*)?\\}\\}';
+
+/** Délai au-delà duquel une accroche encore `pending` est abandonnée (spec précision 13 : plus de 24 h). */
+export const DELAI_MAX_ACCROCHE_HEURES = 36;
+
+/** Tout ce que l'écriture d'UNE accroche lit sur le lead, en une requête. */
+export interface ContexteEcriture {
+  readonly statut: StatutAccroche;
+  readonly creeeLe: Date;
+  readonly inscriptionActive: boolean;
+  readonly enrollmentId: string;
+  /** Une suppression active couvre le contact (même règle que le tick) : on ne dépense rien pour lui. */
+  readonly supprime: boolean;
+  readonly campagneId: string;
+  readonly locale: string | null;
+  readonly nomOrganisation: string;
+  readonly prenom: string | null;
+  readonly titre: string | null;
+  readonly entreprise: string | null;
+  readonly tailleEntreprise: string | null;
+  readonly categorieEntreprise: string | null;
+  readonly signal: { kind: 'job_posting' | 'appointment' | 'tradeshow'; titre: string | null; date: string | null } | null;
+  /** `aucun` : le lead n'a pas de post ; `a_relire` : fiche pas encore approuvée (on attend) ; `relu` : approuvée. */
+  readonly post: { etat: 'aucun' } | { etat: 'a_relire' } | { etat: 'relu'; auteur: string | null; sujet: string | null };
+}
+
+interface LigneContexte {
+  status: StatutAccroche;
+  created_at: Date;
+  enrollment_status: string;
+  enrollment_id: string;
+  campaign_id: string;
+  supprime: boolean;
+  locale: string | null;
+  org_name: string;
+  first_name: string | null;
+  job_title: string | null;
+  company_name: string | null;
+  taille_min: number | null;
+  taille_max: number | null;
+  signal_kind: string | null;
+  signal_title: string | null;
+  signal_date: string | null;
+  post_id: string | null;
+  review_status: string | null;
+  post_subject: string | null;
+  post_author: string | null;
+}
+
+export async function lireContexteEcriture(
+  ex: Executeur,
+  organisationId: string,
+  accrocheId: string,
+): Promise<ContexteEcriture | null> {
+  const res = await ex.query<LigneContexte>(
+    `select acc.status, acc.created_at, e.status::text as enrollment_status, acc.enrollment_id,
+            e.campaign_id, org.name as org_name,
+            c.locale, c.first_name, c.job_title,
+            a.name as company_name, a.taille_tranche_min as taille_min, a.taille_tranche_max as taille_max,
+            sig.kind::text as signal_kind, sig.title as signal_title,
+            to_char(sig.occurred_at, 'YYYY-MM-DD') as signal_date,
+            lp.id as post_id, lp.review_status, lp.subject as post_subject, lp.author_display_name as post_author,
+            exists (
+              select 1 from suppressions sp
+               where sp.organization_id = $1
+                 and (sp.expires_at is null or sp.expires_at > now())
+                 and (
+                   (sp.scope = 'email' and sp.value = c.email) or
+                   (sp.scope = 'linkedin' and app.url_linkedin_normalisee(sp.value) = app.url_linkedin_normalisee(c.linkedin_url)) or
+                   (sp.scope = 'account' and sp.value = c.account_id::text)
+                 )
+            ) as supprime
+       from accroches acc /* jr:accroche_contexte */
+       join enrollments e on e.id = acc.enrollment_id and e.organization_id = acc.organization_id
+       join organizations org on org.id = acc.organization_id
+       join contacts c on c.id = e.contact_id and c.organization_id = e.organization_id
+       left join accounts a on a.id = c.account_id and a.organization_id = e.organization_id
+       left join signals sig on sig.id = e.signal_id and sig.organization_id = e.organization_id
+       left join linkedin_posts lp on lp.id = sig.linkedin_post_id and lp.organization_id = e.organization_id
+      where acc.id = $2 and acc.organization_id = $1`,
+    [organisationId, accrocheId],
+  );
+  const l = res.rows[0];
+  if (!l) return null;
+  const kindsConnus = ['job_posting', 'appointment', 'tradeshow'] as const;
+  const kind = kindsConnus.find((k) => k === l.signal_kind);
+  const post: ContexteEcriture['post'] =
+    l.post_id === null
+      ? { etat: 'aucun' }
+      : l.review_status === 'approved'
+        ? { etat: 'relu', auteur: l.post_author, sujet: l.post_subject }
+        : { etat: 'a_relire' };
+  const tranche = l.taille_min === null ? null : { min: l.taille_min, max: l.taille_max };
+  return {
+    statut: l.status,
+    creeeLe: l.created_at,
+    inscriptionActive: l.enrollment_status === 'active',
+    enrollmentId: l.enrollment_id,
+    supprime: l.supprime,
+    campagneId: l.campaign_id,
+    locale: l.locale,
+    nomOrganisation: l.org_name,
+    prenom: l.first_name,
+    titre: l.job_title,
+    entreprise: l.company_name,
+    tailleEntreprise: tranche ? (tranche.max === null ? `${tranche.min}+` : `${tranche.min}-${tranche.max}`) : null,
+    categorieEntreprise: tranche ? categorieDeTranche(tranche) : null,
+    signal: kind ? { kind, titre: l.signal_title, date: l.signal_date } : null,
+    post,
+  };
+}
+
+/** Une étape de la campagne dont le modèle (variante de la langue du contact) utilise `{{accroche_ia}}`. */
+export interface EtapeAvecAccroche {
+  readonly position: number;
+  readonly canal: string;
+  readonly corps: string;
+}
+
+/**
+ * Les étapes qui utilisent la variable, par position croissante. Variante de langue : même règle que
+ * `resolveTemplate` du worker (version active de la locale du contact ; sans locale, la dernière active).
+ * Une étape sans variante pour la langue n'apparaît pas : le tick la bloque `missing_locale`.
+ */
+export async function lireEtapesAvecAccroche(
+  ex: Executeur,
+  organisationId: string,
+  campagneId: string,
+  locale: string | null,
+): Promise<EtapeAvecAccroche[]> {
+  const res = await ex.query<{ position: number; channel: string; body: string }>(
+    `select s.position, s.channel::text as channel, t.body /* jr:accroche_etapes */
+       from sequence_steps s
+       join campaigns camp on camp.id = s.campaign_id and camp.organization_id = $1
+       join lateral (
+         select t.body from message_templates t
+          where t.organization_id = $1
+            and (t.id = s.template_parent_id or t.parent_id = s.template_parent_id)
+            and t.is_active
+            and ($3::text is null or t.locale = $3)
+          order by t.version desc limit 1
+       ) t on true
+      where s.campaign_id = $2
+      order by s.position`,
+    [organisationId, campagneId, locale],
+  );
+  return res.rows.filter((r) => utiliseAccroche(r.body)).map((r) => ({ position: r.position, canal: r.channel, corps: r.body }));
+}
+
+/** Les règles de style de l'opérateur (texte libre, vide par défaut). */
+export async function lireReglesDeTon(ex: Executeur, organisationId: string): Promise<string> {
+  const res = await ex.query<{ value: unknown }>(
+    `select value from organization_settings where organization_id = $1 and key = $2 /* jr:ton_regles */`,
+    [organisationId, CLE_TON_REGLES],
+  );
+  const brut = res.rows[0]?.value;
+  return typeof brut === 'string' ? brut : '';
+}
+
+/** Compte un appel au modèle réellement fait (pas un report pour crédit). */
+export async function compterTentativeAccroche(ex: Executeur, organisationId: string, accrocheId: string): Promise<void> {
+  await ex.query(
+    `update accroches set attempts = attempts + 1, updated_at = now() /* jr:accroche_tentative */
+      where id = $2 and organization_id = $1 and status = 'pending'`,
+    [organisationId, accrocheId],
+  );
+}
+
+/** Crédit du jour épuisé : rien d'autre ne change que l'heure du prochain essai, le début du lendemain (fuseau de l'organisation). */
+export async function repousserAccrocheAuLendemain(ex: Executeur, organisationId: string, accrocheId: string): Promise<void> {
+  const fuseau = await fuseauDeLOrganisation(ex, organisationId);
+  await ex.query(
+    `update accroches /* jr:accroche_repousser */
+        set next_attempt_at = (((now() at time zone $3)::date + 1)::timestamp at time zone $3), updated_at = now()
+      where id = $2 and organization_id = $1 and status = 'pending'`,
+    [organisationId, accrocheId, fuseau],
+  );
+}
+
+export type StatutTerminalAccroche = Exclude<StatutAccroche, 'pending'>;
+
+/** Issue terminale sans texte : `refused`, `guard_failed` ou `failed`, avec son motif. Ne touche qu'une ligne encore `pending`. */
+export async function terminerAccrocheSansTexte(
+  ex: Executeur,
+  organisationId: string,
+  accrocheId: string,
+  statut: Exclude<StatutTerminalAccroche, 'written'>,
+  motif: string,
+  extra: { angle?: Angle | null; famille: Famille | null; model: string | null } = { famille: null, model: null },
+): Promise<boolean> {
+  const res = await ex.query(
+    `update accroches /* jr:accroche_terminer */
+        set status = $3, error = $4, famille = $5, angle = $6, model = $7, next_attempt_at = null, updated_at = now()
+      where id = $2 and organization_id = $1 and status = 'pending'`,
+    [organisationId, accrocheId, statut, motif, extra.famille, extra.angle ?? null, extra.model],
+  );
+  return (res.rowCount ?? 0) > 0;
+}
+
+export interface AccrocheEcrite {
+  readonly angle: Angle;
+  readonly famille: Famille;
+  readonly texte: string;
+  readonly sources: { champ: string; valeur: string }[];
+  readonly exploration: boolean;
+  readonly modele: string;
+}
+
+export async function ecrireAccroche(ex: Executeur, organisationId: string, accrocheId: string, a: AccrocheEcrite): Promise<boolean> {
+  const res = await ex.query(
+    `update accroches /* jr:accroche_ecrire */
+        set status = 'written', angle = $3, famille = $4, text = $5, sources = $6::jsonb, explored = $7, model = $8,
+            error = null, next_attempt_at = null, written_at = now(), updated_at = now()
+      where id = $2 and organization_id = $1 and status = 'pending'`,
+    [organisationId, accrocheId, a.angle, a.famille, a.texte, JSON.stringify(a.sources), a.exploration, a.modele],
+  );
+  return (res.rowCount ?? 0) > 0;
+}
+
+/**
+ * Crée la ligne `pending` de chaque inscription ACTIVE d'une campagne ACTIVE dont une étape utilise la
+ * variable (variante active, toute langue), sans ligne et sans suppression active pour le contact.
+ * Idempotent (`on conflict do nothing`). Toutes organisations : chaque ligne porte celle de l'inscription.
+ */
+export async function creerAccrochesManquantes(ex: Executeur): Promise<number> {
+  const res = await ex.query(
+    `insert into accroches (organization_id, enrollment_id, contact_id, campaign_id, status) /* jr:accroche_creer_manquantes */
+     select e.organization_id, e.id, e.contact_id, e.campaign_id, 'pending'
+       from enrollments e
+       join campaigns camp on camp.id = e.campaign_id and camp.organization_id = e.organization_id
+       join contacts c on c.id = e.contact_id and c.organization_id = e.organization_id
+      where e.status = 'active' and camp.status = 'active'
+        and exists (
+          select 1
+            from sequence_steps s
+            join message_templates t on t.organization_id = e.organization_id
+                                    and (t.id = s.template_parent_id or t.parent_id = s.template_parent_id)
+           where s.campaign_id = e.campaign_id and t.is_active
+             and t.body ~* '${MOTIF_ACCROCHE_SQL}'
+        )
+        and not exists (
+          select 1 from suppressions sp
+           where sp.organization_id = e.organization_id
+             and (sp.expires_at is null or sp.expires_at > now())
+             and (
+               (sp.scope = 'email' and sp.value = c.email) or
+               (sp.scope = 'linkedin' and app.url_linkedin_normalisee(sp.value) = app.url_linkedin_normalisee(c.linkedin_url)) or
+               (sp.scope = 'account' and sp.value = c.account_id::text)
+             )
+        )
+     on conflict (enrollment_id) do nothing`,
+  );
+  return res.rowCount ?? 0;
+}
+
+/** Les accroches `pending` à enfiler : dont l'heure d'essai est passée ou absente. */
+export async function lireAccrochesAEnfiler(ex: Executeur): Promise<{ id: string; organisationId: string }[]> {
+  const res = await ex.query<{ id: string; organization_id: string }>(
+    `select id, organization_id from accroches /* jr:accroche_a_enfiler */
+      where status = 'pending' and (next_attempt_at is null or next_attempt_at <= now())
+      order by created_at asc
+      limit 500`,
+  );
+  return res.rows.map((r) => ({ id: r.id, organisationId: r.organization_id }));
+}
+
+/**
+ * Garde de temps : une accroche `pending` créée il y a plus de `DELAI_MAX_ACCROCHE_HEURES` h passe `failed`
+ * (`delai_depasse`). Rend les inscriptions concernées : l'appelant relâche leurs actions bloquées.
+ */
+export async function expirerAccrochesEnAttente(ex: Executeur): Promise<{ organisationId: string; enrollmentId: string }[]> {
+  const res = await ex.query<{ organization_id: string; enrollment_id: string }>(
+    `update accroches /* jr:accroche_expirer */
+        set status = 'failed', error = 'delai_depasse', next_attempt_at = null, updated_at = now()
+      where status = 'pending' and created_at < now() - make_interval(hours => $1)
+      returning organization_id, enrollment_id`,
+    [DELAI_MAX_ACCROCHE_HEURES],
+  );
+  return res.rows.map((r) => ({ organisationId: r.organization_id, enrollmentId: r.enrollment_id }));
+}
+
+/** Organisations qui ont au moins une accroche écrite : celles dont on matérialise les exemples appris. */
+export async function organisationsAvecAccroches(ex: Executeur): Promise<string[]> {
+  const res = await ex.query<{ organization_id: string }>(
+    `select distinct organization_id from accroches where status = 'written' /* jr:accroche_organisations */`,
+  );
+  return res.rows.map((r) => r.organization_id);
 }

@@ -78,6 +78,7 @@ import {
   type CollecteLinkedInJob,
 } from './handlers/collecte-linkedin.js';
 import { dependancesEnvoiReelles, traiterEnvoiLinkedIn, type EnvoiLinkedInJob } from './handlers/envoi-linkedin.js';
+import { dependancesAccrocheReelles, schemaJobAccroche, traiterEcritureAccroche } from './handlers/accroche.js';
 import { dependancesFichePostReelles, traiterFichePost, type FichePostJob } from './handlers/fiche-post.js';
 import { dependancesReleveReelles, traiterReleveLinkedIn, type ReleveLinkedInJob } from './handlers/releve-linkedin.js';
 import { dependancesAjoutManuelReelles, traiterAjoutManuelLinkedIn, type AjoutManuelJob } from './handlers/ajout-manuel-linkedin.js';
@@ -127,6 +128,8 @@ export const FILES_BRANCHEES = [
   'linkedin.taille',
   // Ouvre le navigateur du serveur : exclue de `consommerLesFiles` (voir `FILES_AVEC_NAVIGATEUR`).
   'linkedin.ajout-manuel',
+  // Écriture d'une accroche IA : un appel au modèle, aucun navigateur.
+  'accroche.ecrire',
   'retention.purge',
 ] as const;
 
@@ -1296,6 +1299,10 @@ export async function traiterJob(ctx: Contexte, file: string, donnees: unknown):
       return;
     case 'linkedin.releve':
       return traiterReleveLinkedIn(dependancesReleveReelles(ctx.pool), donnees as ReleveLinkedInJob);
+    case 'accroche.ecrire':
+      // Charge utile validée (zod) : un identifiant mal formé échoue ici, pas dans une requête.
+      await traiterEcritureAccroche(dependancesAccrocheReelles(ctx.pool, ctx.encryptionKey), schemaJobAccroche.parse(donnees));
+      return;
     case 'retention.purge':
       await traiterRetentionPurge(ctx.pool);
       return;

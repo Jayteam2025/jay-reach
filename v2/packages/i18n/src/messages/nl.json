@@ -2325,6 +2325,7 @@
   "jobs": {
     "q": {
       "retentionPurge": "Wachtrij voor de bewaartermijnopruiming: wist verzamelde personen die nooit zijn gecontacteerd na afloop van de bewaartermijn.",
+      "accrocheEcrire": "Wachtrij voor AI-openingszinnen: één openingszin per inschrijving, in de toon van de operator.",
       "linkedinFichePost": "Wachtrij voor het aanvullen van postfiches: opent een post opnieuw waarvan de fiche (auteur, tekst, datum) onvolledig bleef.",
       "linkedinReleve": "Wachtrij voor het ophalen van LinkedIn-antwoorden: leest de inbox van het gekoppelde account en registreert de antwoorden van contacten.",
       "linkedinTaille": "Wachtrij voor het meten van de bedrijfsgrootte van LinkedIn-betrokkenen: bepaalt de werkgever, telt verkopers en sluit personen buiten de doelgroep uit.",
