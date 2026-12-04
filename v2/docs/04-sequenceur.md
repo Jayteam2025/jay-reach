@@ -41,6 +41,54 @@ Toutes les cinq minutes :
 
 La génération se fait **au tick, pas à l'inscription**. Un message écrit trois semaines à l'avance ignore tout ce qui s'est passé entre-temps.
 
+## Accroche IA (`{{accroche_ia}}`)
+
+Une étape dont le modèle (corps ou objet) utilise `{{accroche_ia}}` ne part que si l'accroche de l'inscription est écrite. L'accroche
+est écrite une seule fois par inscription, en arrière-plan, pour la première étape qui l'utilise, et réutilisée par les suivantes.
+Une campagne dont aucune étape n'utilise la variable ne lit ni n'écrit rien. Le canal courrier la refuse (`accroche_courrier`).
+
+**Ce que fait le tick.** Il lit l'état frais de l'accroche (`etatAccrochePour`) quand il rend l'étape :
+- ligne absente : elle est créée `pending` et l'écriture est enfilée ;
+- `pending` : l'action est bloquée avec le motif `accroche_en_attente`, distinct de `missing_variable` (qui est un cul-de-sac,
+  rien ne le relâche) ;
+- `written` : la variable est résolue avec le texte écrit ;
+- `refused`, `guard_failed`, `failed` : la variable reste vide, l'action se bloque `missing_variable` avec `accroche_ia` nommée et
+  apparaît en File du jour, où l'opérateur retouche le message. `accroche_ia` est dans `NO_FALLBACK_VARIABLES` : aucun repli littéral.
+
+**Relâche.** Elle suit le geste de `relacherLesRetenuesDuPost` (`posts.ts`). Quand l'écriture atteint un état terminal (écrite ou non),
+`relacherActionsEnAttenteDAccroche` remet les actions `accroche_en_attente` de l'inscription en `scheduled` (ou `pending_approval`
+quand un humain doit approuver). `next_action_at` n'est pas posé : les balayages existants les enfilent, et le corps est rendu au
+départ. Un balayage (`relacherAttentesResolues`, toutes organisations, chaque jointure porte l'organisation) relâche toute action
+restée `accroche_en_attente` dont l'accroche n'est plus `pending`, pour la course entre le tick et l'écriture.
+
+**Écriture** (file `accroche.ecrire`, handler `apps/worker/src/handlers/accroche.ts`) :
+- le travail est enfilé à la création de l'accroche, et rattrapé par un balayage toutes les cinq minutes ;
+- elle n'écrit que si l'accroche est écrivable : inscription active, campagne active, aucune suppression active, et post du lead relu
+  (si le lead a un post non relu, l'écriture attend la relecture, et l'action reste bloquée `post_a_relire`) ;
+- deux appels au modèle au plus par accroche, toutes exécutions confondues ; un JSON invalide compte comme une tentative, et la
+  seconde reçoit l'erreur exacte de la première ;
+- une erreur technique du modèle (clé révoquée, 429, 5xx) compte comme une tentative et déclenche un nouvel essai 30 minutes plus
+  tard ; une seconde erreur donne `failed` (`erreur_llm`) ;
+- le crédit Anthropic est celui de la notation (`prendreCreditAnthropic`). Un plafond atteint repousse l'écriture au début du
+  lendemain, fuseau de l'organisation : ce n'est ni une tentative ni un échec ;
+- la garde automatique remplace la relecture : longueur (plafond de 300 moins la longueur du modèle rendu sans l'accroche pour une
+  invitation LinkedIn, 280 caractères pour les autres canaux), faits cités présents dans les entrées, noms propres connus (liste
+  blanche : le nom de l'organisation), liste noire de style. Le motif du rejet est enregistré dans `accroches.error`.
+
+**Garde de temps : 36 h.** Une accroche `pending` abandonnée passe `failed` (`delai_depasse`) et son action est relâchée vers
+`missing_variable`. Le délai ne court que pendant que l'accroche est écrivable : la colonne `ecrivable_depuis` est posée par le
+balayage quand elle l'est, et remise à nul quand elle ne l'est plus. Une pause de campagne ne condamne donc personne, et à la
+reprise le délai repart de zéro.
+
+**Apprentissage.** Le taux de réponse se mesure par angle et par famille de source (`engageur` ou `autre`). Un envoi compte quand
+une action portant la variable est partie sans `body_override` ; la réponse compte si elle arrive après ce premier départ. Une case
+angle × famille n'est « mesurée » qu'à partir de 30 envois. Environ 20 % des écritures reçoivent un angle imposé (exploration), tiré
+dans la famille du lead parmi les angles permis les moins envoyés. Une accroche qui a obtenu une réponse devient un exemple appris
+(5 au plus injectés, 2 par angle et par famille) ; les exemples de l'opérateur restent toujours présents.
+
+**Passage à blanc.** `jay-reach accroche essai --organisation <uuid> [--nombre <1..50>]` (20 par défaut) écrit les accroches
+d'inscriptions réelles sans rien enregistrer ni envoyer. Il prend de vrais crédits Anthropic.
+
 ## Politique d'approbation
 
 Réglée par canal dans les paramètres de campagne.
