@@ -22,7 +22,7 @@ import { TiroirFiche } from '../../../../../components/contact/TiroirFiche';
 import { TiroirAjoutPersonnes, type OngletAjout } from '../../../../../components/campagne/TiroirAjoutPersonnes';
 import { BoutonRetirerDemande } from '../../../../../components/campagne/BoutonRetirerDemande';
 import { adresseCourte } from '../../../../../components/campagne/ajout-personnes';
-import { libelleDemande } from '../../../../../lib/demande-ajout';
+import { libelleDemande, peutAjouterPersonnes } from '../../../../../lib/demande-ajout';
 
 export const revalidate = 0;
 
@@ -174,9 +174,11 @@ export default async function CampagneContactsPage({
             defaultValue={recherche ?? ''}
             placeholder={t('contacts.search')}
           />
-          <Link href={`${fermerHref}${fermerHref.includes('?') ? '&' : '?'}ajout=profils`} scroll={false} className="jr-bouton principal">
-            {tAjout('bouton')}
-          </Link>
+          {peutAjouterPersonnes(ctx.role) && (
+            <Link href={`${fermerHref}${fermerHref.includes('?') ? '&' : '?'}ajout=profils`} scroll={false} className="jr-bouton principal">
+              {tAjout('bouton')}
+            </Link>
+          )}
         </form>
       </div>
 

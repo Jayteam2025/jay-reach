@@ -17,15 +17,7 @@ export function BoutonRetirerDemande({ campagneId, demandeId }: { campagneId: st
       const r = await actionRetirerDemandeAjout(campagneId, demandeId);
       // Succès : `actionRetirerDemandeAjout` revalide la page, la ligne disparaît d'elle-même.
       if (r.ok) return;
-      setErreur(
-        r.messageKey === 'ajoutManuel.retraitEnAttente'
-          ? t('retraitEnAttente')
-          : r.messageKey === 'ajoutManuel.demandeIntrouvable'
-            ? t('demandeIntrouvable')
-            : r.messageKey === 'ajoutManuel.erreurInattendue'
-              ? t('erreurInattendue')
-              : r.error,
-      );
+      setErreur(t(r.messageKey.replace(/^ajoutManuel\./, '')));
     });
   }
 

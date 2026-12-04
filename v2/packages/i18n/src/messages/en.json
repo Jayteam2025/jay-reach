@@ -2190,6 +2190,9 @@
   "ajoutManuel": {
     "erreurLead": "This person could not be added. Try again; if it keeps happening, contact your administrator.",
     "retraitEnAttente": "A pending request cannot be removed: the server is processing it.",
+    "droitRequis": "This action requires the operator role.",
+    "entreeInvalide": "The input is invalid. Check it and try again.",
+    "campagneIntrouvable": "This campaign no longer exists.",
     "erreurInattendue": "An unexpected error occurred. Try again.",
     "demandeIntrouvable": "This request no longer exists.",
     "bouton": "Add people",
@@ -2269,7 +2272,8 @@
         "a_reponduSansDate": "Already replied. A person who has replied receives nothing more.",
         "url_invalide": "This is not a person's profile.",
         "sans_identite": "No email and no LinkedIn profile.",
-        "prenom_manquant": "First name missing: without a LinkedIn profile to read, it must be entered."
+        "prenom_manquant": "First name missing: without a LinkedIn profile to read, it must be entered.",
+        "post_invalide": "This is not the address of a LinkedIn post."
       },
       "modifier": "Edit entries",
       "ajouter": "{n, plural, =0 {Add} one {Add # person} other {Add # people}}",
@@ -2307,6 +2311,7 @@
         "enregistrement_refuse": "The profile was read, but saving was refused: some data for this person is invalid.",
         "collecte_illisible": "LinkedIn returned a page the reader could not understand. Remove the request, then add the person again.",
         "prenom_manquant": "The profile has no first name: this person cannot be written to.",
+        "post_invalide": "The post address is not a LinkedIn post. Remove the request, then add the person again.",
         "autre": "Reading failed. Remove the request, then add the person again.",
         "ne_plus_contacter": "Marked “do not contact”.",
         "exclusion": "Removed by an exclusion.",

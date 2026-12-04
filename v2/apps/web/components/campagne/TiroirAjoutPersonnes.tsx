@@ -96,9 +96,8 @@ export function TiroirAjoutPersonnes({ campagneId, ongletInitial, lecturesRestan
     router.push(fermerHref, { scroll: false });
   }
 
-  function message(res: { error: string; issues?: string[]; messageKey?: string }): string {
-    if (res.messageKey === 'ajoutManuel.erreurInattendue') return t('erreurInattendue');
-    return res.issues?.join(' ') ?? res.error;
+  function message(res: { messageKey: string }): string {
+    return t(res.messageKey.replace(/^ajoutManuel\./, ''));
   }
 
   function verifier() {

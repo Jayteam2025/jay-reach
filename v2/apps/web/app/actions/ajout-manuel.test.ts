@@ -38,14 +38,14 @@ describe('actionApercuAjout', () => {
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
-  it('ForbiddenError donne le message de droit', async () => {
+  it('ForbiddenError donne une clé de libellé', async () => {
     vi.mocked(apercuAjoutManuel).mockRejectedValue(new ForbiddenError('viewer', 'operator'));
-    expect(await actionApercuAjout('camp-1', leads)).toEqual({ ok: false, error: 'Droit opérateur requis.' });
+    expect(await actionApercuAjout('camp-1', leads)).toEqual({ ok: false, error: 'forbidden', messageKey: 'ajoutManuel.droitRequis' });
   });
 
-  it('une entrée invalide rend les issues', async () => {
+  it('une entrée invalide rend une clé de libellé, jamais les messages de validation', async () => {
     vi.mocked(apercuAjoutManuel).mockRejectedValue(new ErreurEntree({ formErrors: ['trop de leads'], fieldErrors: { leads: ['min 1'] } }));
-    expect(await actionApercuAjout('camp-1', [])).toEqual({ ok: false, error: 'Entrée invalide.', issues: ['trop de leads', 'min 1'] });
+    expect(await actionApercuAjout('camp-1', [])).toEqual({ ok: false, error: 'invalid', messageKey: 'ajoutManuel.entreeInvalide' });
   });
 });
 
@@ -58,15 +58,15 @@ describe('actionAjouterPersonnes', () => {
     expect(revalidatePath).toHaveBeenCalledWith('/campaigns/camp-1/contacts');
   });
 
-  it('ForbiddenError donne le message de droit, sans revalider', async () => {
+  it('ForbiddenError donne une clé de libellé, sans revalider', async () => {
     vi.mocked(ajouterManuellement).mockRejectedValue(new ForbiddenError('viewer', 'operator'));
-    expect(await actionAjouterPersonnes('camp-1', leads, [])).toEqual({ ok: false, error: 'Droit opérateur requis.' });
+    expect(await actionAjouterPersonnes('camp-1', leads, [])).toEqual({ ok: false, error: 'forbidden', messageKey: 'ajoutManuel.droitRequis' });
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
-  it('une entrée invalide rend les issues', async () => {
+  it('une entrée invalide rend une clé de libellé', async () => {
     vi.mocked(ajouterManuellement).mockRejectedValue(new ErreurEntree({ formErrors: [], fieldErrors: { leads: ['min 1'] } }));
-    expect(await actionAjouterPersonnes('camp-1', [], [])).toEqual({ ok: false, error: 'Entrée invalide.', issues: ['min 1'] });
+    expect(await actionAjouterPersonnes('camp-1', [], [])).toEqual({ ok: false, error: 'invalid', messageKey: 'ajoutManuel.entreeInvalide' });
   });
 
   it('le message brut de la base ne part jamais au client : clé de libellé, journal serveur', async () => {
@@ -79,21 +79,22 @@ describe('actionAjouterPersonnes', () => {
     const r = await actionAjouterPersonnes('camp-1', leads, []);
     expect(r).toMatchObject({ ok: true, erreurs: [{ cle: 'ana@exemple.test', messageKey: 'ajoutManuel.erreurLead' }] });
     expect(JSON.stringify(r)).not.toContain('duplicate key');
-    expect(console.error).toHaveBeenCalledWith(expect.any(String), 'ana@exemple.test', '23505', 'x_idx');
+    expect(console.error).toHaveBeenCalledWith(expect.any(String), { ligne: 0, code: '23505', contrainte: 'x_idx' });
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('ana@exemple.test');
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('zed@');
   });
 });
 
 describe('actionRetirerDemandeAjout', () => {
   it('un identifiant invalide est refusé avant tout appel', async () => {
-    expect(await actionRetirerDemandeAjout('camp-1', 'd1')).toEqual({ ok: false, error: 'Entrée invalide.' });
+    expect(await actionRetirerDemandeAjout('camp-1', 'd1')).toEqual({ ok: false, error: 'invalid', messageKey: 'ajoutManuel.entreeInvalide' });
     expect(retirerDemandeAjout).not.toHaveBeenCalled();
   });
 
   it('une erreur imprévue ne renvoie pas son message brut', async () => {
     vi.mocked(retirerDemandeAjout).mockRejectedValue(Object.assign(new Error('Key (email)=(ana@exemple.test) exists'), { code: '23505' }));
     const r = await actionRetirerDemandeAjout('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222');
-    expect(r).toEqual({ ok: false, error: 'Erreur inattendue.', messageKey: 'ajoutManuel.erreurInattendue' });
+    expect(r).toEqual({ ok: false, error: 'unexpected', messageKey: 'ajoutManuel.erreurInattendue' });
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('ana@exemple.test');
   });
 
@@ -106,12 +107,12 @@ describe('actionRetirerDemandeAjout', () => {
 
   it('une demande en attente est refusée avec une clé de libellé', async () => {
     vi.mocked(retirerDemandeAjout).mockResolvedValue({ retiree: false, motif: 'en_attente' });
-    expect(await actionRetirerDemandeAjout('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222')).toEqual({ ok: false, error: 'En attente.', messageKey: 'ajoutManuel.retraitEnAttente' });
+    expect(await actionRetirerDemandeAjout('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222')).toEqual({ ok: false, error: 'pending', messageKey: 'ajoutManuel.retraitEnAttente' });
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
-  it('ForbiddenError donne le message de droit', async () => {
+  it('ForbiddenError donne une clé de libellé', async () => {
     vi.mocked(retirerDemandeAjout).mockRejectedValue(new ForbiddenError('viewer', 'operator'));
-    expect(await actionRetirerDemandeAjout('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222')).toEqual({ ok: false, error: 'Droit opérateur requis.' });
+    expect(await actionRetirerDemandeAjout('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222')).toEqual({ ok: false, error: 'forbidden', messageKey: 'ajoutManuel.droitRequis' });
   });
 });

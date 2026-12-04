@@ -6,6 +6,8 @@
  */
 import type { ParsedRows } from '@jay-reach/core/import/parse.js';
 import type { ColumnMapping } from '@jay-reach/core/import/mapping.js';
+// Par son chemin de module, jamais le baril (test bundle-client-leger) : ce fichier-là n'importe que des types.
+import { urlDePostLinkedin } from '@jay-reach/core/fonctions/ajout-manuel-demande.js';
 
 /** Même forme que `LeadManuel` du cœur (non importé ici : le module du cœur tire la base de données). */
 export type LeadSaisi = {
@@ -25,7 +27,6 @@ export const MAX_LIGNES_TIROIR = 200;
 
 const PROFIL = /(?:^|[/.])linkedin\.com\/in\/[^/?#\s]+/i;
 const ENTREPRISE = /(?:^|[/.])linkedin\.com\/(?:company|school|showcase)\//i;
-const POST = /linkedin\.com\/(?:posts|feed\/update|pulse)\//i;
 
 /** null = rien à signaler (vide ou forme de profil) ; sinon la nature de la faute, pour choisir le libellé. */
 export function fauteProfil(valeur: string): 'entreprise' | 'pas_un_profil' | null {
@@ -46,7 +47,7 @@ export function eclaterCollage(texte: string): LigneProfil[] {
     .filter((l) => l !== '')
     .map((ligne) => {
       const morceaux = ligne.split(/[\t;,]+|\s+/).filter((m) => m !== '');
-      const post = morceaux.find((m) => POST.test(m)) ?? '';
+      const post = morceaux.find((m) => urlDePostLinkedin(m) !== null) ?? '';
       const profil = morceaux.find((m) => m !== post && PROFIL.test(m)) ?? morceaux.find((m) => m !== post) ?? '';
       return { profil, post };
     });

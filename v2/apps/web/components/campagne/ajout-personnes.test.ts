@@ -28,6 +28,13 @@ describe('eclaterCollage', () => {
   });
 });
 
+describe('eclaterCollage : la regle du post est celle du serveur', () => {
+  it("un lien d'article (pulse) ou d'un autre domaine n'est pas rangé comme post", () => {
+    expect(eclaterCollage('linkedin.com/in/a-exemple https://www.linkedin.com/pulse/un-article-x')[0]?.post).toBe('');
+    expect(eclaterCollage('linkedin.com/in/a-exemple https://exemple.test/posts/x')[0]?.post).toBe('');
+  });
+});
+
 describe('leadsDesProfils', () => {
   it('ignore les lignes sans profil et rogne les espaces', () => {
     expect(leadsDesProfils([{ profil: ' linkedin.com/in/a ', post: '' }, { profil: '', post: 'linkedin.com/posts/x' }, { profil: 'linkedin.com/in/b', post: ' p ' }])).toEqual([

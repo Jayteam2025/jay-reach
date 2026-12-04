@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { libelleDemande } from './demande-ajout';
+import { libelleDemande, peutAjouterPersonnes } from './demande-ajout';
 
 const t = (cle: string) => cle;
 
@@ -16,7 +16,7 @@ describe('libelleDemande', () => {
     expect(libelleDemande({ status: 'echec', motif: 'profil_introuvable', postUrl: null, lireProfil: true }, 10, t)).toEqual({ ton: 'erreur', puce: 'puces.profilIntrouvable', motif: 'motifs.profil_introuvable', retirable: true });
     expect(libelleDemande({ status: 'echec', motif: 'liste_introuvable', postUrl: null, lireProfil: true }, 10, t).motif).toBe('motifs.liste_introuvable');
     expect(libelleDemande({ status: 'echec', motif: 'Lecture impossible : plusieurs essais ont échoué.', postUrl: null, lireProfil: true }, 10, t).motif).toBe('motifs.autre');
-    for (const code of ['essais_epuises', 'enregistrement_refuse', 'collecte_illisible', 'prenom_manquant']) {
+    for (const code of ['essais_epuises', 'enregistrement_refuse', 'collecte_illisible', 'prenom_manquant', 'post_invalide']) {
       expect(libelleDemande({ status: 'echec', motif: code, postUrl: null, lireProfil: true }, 10, t).motif).toBe(`motifs.${code}`);
     }
   });
@@ -29,5 +29,15 @@ describe('libelleDemande', () => {
     const attendu = { ton: 'li', puce: 'puces.enAttente', motif: 'motifs.postSeul', retirable: false };
     expect(libelleDemande({ status: 'en_attente', motif: null, postUrl: 'p', lireProfil: false }, 0, t)).toEqual(attendu);
     expect(libelleDemande({ status: 'en_attente', motif: 'session_absente', postUrl: 'p', lireProfil: false }, 0, t)).toEqual(attendu);
+  });
+});
+
+describe('peutAjouterPersonnes', () => {
+  it('le bouton est reserve a operator et au-dessus', () => {
+    expect(peutAjouterPersonnes(null)).toBe(false);
+    expect(peutAjouterPersonnes('viewer')).toBe(false);
+    expect(peutAjouterPersonnes('operator')).toBe(true);
+    expect(peutAjouterPersonnes('admin')).toBe(true);
+    expect(peutAjouterPersonnes('owner')).toBe(true);
   });
 });

@@ -2190,6 +2190,9 @@
   "ajoutManuel": {
     "erreurLead": "Cette personne n'a pas pu être ajoutée. Réessayez ; si cela se répète, contactez l'administrateur.",
     "retraitEnAttente": "Une demande en attente ne peut pas être retirée : le serveur la traite.",
+    "droitRequis": "Cette action demande le droit d'opérateur.",
+    "entreeInvalide": "La saisie est invalide. Vérifiez-la et réessayez.",
+    "campagneIntrouvable": "Cette campagne n'existe plus.",
     "erreurInattendue": "Une erreur inattendue s'est produite. Réessayez.",
     "demandeIntrouvable": "Cette demande n'existe plus.",
     "bouton": "Ajouter des personnes",
@@ -2269,7 +2272,8 @@
         "a_reponduSansDate": "A déjà répondu. Une personne qui a répondu ne reçoit plus rien.",
         "url_invalide": "Ce n'est pas le profil d'une personne.",
         "sans_identite": "Ni email ni profil LinkedIn.",
-        "prenom_manquant": "Prénom manquant : sans profil LinkedIn à lire, il faut le saisir."
+        "prenom_manquant": "Prénom manquant : sans profil LinkedIn à lire, il faut le saisir.",
+        "post_invalide": "Ce n'est pas l'adresse d'un post LinkedIn."
       },
       "modifier": "Modifier la saisie",
       "ajouter": "{n, plural, =0 {Ajouter} one {Ajouter # personne} other {Ajouter # personnes}}",
@@ -2307,6 +2311,7 @@
         "enregistrement_refuse": "Le profil a été lu, mais l'enregistrement a été refusé : une donnée de cette personne est invalide.",
         "collecte_illisible": "LinkedIn a renvoyé une page que la lecture n'a pas comprise. Retirez la demande, puis ajoutez de nouveau la personne.",
         "prenom_manquant": "Le profil ne donne aucun prénom : impossible d'écrire à cette personne.",
+        "post_invalide": "L'adresse du post n'est pas celle d'un post LinkedIn. Retirez la demande, puis ajoutez de nouveau la personne.",
         "autre": "La lecture a échoué. Retirez la demande, puis ajoutez de nouveau la personne.",
         "ne_plus_contacter": "Marquée « ne plus contacter ».",
         "exclusion": "Écartée par une exclusion.",

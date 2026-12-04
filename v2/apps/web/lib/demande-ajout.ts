@@ -1,3 +1,4 @@
+import { hasMinRole, type MembershipRole } from '@jay-reach/core/roles.js';
 import type { PuceTon } from '../components/ui/Puce';
 
 /**
@@ -28,6 +29,7 @@ const MOTIFS_ECHEC = [
   'enregistrement_refuse',
   'collecte_illisible',
   'prenom_manquant',
+  'post_invalide',
 ] as const;
 
 const MOTIFS_REFUS = ['ne_plus_contacter', 'exclusion', 'deja_inscrit', 'deja_ailleurs', 'contact_introuvable'] as const;
@@ -76,4 +78,9 @@ export function libelleDemande(
     motif: parmi(MOTIFS_REFUS, d.motif) ? t(`motifs.${d.motif}`) : t('motifs.refusAutre'),
     retirable: true,
   };
+}
+
+/** Le bouton « Ajouter des personnes » n'est offert qu'à partir du rôle operator ; l'action reste gardée côté serveur. */
+export function peutAjouterPersonnes(role: MembershipRole | null): boolean {
+  return role !== null && hasMinRole(role, 'operator');
 }

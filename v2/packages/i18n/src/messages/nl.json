@@ -2190,6 +2190,9 @@
   "ajoutManuel": {
     "erreurLead": "Deze persoon kon niet worden toegevoegd. Probeer het opnieuw; blijft het misgaan, neem dan contact op met de beheerder.",
     "retraitEnAttente": "Een lopend verzoek kan niet worden verwijderd: de server verwerkt het.",
+    "droitRequis": "Deze actie vereist de rol van operator.",
+    "entreeInvalide": "De invoer is ongeldig. Controleer ze en probeer opnieuw.",
+    "campagneIntrouvable": "Deze campagne bestaat niet meer.",
     "erreurInattendue": "Er is een onverwachte fout opgetreden. Probeer het opnieuw.",
     "demandeIntrouvable": "Dit verzoek bestaat niet meer.",
     "bouton": "Personen toevoegen",
@@ -2269,7 +2272,8 @@
         "a_reponduSansDate": "Heeft al geantwoord. Wie geantwoord heeft, krijgt niets meer.",
         "url_invalide": "Dit is geen profiel van een persoon.",
         "sans_identite": "Geen e-mail en geen LinkedIn-profiel.",
-        "prenom_manquant": "Voornaam ontbreekt: zonder LinkedIn-profiel om te lezen moet u die invullen."
+        "prenom_manquant": "Voornaam ontbreekt: zonder LinkedIn-profiel om te lezen moet u die invullen.",
+        "post_invalide": "Dit is niet het adres van een LinkedIn-post."
       },
       "modifier": "Invoer aanpassen",
       "ajouter": "{n, plural, =0 {Toevoegen} one {# persoon toevoegen} other {# personen toevoegen}}",
@@ -2307,6 +2311,7 @@
         "enregistrement_refuse": "Het profiel is gelezen, maar het opslaan is geweigerd: een gegeven van deze persoon is ongeldig.",
         "collecte_illisible": "LinkedIn gaf een pagina terug die de lezer niet begreep. Verwijder de aanvraag en voeg de persoon opnieuw toe.",
         "prenom_manquant": "Het profiel bevat geen voornaam: deze persoon kan niet worden aangeschreven.",
+        "post_invalide": "Het postadres is geen LinkedIn-post. Verwijder de aanvraag en voeg de persoon opnieuw toe.",
         "autre": "Lezen is mislukt. Verwijder het verzoek en voeg de persoon opnieuw toe.",
         "ne_plus_contacter": "Gemarkeerd als „niet meer contacteren”.",
         "exclusion": "Uitgesloten door een uitsluiting.",
