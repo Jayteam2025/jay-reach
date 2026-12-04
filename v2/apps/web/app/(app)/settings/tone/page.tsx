@@ -28,12 +28,13 @@ export default async function TonPage() {
 
   const erreurs = {
     forbidden: t('erreurs.forbidden'),
-    invalid: t('erreurs.invalid', { max: EXEMPLE_MAX }),
+    // `max` passé en chaîne : ICU formaterait le nombre (« 1 000 »), le compteur voisin écrit « 1000 ».
+    invalid: t('erreurs.invalid', { max: String(EXEMPLE_MAX) }),
     notFound: t('erreurs.notFound'),
     unknown: t('erreurs.unknown'),
   };
-  // Le texte des règles a sa propre borne : le gabarit garde `{max}` pour que le composant le remplisse.
-  const erreursRegles = { ...erreurs, invalid: t('erreurs.invalid', { max: TON_REGLES_MAX }) };
+  // Le texte des règles a sa propre borne (`t()` remplit `{max}` ici ; `remplir` du composant n'a plus rien à faire).
+  const erreursRegles = { ...erreurs, invalid: t('erreurs.invalid', { max: String(TON_REGLES_MAX) }) };
 
   const envoisParFamille = Object.fromEntries(
     FAMILLES.map((f) => [f, t('mesure.familleEnvois', { n: grouperMesures(ton.comptes, SEUIL_MESURE).find((g) => g.famille === f)?.envois ?? 0 })]),

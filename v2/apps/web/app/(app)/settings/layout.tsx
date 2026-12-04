@@ -4,7 +4,7 @@ import { EnTetePage } from '../../../components/ui';
 import { NavReglages } from '../../../components/reglages/NavReglages';
 
 /**
- * En-tête et sous-navigation communs aux sept pages de Réglages (tâche 20,
+ * En-tête et sous-navigation communs aux neuf pages de Réglages (tâche 20,
  * maquettes `reglages-*.html`). Chaque page rend son propre contenu dans la
  * seconde colonne de la grille (`.jr-reglages`, `composants.css`) — aucune
  * page ne répète l'en-tête ni la nav, même geste que

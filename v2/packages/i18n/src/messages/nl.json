@@ -669,7 +669,8 @@
         "discard": "Afwijzen",
         "findEmail": "E-mail zoeken",
         "retry": "Opnieuw proberen",
-        "reviewPost": "Post nalezen"
+        "reviewPost": "Post nalezen",
+        "retouch": "Bewerken"
       },
       "empty": {
         "title": "Niets om vandaag te versturen",
@@ -715,7 +716,8 @@
           "blocked": "geblokkeerd",
           "cancelled": "geannuleerd",
           "skipped": "overgeslagen"
-        }
+        },
+        "hintOpenerBlocked": "De AI-opener kon niet worden geschreven: schrijf het bericht met de hand. Het wordt pas verzonden na goedkeuring."
       },
       "awaitingAcceptance": {
         "title": "{n, plural, one {# LinkedIn-bericht wacht tot de uitnodiging is geaccepteerd} other {# LinkedIn-berichten wachten tot de uitnodiging is geaccepteerd}}",
@@ -726,7 +728,9 @@
           "invitation": "Uitnodiging verstuurd op",
           "deadline": "Uiterlijk geaccepteerd op"
         }
-      }
+      },
+      "blockedOpenerPending": "De AI-opener wordt geschreven.",
+      "blockedOpenerMissing": "Voor deze persoon kon geen opener worden geschreven."
     },
     "sources": {
       "title": "Bronnen",
@@ -1012,7 +1016,8 @@
         "testNote": "\"Stuur mij een test\" schrijft je adres in als testcontact van de campagne: de e-mail volgt het normale pad en verschijnt in de wachtrij van vandaag.",
         "listVariables": "Kolommen van de geïmporteerde lijst",
         "listVariablesEmpty": "Een campagne die door een geïmporteerd bestand wordt gevoed, biedt ook zijn kolommen aan: '{{'liste_nom_de_la_colonne'}}'.",
-        "openerPreview": "(geschreven op het moment van verzending)"
+        "openerPreview": "[opener door de AI geschreven voor elke persoon]",
+        "errorOpenerTest": "De test kan de AI-opener niet tonen: ze wordt voor elke persoon geschreven. Het voorbeeld toont waar ze komt."
       },
       "avertissements": {
         "messageSansInvitation": "Stap {n}: een LinkedIn-bericht bereikt alleen een connectie van de 1e graad. Voeg er een uitnodigingsstap vóór toe, anders wordt het nooit verstuurd.",

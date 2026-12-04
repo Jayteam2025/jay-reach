@@ -1134,7 +1134,7 @@ async function section17() {
     const m = await mondeEmail({ corpsModele: CORPS });
     await bloquerFauteDAccroche(m, statut);
     const l = await ligneDe(m);
-    check(`17a (${statut}). la liste de la File du jour marque la ligne bloquée retouchable`, l !== undefined && l.etatDetaille === 'blocked' && l.retouchable === true, JSON.stringify(l));
+    check(`17a (${statut}). la liste de la File du jour marque la ligne bloquée retouchable`, l !== undefined && l.etatDetaille === 'blocked' && l.retouchable === true && l.accrocheManquante === true, JSON.stringify(l));
   }
   for (const [nom, statut] of [['aucune accroche (prénom manquant)', null], ['accroche pending', 'pending'], ['accroche written', 'written']]) {
     const m = await mondeEmail({ corpsModele: CORPS });
@@ -1144,7 +1144,7 @@ async function section17() {
   }
   const n = await mondeEmail({ corpsModele: CORPS });
   const ln = await ligneDe(n);
-  check('17c. une action non bloquée n\'est pas marquée retouchable par la liste', ln !== undefined && ln.retouchable === false, JSON.stringify(ln));
+  check('17c. une action non bloquée n\'est pas marquée retouchable par la liste', ln !== undefined && ln.retouchable === false && ln.accrocheManquante === false, JSON.stringify(ln));
   // Une accroche d'une autre inscription ne compte pas.
   const a = await mondeEmail({ corpsModele: CORPS });
   const b = await mondeEmail({ corpsModele: CORPS });

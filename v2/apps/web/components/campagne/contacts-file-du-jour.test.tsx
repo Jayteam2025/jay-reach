@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { EtatEnvoi, StatutContactCampagne } from '@jay-reach/core';
+import type { EnvoiPrevu, EtatEnvoi, StatutContactCampagne } from '@jay-reach/core';
 import { TableContacts, type LigneTableContacts, type TableContactsLibelles } from './TableContacts';
 import { FiltresStatuts } from './FiltresStatuts';
 import { grouperParHeure, intituleTrancheHoraire, TableFileDuJour, type LigneTableFileDuJour, type TableFileDuJourLibelles } from './TableFileDuJour';
@@ -561,10 +561,39 @@ const FILE_LIBELLES: TableFileDuJourLibelles = {
   aucunePlaceholder: '—',
   postARelire: 'Ce message nomme un post que personne n’a relu.',
   relirePost: 'Relire le post',
+  accrocheEnAttente: 'L’accroche IA est en cours d’écriture.',
+  accrocheManquante: 'Aucune accroche n’a pu être écrite pour cette personne.',
+  retoucher: 'Retoucher',
   lienLinkedin: (nom) => `Profil LinkedIn de ${nom}, nouvel onglet`,
 };
 
 describe('TableFileDuJour', () => {
+  const rendre = (e: Partial<EnvoiPrevu>) =>
+    renderToStaticMarkup(
+      <TableFileDuJour envois={[envoi({ id: 'a1', etatDetaille: 'blocked', contactId: 'contact-1', ...e })]} organisationId="org-1" campagneId="camp-1" libelles={FILE_LIBELLES} />,
+    );
+
+  it('une action qui attend son accroche se dit, sans code brut', () => {
+    const html = rendre({ raisonEchec: 'accroche_en_attente' });
+    expect(html).toContain('L’accroche IA est en cours d’écriture.');
+    expect(html).not.toContain('accroche_en_attente');
+    expect(html).not.toContain('Retoucher');
+  });
+
+  it('missing_variable dû à l’accroche se dit, et une ligne retouchable offre Retoucher vers le tiroir', () => {
+    const html = rendre({ raisonEchec: 'missing_variable', accrocheManquante: true, retouchable: true });
+    expect(html).toContain('Aucune accroche n’a pu être écrite pour cette personne.');
+    expect(html).not.toContain('missing_variable');
+    expect(html).toContain('href="?relire=a1"');
+    expect(html).toContain('Retoucher');
+  });
+
+  it('missing_variable d’un prénom manquant reste brut et sans Retoucher', () => {
+    const html = rendre({ raisonEchec: 'missing_variable', accrocheManquante: false, retouchable: false });
+    expect(html).toContain('missing_variable');
+    expect(html).not.toContain('Retoucher');
+  });
+
   it('une ligne en échec affiche le bouton Réessayer (E3)', () => {
     const html = renderToStaticMarkup(
       <TableFileDuJour

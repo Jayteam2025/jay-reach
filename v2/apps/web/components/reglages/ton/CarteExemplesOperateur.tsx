@@ -4,7 +4,7 @@
  * « Vos messages de référence » : les exemples de ton de l'opérateur (ajout, modification,
  * désactivation). Un lecteur (`viewer`) voit la liste sans aucun bouton ni champ.
  */
-import { useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { Bouton, Carte } from '../../ui';
 import { actionAjouterExemple, actionBasculerExemple, actionModifierExemple, type ResultatTon } from '../../../app/actions/ton';
 import { remplir } from './ton-affichage';
@@ -41,6 +41,9 @@ export interface CarteExemplesOperateurProps {
   };
 }
 
+const ID_AJOUTER = 'ton-exemple-ajouter';
+const idModifier = (id: string) => `ton-exemple-modifier-${id}`;
+
 /** `null` : rien en cours ; `'nouveau'` : saisie d'un nouvel exemple ; sinon l'id de l'exemple en modification. */
 type Saisie = null | 'nouveau' | string;
 
@@ -50,7 +53,18 @@ export function CarteExemplesOperateur({ exemples, peutModifier, maxCaracteres, 
   const [erreur, setErreur] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  function ouvrir(cible: Saisie, texte: string) {
+  // Le bouton qui a ouvert la saisie : à la fermeture, le focus lui revient (sinon il tombe sur <body>, WCAG 2.4.3).
+  const declencheur = useRef<string | null>(null);
+  useEffect(() => {
+    if (saisie !== null || declencheur.current === null) return;
+    const id = declencheur.current;
+    declencheur.current = null;
+    const rendu = requestAnimationFrame(() => document.getElementById(id)?.focus());
+    return () => cancelAnimationFrame(rendu);
+  }, [saisie]);
+
+  function ouvrir(cible: string, texte: string) {
+    declencheur.current = cible === 'nouveau' ? ID_AJOUTER : idModifier(cible);
     setSaisie(cible);
     setBrouillon(texte);
     setErreur(null);
@@ -82,6 +96,7 @@ export function CarteExemplesOperateur({ exemples, peutModifier, maxCaracteres, 
       <textarea
         id="ton-exemple-saisie"
         value={brouillon}
+        autoFocus
         maxLength={maxCaracteres}
         onChange={(e) => setBrouillon(e.target.value)}
       />
@@ -108,7 +123,7 @@ export function CarteExemplesOperateur({ exemples, peutModifier, maxCaracteres, 
           </span>
           {peutModifier ? (
             <div className="jr-carte-h-actions">
-              <Bouton variante="principal" taille="petit" disabled={pending} onClick={() => ouvrir('nouveau', '')}>
+              <Bouton id={ID_AJOUTER} variante="principal" taille="petit" disabled={pending} onClick={() => ouvrir('nouveau', '')}>
                 {libelles.ajouter}
               </Bouton>
             </div>
@@ -133,7 +148,7 @@ export function CarteExemplesOperateur({ exemples, peutModifier, maxCaracteres, 
               <p>{e.body}</p>
               {peutModifier ? (
                 <div className="jr-actions">
-                  <Bouton taille="petit" disabled={pending} onClick={() => ouvrir(e.id, e.body)}>
+                  <Bouton id={idModifier(e.id)} taille="petit" disabled={pending} onClick={() => ouvrir(e.id, e.body)}>
                     {libelles.modifier}
                   </Bouton>
                   <Bouton taille="petit" disabled={pending} onClick={() => lancer(() => actionBasculerExemple(e.id, !e.actif))}>

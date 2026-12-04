@@ -669,7 +669,8 @@
         "discard": "Discard",
         "findEmail": "Find the email",
         "retry": "Retry",
-        "reviewPost": "Review the post"
+        "reviewPost": "Review the post",
+        "retouch": "Edit"
       },
       "empty": {
         "title": "Nothing to send today",
@@ -715,7 +716,8 @@
           "blocked": "blocked",
           "cancelled": "cancelled",
           "skipped": "skipped"
-        }
+        },
+        "hintOpenerBlocked": "The AI opener could not be written: write the message by hand. It is only sent once approved."
       },
       "awaitingAcceptance": {
         "title": "{n, plural, one {# LinkedIn message waiting for the invitation to be accepted} other {# LinkedIn messages waiting for the invitation to be accepted}}",
@@ -726,7 +728,9 @@
           "invitation": "Invitation sent",
           "deadline": "Accept by"
         }
-      }
+      },
+      "blockedOpenerPending": "The AI opener is being written.",
+      "blockedOpenerMissing": "No opener could be written for this person."
     },
     "sources": {
       "title": "Sources",
@@ -1012,7 +1016,8 @@
         "testNote": "\"Send me a test\" enrolls your address as the campaign's test contact: the email goes out through the normal path and appears in Today's queue.",
         "listVariables": "Imported list columns",
         "listVariablesEmpty": "A campaign fed by an imported file also offers its columns: '{{'liste_nom_de_la_colonne'}}'.",
-        "openerPreview": "(written at send time)"
+        "openerPreview": "[opener written by the AI for each person]",
+        "errorOpenerTest": "The test cannot show the AI opener: it is written for each person. The preview shows where it goes."
       },
       "avertissements": {
         "messageSansInvitation": "Step {n}: a LinkedIn message only reaches a 1st-degree connection. Add an invitation step before it, or it will never be sent.",

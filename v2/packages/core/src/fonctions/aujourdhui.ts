@@ -111,6 +111,8 @@ export interface EnvoiPrevu {
   canalReel?: string;
   /** Action `blocked` que l'opérateur peut retoucher (accroche IA sans texte) : la ligne offre alors « Retoucher ». Absent de `lireAujourdhui`. */
   retouchable?: boolean;
+  /** Le blocage `missing_variable` vient de l'accroche IA (`payload.missingVariables`) : l'écran le dit au lieu du code brut. Absent de `lireAujourdhui`. */
+  accrocheManquante?: boolean;
 }
 
 export interface CampagneResume {

@@ -45,6 +45,12 @@ describe('la carte des messages de référence', () => {
     expect(html).toContain('Désactiver');
   });
 
+  it('les boutons qui ouvrent la saisie ont un id : le focus leur revient à la fermeture', () => {
+    const html = rendu(true);
+    expect(html).toContain('id="ton-exemple-ajouter"');
+    expect(html).toMatch(/id="ton-exemple-modifier-[^"]+"/);
+  });
+
   it('un exemple désactivé propose de le réactiver et se montre en retrait', () => {
     const html = rendu(true);
     expect(html).toContain('Réactiver');

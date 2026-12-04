@@ -77,6 +77,12 @@ export interface TableFileDuJourLibelles {
    * qu'on ne traite pas au passage pour ne pas la faire passer pour réglée.
    */
   postARelire: string;
+  /** L'accroche IA de cette personne n'est pas encore écrite : l'envoi attend, rien à faire. */
+  accrocheEnAttente: string;
+  /** Aucune accroche n'a pu être écrite : le `missing_variable` vient d'elle, pas d'un prénom manquant. */
+  accrocheManquante: string;
+  /** Ouvre le tiroir de retouche d'un envoi bloqué faute d'accroche. */
+  retoucher: string;
   /** Mène à l'onglet Posts de la campagne, là où la relecture se fait. */
   relirePost: string;
   /** Libellé accessible du lien du nom vers LinkedIn (« Profil LinkedIn de X, nouvel onglet »). */
@@ -90,6 +96,17 @@ export interface TableFileDuJourLibelles {
  * même blocage, sinon l'opérateur lit une explication sans geste, ou un geste sans explication.
  */
 const MOTIF_POST_A_RELIRE = 'post_a_relire';
+/** Écrit par le moteur (`email-salesblink.ts`) tant que l'accroche IA n'est pas écrite. */
+const MOTIF_ACCROCHE_EN_ATTENTE = 'accroche_en_attente';
+
+/** Le motif brut traduit quand l'écran sait le dire ; sinon le code, comme avant. */
+function motifAffiche(envoi: EnvoiPrevu, libelles: TableFileDuJourLibelles): string {
+  const motif = envoi.raisonEchec ?? '';
+  if (motif === MOTIF_POST_A_RELIRE) return libelles.postARelire;
+  if (motif === MOTIF_ACCROCHE_EN_ATTENTE) return libelles.accrocheEnAttente;
+  if (motif === 'missing_variable' && envoi.accrocheManquante) return libelles.accrocheManquante;
+  return motif;
+}
 
 /** Ton de puce par état — réutilisé par le tiroir « Relire avant envoi » (`TiroirRelecture`, même statut réel). */
 export const TON_ETAT: Record<EtatEnvoi, PuceTon> = {
@@ -166,7 +183,7 @@ function LigneEnvoiRendue({
         )}
         {envoi.raisonEchec && (etat === 'failed' || etat === 'blocked') && (
           <small className="jr-secondaire jr-detail-ligne avec-marge">
-            {envoi.raisonEchec === MOTIF_POST_A_RELIRE ? libelles.postARelire : envoi.raisonEchec}
+            {motifAffiche(envoi, libelles)}
           </small>
         )}
       </td>
@@ -177,6 +194,12 @@ function LigneEnvoiRendue({
           // plus par ligne pour construire ce lien.
           <Link href={`/campaigns/${campagneId}/posts`} className="jr-bouton petit">
             {libelles.relirePost}
+          </Link>
+        ) : etat === 'blocked' && envoi.retouchable ? (
+          // Une accroche refusée ou en échec laisse l'envoi bloqué : le geste est d'écrire le message à la main
+          // (le tiroir « Relire » sait retoucher un blocage de ce motif, et seulement de celui-ci).
+          <Link href={`?relire=${envoi.id}`} className="jr-bouton petit">
+            {libelles.retoucher}
           </Link>
         ) : etat === 'blocked' && envoi.raisonEchec === 'not_sendable' && envoi.signalId ? (
           <BoutonChercherEmail

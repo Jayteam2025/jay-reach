@@ -669,7 +669,8 @@
         "discard": "Écarter",
         "findEmail": "Chercher l'email",
         "retry": "Réessayer",
-        "reviewPost": "Relire le post"
+        "reviewPost": "Relire le post",
+        "retouch": "Retoucher"
       },
       "empty": {
         "title": "Rien à envoyer aujourd'hui",
@@ -715,7 +716,8 @@
           "blocked": "bloqué",
           "cancelled": "annulé",
           "skipped": "sauté"
-        }
+        },
+        "hintOpenerBlocked": "L'accroche IA n'a pas pu être écrite : écrivez le message à la main. Il n'est envoyé qu'une fois approuvé."
       },
       "awaitingAcceptance": {
         "title": "{n, plural, one {# message LinkedIn attend l'acceptation de l'invitation} other {# messages LinkedIn attendent l'acceptation de l'invitation}}",
@@ -726,7 +728,9 @@
           "invitation": "Invitation envoyée le",
           "deadline": "Limite d’acceptation"
         }
-      }
+      },
+      "blockedOpenerPending": "L'accroche IA est en cours d'écriture.",
+      "blockedOpenerMissing": "Aucune accroche n'a pu être écrite pour cette personne."
     },
     "sources": {
       "title": "Sources",
@@ -1012,7 +1016,8 @@
         "testNote": "« M'envoyer un test » inscrit votre adresse comme contact de test de la campagne : l'email part par le chemin normal et apparaît dans la File du jour.",
         "listVariables": "Colonnes de la liste importée",
         "listVariablesEmpty": "Une campagne alimentée par un fichier importé offre aussi ses colonnes : '{{'liste_nom_de_la_colonne'}}'.",
-        "openerPreview": "(écrite au moment de l'envoi)"
+        "openerPreview": "[accroche écrite par l'IA pour chaque personne]",
+        "errorOpenerTest": "Le test ne peut pas montrer l'accroche IA : elle est écrite pour chaque personne. L'aperçu montre où elle s'insère."
       },
       "avertissements": {
         "messageSansInvitation": "Étape {n} : un message LinkedIn n'atteint qu'une relation de 1er degré. Ajoutez une étape d'invitation avant lui, sinon il ne partira jamais.",

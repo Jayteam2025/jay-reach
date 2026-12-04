@@ -1126,6 +1126,8 @@ interface LigneEnvoi {
   texte_modifie: boolean;
   /** Une accroche `refused`, `guard_failed` ou `failed` pour l'inscription (voir `peutRetoucher`). */
   accroche_sans_texte: boolean;
+  /** `payload.missingVariables` contient `accroche_ia` : le `missing_variable` vient de l'accroche. */
+  accroche_manquante: boolean;
   /**
    * Objet du gabarit de l'étape, pour un envoi pas encore parti — `objet`
    * (`a.payload ->> 'subject'`) ne se pose qu'à l'envoi réussi
@@ -1213,6 +1215,7 @@ function versEnvoiPrevu(r: LigneEnvoi, fuseau: string, extraits: ReadonlyMap<str
     raisonEchec: r.block_reason ?? r.error,
     texteModifie: r.texte_modifie,
     canalReel: r.channel,
+    accrocheManquante: r.accroche_manquante,
     // Seul un blocage retouchable porte le geste : les autres états ont déjà leurs propres entrées.
     retouchable:
       r.status === 'blocked' &&
@@ -1329,6 +1332,8 @@ async function lireEnvoisDuJour(
               exists (select 1 from accroches ac /* jr:file_du_jour_accroche */
                        where ac.enrollment_id = a.enrollment_id and ac.organization_id = a.organization_id
                          and ac.status in ('refused', 'guard_failed', 'failed')) as accroche_sans_texte,
+              -- Le blocage missing_variable nomme l'accroche : l'écran le dit, au lieu du code brut.
+              coalesce(a.payload -> 'missingVariables' ? 'accroche_ia', false) as accroche_manquante,
               c.first_name, c.last_name, c.linkedin_url, c.job_title, c.source_signal_id as signal_id,
               camp.name as campagne_nom, ${sqlRangEtape('st')} as etape, s.identity as expediteur,
               e.contact_id, lm.raw_row,
