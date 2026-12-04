@@ -89,6 +89,18 @@ export interface FicheScore {
   readonly explication: string | null;
 }
 
+/**
+ * Accroche IA d'une inscription (table `accroches`). `statut` reprend `accroches.status`. `angle` et `texte`
+ * ne sont posés qu'une fois l'accroche écrite. `motif` est le code de refus, de garde ou d'erreur ;
+ * pour un `refused` c'est le texte libre du modèle (l'écran ne le traduit pas, il l'affiche sous un libellé).
+ */
+export interface FicheAccroche {
+  readonly statut: 'pending' | 'written' | 'refused' | 'guard_failed' | 'failed';
+  readonly angle: string | null;
+  readonly texte: string | null;
+  readonly motif: string | null;
+}
+
 export type EtatEtapeSequence = 'faite' | 'en_cours' | 'a_venir';
 
 export interface FicheEtape {
@@ -186,6 +198,11 @@ export interface Fiche {
   readonly statut: StatutContactCampagne;
   readonly score: FicheScore | null;
   readonly pourquoi: FichePourquoi | null;
+  /**
+   * Accroche de l'inscription dans la campagne demandée ; sans campagne, celle de l'inscription la plus
+   * récente qui en a une. `null` quand aucune ligne `accroches` n'existe : rien à afficher.
+   */
+  readonly accroche: FicheAccroche | null;
   /** `null` sans inscription dans la campagne demandée (pas encore contacté, ou aucune `campagneId` fournie). */
   readonly sequence: FicheSequence | null;
   readonly echanges: MessageFicheContact[];
@@ -479,6 +496,29 @@ export async function lireFiche(ctx: Contexte, entree: unknown): Promise<Fiche> 
     };
   }
 
+  // Accroche IA : par inscription. Dans une campagne, celle de l'inscription de cette campagne ;
+  // sinon la ligne la plus récente du contact. Toujours bornée à l'organisation.
+  const accrocheRes = await ctx.ex.query<{
+    status: FicheAccroche['statut'];
+    angle: string | null;
+    text: string | null;
+    error: string | null;
+  }>(
+    campagneId
+      ? `select status, angle, text, error from accroches /* jr:fiche_accroche_campagne */
+          where enrollment_id = $1 and contact_id = $2 and organization_id = $3
+          limit 1`
+      : `select status, angle, text, error from accroches /* jr:fiche_accroche_recente */
+          where contact_id = $2 and organization_id = $3 and $1::uuid is null
+          order by created_at desc, id desc
+          limit 1`,
+    [enrollmentId, contactId, ctx.organisationId],
+  );
+  const accrocheLigne = accrocheRes.rows[0];
+  const accroche: FicheAccroche | null = accrocheLigne
+    ? { statut: accrocheLigne.status, angle: accrocheLigne.angle, texte: accrocheLigne.text, motif: accrocheLigne.error }
+    : null;
+
   // Échanges : tous les fils du contact (email, LinkedIn…), messages fusionnés par date.
   // `last_message_at` (`threads`, `timestamptz`) revient de `pg` comme un objet
   // `Date`, pas une chaîne : le type de la ligne brute le reflète, `comparerInstantsDesc`
@@ -567,6 +607,7 @@ export async function lireFiche(ctx: Contexte, entree: unknown): Promise<Fiche> 
     statut,
     score: scoreDeSignal(signal),
     pourquoi: pourquoiDeSignal(signal),
+    accroche,
     sequence,
     echanges,
     filId,

@@ -605,6 +605,25 @@
       "actions": {
         "discardFromCampaign": "Uit campagne verwijderen",
         "doNotContact": "Niet meer contacteren"
+      },
+      "opener": {
+        "title": "Opener geschreven door de AI",
+        "pending": "Wordt geschreven.",
+        "angle": "Invalshoek: {angle}",
+        "angleInconnu": "onbekende invalshoek",
+        "refused": "Het model vond niets degelijks:",
+        "failedTitle": "Er is geen opener geschreven:",
+        "unknownReason": "Onbekende reden",
+        "reasons": {
+          "sans_cle": "er is geen modelsleutel opgeslagen.",
+          "json_invalide": "het antwoord van het model was onleesbaar.",
+          "erreur_llm": "het model gaf een fout terug.",
+          "delai_depasse": "de termijn van 36 uur is verstreken.",
+          "longueur": "de opener was langer dan toegestaan.",
+          "fait_absent": "de opener noemde een feit dat Jay Reach niet kent.",
+          "nom_propre": "de opener noemde een eigennaam die niet in de gegevens staat.",
+          "liste_noire": "de opener bevatte een verboden formulering."
+        }
       }
     },
     "file": {
@@ -992,7 +1011,8 @@
         "testSent": "Test verzonden: hij verschijnt binnenkort in de wachtrij van vandaag.",
         "testNote": "\"Stuur mij een test\" schrijft je adres in als testcontact van de campagne: de e-mail volgt het normale pad en verschijnt in de wachtrij van vandaag.",
         "listVariables": "Kolommen van de geïmporteerde lijst",
-        "listVariablesEmpty": "Een campagne die door een geïmporteerd bestand wordt gevoed, biedt ook zijn kolommen aan: '{{'liste_nom_de_la_colonne'}}'."
+        "listVariablesEmpty": "Een campagne die door een geïmporteerd bestand wordt gevoed, biedt ook zijn kolommen aan: '{{'liste_nom_de_la_colonne'}}'.",
+        "openerPreview": "(geschreven op het moment van verzending)"
       },
       "avertissements": {
         "messageSansInvitation": "Stap {n}: een LinkedIn-bericht bereikt alleen een connectie van de 1e graad. Voeg er een uitnodigingsstap vóór toe, anders wordt het nooit verstuurd.",
@@ -1657,7 +1677,8 @@
         "natureHint": "Bepaalt welke variabelen beschikbaar zijn in de inhoud (bijv. '{{'signal_titre'}}' bestaat alleen voor een campagne die door een signaal wordt gevoed).",
         "subject": "Onderwerp",
         "body": "Inhoud",
-        "bodyHint": "Variabelen: klik om op de cursorpositie in te voegen."
+        "bodyHint": "Variabelen: klik om op de cursorpositie in te voegen.",
+        "errorOpenerLetter": "De AI-opener is niet beschikbaar voor een brief: haal hem uit de tekst."
       }
     },
     "moteur": {

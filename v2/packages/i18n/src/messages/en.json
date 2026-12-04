@@ -605,6 +605,25 @@
       "actions": {
         "discardFromCampaign": "Discard from campaign",
         "doNotContact": "Do not contact"
+      },
+      "opener": {
+        "title": "Opener written by the AI",
+        "pending": "Being written.",
+        "angle": "Angle: {angle}",
+        "angleInconnu": "unknown angle",
+        "refused": "The model found nothing solid:",
+        "failedTitle": "No opener was written:",
+        "unknownReason": "Unknown reason",
+        "reasons": {
+          "sans_cle": "no model key is saved.",
+          "json_invalide": "the model's answer could not be read.",
+          "erreur_llm": "the model returned an error.",
+          "delai_depasse": "the 36-hour deadline has passed.",
+          "longueur": "the opener was longer than allowed.",
+          "fait_absent": "the opener cited a fact Jay Reach does not know.",
+          "nom_propre": "the opener cited a proper name missing from the data.",
+          "liste_noire": "the opener contained a banned phrase."
+        }
       }
     },
     "file": {
@@ -992,7 +1011,8 @@
         "testSent": "Test sent: it will appear soon in Today's queue.",
         "testNote": "\"Send me a test\" enrolls your address as the campaign's test contact: the email goes out through the normal path and appears in Today's queue.",
         "listVariables": "Imported list columns",
-        "listVariablesEmpty": "A campaign fed by an imported file also offers its columns: '{{'liste_nom_de_la_colonne'}}'."
+        "listVariablesEmpty": "A campaign fed by an imported file also offers its columns: '{{'liste_nom_de_la_colonne'}}'.",
+        "openerPreview": "(written at send time)"
       },
       "avertissements": {
         "messageSansInvitation": "Step {n}: a LinkedIn message only reaches a 1st-degree connection. Add an invitation step before it, or it will never be sent.",
@@ -1657,7 +1677,8 @@
         "natureHint": "Determines which variables are available in the body (e.g. '{{'signal_titre'}}' only exists for a campaign fed by a signal).",
         "subject": "Subject",
         "body": "Body",
-        "bodyHint": "Variables: click to insert at the cursor."
+        "bodyHint": "Variables: click to insert at the cursor.",
+        "errorOpenerLetter": "The AI opener is not available for a letter: remove it from the body."
       }
     },
     "moteur": {

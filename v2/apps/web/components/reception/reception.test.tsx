@@ -52,6 +52,7 @@ const FICHE: Fiche = {
   statut: 'a_repondu',
   score: { valeur: 91, explication: null },
   pourquoi: { providerId: 'adzuna', titre: 'Business developer senior', date: '2026-09-04T00:00:00.000Z', url: null, extrait: null },
+  accroche: null,
   sequence: {
     etapes: [
       { position: 1, etat: 'faite' },

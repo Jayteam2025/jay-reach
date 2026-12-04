@@ -80,11 +80,13 @@ export const VARIABLES_DE_POST: ReadonlySet<string> = new Set(['post_auteur', 'p
  * UNE seule liste pour le tiroir d'étape et la table des modèles. Les alias de
  * `VARIABLES_HERITEES` n'y sont pas : ils se tolèrent à la lecture, ils ne se proposent pas.
  * Les variables de post ne sont offertes qu'avec une source de post, pour ne pas tendre un
- * piège : sans fiche, elles bloqueraient chaque envoi.
+ * piège : sans fiche, elles bloqueraient chaque envoi. `accroche_ia` n'est pas offerte pour un courrier.
  */
-export function variablesProposees(nature: CampaignNature, aSourceDePost: boolean): string[] {
+export function variablesProposees(nature: CampaignNature, aSourceDePost: boolean, canal?: string): string[] {
   return Object.entries(STANDARD_VARIABLES)
     .filter(([nom, dispo]) => (dispo === 'always' || dispo === nature) && (aSourceDePost || !VARIABLES_DE_POST.has(nom)))
+    // Une lettre n'a pas d'accroche écrite par le modèle : l'enregistrement la refuse (`accroche_courrier`).
+    .filter(([nom]) => !(nom === 'accroche_ia' && canal === 'letter'))
     .map(([nom]) => nom);
 }
 

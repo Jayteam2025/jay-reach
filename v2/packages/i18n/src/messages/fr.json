@@ -605,6 +605,25 @@
       "actions": {
         "discardFromCampaign": "Écarter de la campagne",
         "doNotContact": "Ne plus contacter"
+      },
+      "opener": {
+        "title": "Accroche écrite par l'IA",
+        "pending": "En cours d'écriture.",
+        "angle": "Angle : {angle}",
+        "angleInconnu": "angle inconnu",
+        "refused": "Le modèle n'a rien trouvé de solide :",
+        "failedTitle": "Aucune accroche n'a été écrite :",
+        "unknownReason": "Raison inconnue",
+        "reasons": {
+          "sans_cle": "aucune clé du modèle n'est enregistrée.",
+          "json_invalide": "la réponse du modèle était illisible.",
+          "erreur_llm": "le modèle a répondu par une erreur.",
+          "delai_depasse": "le délai de 36 heures est dépassé.",
+          "longueur": "l'accroche dépassait la longueur permise.",
+          "fait_absent": "l'accroche citait un fait que Jay Reach ne connaît pas.",
+          "nom_propre": "l'accroche citait un nom propre absent des données.",
+          "liste_noire": "l'accroche contenait une formule interdite."
+        }
       }
     },
     "file": {
@@ -992,7 +1011,8 @@
         "testSent": "Test envoyé : il apparaîtra bientôt dans la File du jour.",
         "testNote": "« M'envoyer un test » inscrit votre adresse comme contact de test de la campagne : l'email part par le chemin normal et apparaît dans la File du jour.",
         "listVariables": "Colonnes de la liste importée",
-        "listVariablesEmpty": "Une campagne alimentée par un fichier importé offre aussi ses colonnes : '{{'liste_nom_de_la_colonne'}}'."
+        "listVariablesEmpty": "Une campagne alimentée par un fichier importé offre aussi ses colonnes : '{{'liste_nom_de_la_colonne'}}'.",
+        "openerPreview": "(écrite au moment de l'envoi)"
       },
       "avertissements": {
         "messageSansInvitation": "Étape {n} : un message LinkedIn n'atteint qu'une relation de 1er degré. Ajoutez une étape d'invitation avant lui, sinon il ne partira jamais.",
@@ -1657,7 +1677,8 @@
         "natureHint": "Décide des variables disponibles dans le corps (ex. '{{'signal_titre'}}' n'existe que pour une campagne alimentée par un signal).",
         "subject": "Objet",
         "body": "Corps",
-        "bodyHint": "Variables : cliquez pour insérer au curseur."
+        "bodyHint": "Variables : cliquez pour insérer au curseur.",
+        "errorOpenerLetter": "L'accroche IA n'est pas disponible pour un courrier : retirez-la du corps."
       }
     },
     "moteur": {

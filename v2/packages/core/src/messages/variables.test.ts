@@ -345,6 +345,13 @@ describe('variablesProposees (source unique des puces)', () => {
     expect(v.some((n) => n.startsWith('post_'))).toBe(false);
   });
 
+  it('propose accroche_ia, sauf pour un courrier', () => {
+    expect(variablesProposees('signal', false)).toContain('accroche_ia');
+    expect(variablesProposees('signal', false, 'email')).toContain('accroche_ia');
+    expect(variablesProposees('signal', false, 'letter')).not.toContain('accroche_ia');
+    expect(variablesProposees('list', true, 'letter')).toContain('prenom');
+  });
+
   it('signal avec source de post : propose les quatre variables de post', () => {
     const v = variablesProposees('signal', true);
     expect(v).toEqual(expect.arrayContaining(['post_auteur', 'post_sujet', 'post_url', 'post_date']));
