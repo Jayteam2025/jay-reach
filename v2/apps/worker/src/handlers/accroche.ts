@@ -44,6 +44,9 @@ import {
   tauxMesures,
   terminerAccrocheSansTexte,
   analyserSortie,
+  fuseauDeLOrganisation,
+  jourCourantDansFuseau,
+  plafondDuJour,
   type Angle,
   type CompteAngle,
   type ContexteEcriture,
@@ -54,8 +57,24 @@ import {
 } from '@jay-reach/core';
 import { createAnthropicLLM, type LLMRequest, type LLMResponse } from '@jay-reach/providers';
 import { resolveProviderCredentials } from '../credentials.js';
-import { prendreCreditAnthropic } from './fiche-post.js';
 import { buildMessageValues, chargerLigneInscription, loadSnippets } from './message-values.js';
+
+/** Fournisseur du crédit du jour des accroches : distinct de `anthropic` (la notation), pour que l'un n'épuise pas l'autre. */
+export const PROVIDER_CREDIT_ACCROCHE = 'anthropic_accroche';
+
+/**
+ * Une unité du crédit du jour des accroches, au plafond `accroches_par_jour` et sur le jour de l'organisation.
+ * Plafond atteint : `false`.
+ */
+export async function prendreCreditAccroche(pool: Pool, organizationId: string): Promise<boolean> {
+  const plafond = await plafondDuJour(pool, organizationId, 'accroches_par_jour');
+  const jour = jourCourantDansFuseau(await fuseauDeLOrganisation(pool, organizationId));
+  const credit = await pool.query<{ ok: boolean }>(
+    `select app.consume_provider_credit($1, $2, $3, 1, $4::date) as ok /* jr:accroche_credit */`,
+    [organizationId, PROVIDER_CREDIT_ACCROCHE, plafond, jour],
+  );
+  return credit.rows[0]?.ok === true;
+}
 
 export const FILE_ACCROCHE = 'accroche.ecrire';
 
@@ -279,7 +298,7 @@ export function dependancesAccrocheReelles(pool: Pool, encryptionKey?: string): 
         complete: (req) => provider.complete(req, { workspaceId: org, providerType: 'anthropic', apiKey, credentials: {}, config }),
       };
     },
-    prendreCredit: (org) => prendreCreditAnthropic(pool, org),
+    prendreCredit: (org) => prendreCreditAccroche(pool, org),
     alea: Math.random,
     compterTentative: (org, id) => compterTentativeAccroche(pool, org, id),
     repousserAuLendemain: (org, id) => repousserAccrocheAuLendemain(pool, org, id),

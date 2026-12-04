@@ -891,3 +891,33 @@ describe('le rythme en trois crans', () => {
     });
   });
 });
+
+describe('accroches_par_jour : crédit quotidien propre aux accroches', () => {
+  const CLE = 'accroches_par_jour';
+  const env = process.env.ACCROCHE_DAILY_CAP;
+  afterEach(() => {
+    if (env === undefined) delete process.env.ACCROCHE_DAILY_CAP;
+    else process.env.ACCROCHE_DAILY_CAP = env;
+  });
+
+  it('le défaut est 50, porté par ACCROCHE_DAILY_CAP, et aucun repli credentials ne le concerne', async () => {
+    delete process.env.ACCROCHE_DAILY_CAP;
+    expect(CLES_REGLAGES.find((r) => r.cle === CLE)).toEqual({ cle: CLE, defaut: 50, env: 'ACCROCHE_DAILY_CAP' });
+    expect((await lireReglages(faux({ 'from organization_settings': [] })))[CLE]).toBe(50);
+    const ctx = faux({ 'from organization_settings': [] });
+    expect(await plafondDuJour(ctx.ex, 'org', CLE)).toBe(50);
+    // Aucune lecture de `credentials` : le plafond de scoring n'a rien à voir avec celui-ci.
+    const sqls = (ctx.ex.query as unknown as { mock: { calls: [string][] } }).mock.calls.map((c) => c[0]);
+    expect(sqls.some((s) => /from credentials/i.test(s))).toBe(false);
+  });
+
+  it("le réglage de l'organisation remplace le défaut, et s'écrit comme les autres plafonds", async () => {
+    const ctx = faux({ 'from organization_settings': [{ key: CLE, value: 12 }] });
+    expect((await lireReglages(ctx))[CLE]).toBe(12);
+    expect(await plafondDuJour(ctx.ex, 'org', CLE)).toBe(12);
+    expect(schemaEcrireReglage.safeParse({ cle: CLE, valeur: 12 }).success).toBe(true);
+    expect(schemaEcrireReglage.safeParse({ cle: CLE, valeur: -1 }).success).toBe(false);
+    await ecrireReglage(ctx, { cle: CLE, valeur: 12 });
+    expect(ctx.ex.query).toHaveBeenCalledWith(expect.stringMatching(/insert into organization_settings/i), expect.any(Array));
+  });
+});

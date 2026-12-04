@@ -35,7 +35,9 @@ Versionnement sémantique.
   du jour pour retouche. Le nouvel écran Réglages > Ton des messages recueille les exemples de ton et les règles de style, liste les
   exemples appris des réponses obtenues, et affiche les envois et réponses par angle (« pas encore mesuré » sous 30 envois). La
   fiche contact montre l'accroche, son angle et le motif d'un refus. Une campagne qui n'utilise pas la variable ne change pas.
-  La commande `jay-reach accroche essai` écrit des accroches sans rien enregistrer ni envoyer (elle consomme le crédit Anthropic du jour), pour juger la garde et le ton avant activation ; son option `--campagne` la limite à une campagne, même en brouillon ou en pause.
+  La commande `jay-reach accroche essai` écrit des accroches sans rien enregistrer ni envoyer (elle consomme le crédit du jour des accroches), pour juger la garde et le ton avant activation ; son option `--campagne` la limite à une campagne, même en brouillon ou en pause.
+  Les accroches ont leur propre crédit du jour, `accroches_par_jour` (50 par défaut, réglable par organisation) : la notation, qui épuise déjà
+  `scoring_par_jour` chaque jour, ne les prive plus de modèle. Au plus 10 exemples de l'opérateur (les plus récents actifs) sont injectés dans la consigne.
   Une campagne qui utilise la variable compte comme une campagne qui nomme un post : la fiche du post se relit avant toute écriture
   ou dépense. Une action bloquée faute d'accroche (refusée, rejetée par la garde ou en échec) se retouche depuis la File du jour
   (« Retoucher », puis « Enregistrer et envoyer ») ; un prénom manquant, lui, ne se retouche pas. L'envoi de test d'une étape qui

@@ -13,7 +13,7 @@
 import pg from 'pg';
 import {
   dependancesAccrocheReelles,
-  prendreCreditAnthropic,
+  prendreCreditAccroche,
   executerCommande,
   lireContexteEssai,
   lireInscriptionsPourEssai,
@@ -100,7 +100,7 @@ const ecritures = () => journal.filter((sql) => /^\s*(insert|update|delete|with)
 function depsEssai(sorties, { texte = SORTIE } = {}) {
   const base = {
     ...dependancesAccrocheReelles(poolEspion, undefined),
-    prendreCredit: (org) => prendreCreditAnthropic(poolCredit, org),
+    prendreCredit: (org) => prendreCreditAccroche(poolCredit, org),
     modelePour: async () => ({ modele: 'modele-test', complete: async () => ({ text: texte, usage: { input_tokens: 1, output_tokens: 1 } }) }),
     alea: () => 0.9,
   };

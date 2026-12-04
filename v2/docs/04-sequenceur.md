@@ -79,6 +79,10 @@ restée `accroche_en_attente` dont l'accroche n'est plus `pending`, pour la cour
   (si le lead a un post non relu, l'écriture attend la relecture, et l'action reste bloquée `post_a_relire`) ;
 - sans clé Anthropic pour l'organisation : `failed` (`sans_cle`), sans appel ; si le plafond restant pour l'accroche est inférieur à
   40 caractères (300 moins le modèle rendu sans l'accroche, pour une invitation LinkedIn) : `guard_failed` (`longueur`), sans appel ;
+- **crédit à part** : chaque appel au modèle prend une unité du crédit du jour `anthropic_accroche`, au plafond réglable `accroches_par_jour`
+  (50 par défaut, `ACCROCHE_DAILY_CAP`, réglable par organisation, jour et remise à zéro au fuseau de l'organisation). La notation et la
+  fiche de post gardent `anthropic` et `scoring_par_jour` : l'un n'épuise pas l'autre. Crédit épuisé : l'accroche est reportée au
+  début du lendemain, sans appel, sans tentative comptée ;
 - deux appels au modèle au plus par accroche, toutes exécutions confondues ; un JSON invalide compte comme une tentative, et la
   seconde reçoit l'erreur exacte de la première ;
 - une erreur technique du modèle (clé révoquée, 429, 5xx) compte comme une tentative et déclenche un nouvel essai 30 minutes plus
@@ -98,10 +102,10 @@ reprise le délai repart de zéro.
 une action portant la variable est partie sans `body_override` ; la réponse compte si elle arrive après ce premier départ. Une case
 angle × famille n'est « mesurée » qu'à partir de 30 envois. Environ 20 % des écritures reçoivent un angle imposé (exploration), tiré
 dans la famille du lead parmi les angles permis les moins envoyés. Une accroche qui a obtenu une réponse devient un exemple appris
-(5 au plus injectés, 2 par angle et par famille) ; les exemples de l'opérateur restent toujours présents.
+(5 au plus injectés, 2 par angle et par famille) ; les exemples de l'opérateur restent présents, dans la limite des 10 plus récents actifs (`EXEMPLES_OPERATEUR_MAX`), bornée dans la requête et dans la consigne. L'écran Ton les affiche tous.
 
 **Passage à blanc.** `jay-reach accroche essai --organisation <uuid> [--nombre <1..50>] [--campagne <uuid>]` (20 par défaut)
-rédige les accroches de N inscriptions réelles sans rien enregistrer ni envoyer ; il consomme le crédit Anthropic du jour (compteur partagé avec la notation). `--campagne <uuid>` (facultatif) limite l'essai à une campagne, même en brouillon ou en pause ; si aucune de ses étapes n'utilise la variable, le corps de la première étape à message sert de modèle (plafond 280).
+rédige les accroches de N inscriptions réelles sans rien enregistrer ni envoyer ; il consomme le crédit du jour des accroches (voir ci-dessous), jamais celui de la notation. `--campagne <uuid>` (facultatif) limite l'essai à une campagne, même en brouillon ou en pause ; si aucune de ses étapes n'utilise la variable, le corps de la première étape à message sert de modèle (plafond 280).
 
 ## Politique d'approbation
 

@@ -11,6 +11,8 @@
 //   7. accroches.ts : retirer `acc.organization_id = $1` de lireContexteEcriture — (f1) rougit.
 //   8. accroches.ts : remplacer le calcul du lendemain par `now() + interval '1 day'` — (e1) rougit.
 //   9. accroche.ts : ne pas relâcher à l'issue `written` — (d2) rougit.
+//  10. accroche.ts dependancesAccrocheReelles : remettre `prendreCreditAnthropic` à la place de `prendreCreditAccroche` — cr1 rougit.
+//  11. accroche.ts prendreCreditAccroche : lire `scoring_par_jour` au lieu de `accroches_par_jour` — cr5 rougit.
 import pg from 'pg';
 import PgBoss from 'pg-boss';
 import {
@@ -267,6 +269,70 @@ async function lendemain() {
   check('e3. le balayage ne l\'enfile pas avant l\'heure', (await jobsAccroche(m)).length === 0);
 }
 
+/** Les dépendances de production COMPLÈTES, crédit compris ; seul le modèle est factice, et compte ses appels. */
+function depsCreditReel() {
+  const appels = { n: 0 };
+  const reelles = dependancesAccrocheReelles(pool, undefined);
+  return {
+    appels,
+    deps: {
+      ...reelles,
+      modelePour: async () => ({
+        modele: 'modele-test',
+        complete: async () => {
+          appels.n += 1;
+          return { text: SORTIE, usage: { input_tokens: 1, output_tokens: 1 } };
+        },
+      }),
+      alea: () => 0.9,
+    },
+  };
+}
+
+async function creditDedie() {
+  console.log('\n# (cr) crédit quotidien propre aux accroches (provider anthropic_accroche), exécuté pour de vrai');
+  const jourUtc = `(now() at time zone 'UTC')::date`;
+  const pret = async () => {
+    const m = await monde('{{accroche_ia}} Bonjour');
+    await pendingDepuis(m, 1);
+    await actionBloquee(m);
+    await q(`insert into organization_settings (organization_id, key, value) values ($1, 'fuseau', '"UTC"'::jsonb)`, [m.org]);
+    return m;
+  };
+  const usage = async (m, provider) =>
+    (await q(`select used from provider_daily_usage where organization_id = $1 and provider_id = $2 and usage_date = ${jourUtc}`, [m.org, provider])).rows[0]?.used ?? 0;
+
+  // (a) la notation a épuisé `anthropic` : l'accroche s'écrit quand même, sur son propre crédit.
+  const a = await pret();
+  await q(`insert into organization_settings (organization_id, key, value) values ($1, 'scoring_par_jour', '100'::jsonb)`, [a.org]);
+  await q(`insert into provider_daily_usage (organization_id, provider_id, usage_date, used, daily_cap) values ($1, 'anthropic', ${jourUtc}, 100, 100)`, [a.org]);
+  const accA = await accroche(a);
+  const ra = depsCreditReel();
+  const issueA = await traiterEcritureAccroche(ra.deps, { organisationId: a.org, accrocheId: accA.id });
+  check('cr1. `anthropic` à 100/100 : l\'accroche est écrite', issueA.statut === 'written' && (await accroche(a)).status === 'written' && ra.appels.n === 1, JSON.stringify(issueA));
+  check('cr2. le crédit pris est `anthropic_accroche` (1), celui de la notation n\'a pas bougé (100)', (await usage(a, 'anthropic_accroche')) === 1 && (await usage(a, 'anthropic')) === 100);
+
+  // (b) le crédit des accroches est épuisé : report au lendemain, aucun appel au modèle, aucune tentative.
+  const b = await pret();
+  await q(`update organization_settings set value = '"Pacific/Auckland"'::jsonb where organization_id = $1 and key = 'fuseau'`, [b.org]);
+  await q(`insert into provider_daily_usage (organization_id, provider_id, usage_date, used, daily_cap) values ($1, 'anthropic_accroche', (now() at time zone 'Pacific/Auckland')::date, 50, 50)`, [b.org]);
+  const accB = await accroche(b);
+  const rb = depsCreditReel();
+  const issueB = await traiterEcritureAccroche(rb.deps, { organisationId: b.org, accrocheId: accB.id });
+  const apresB = await accroche(b);
+  const attendu = (await q(`select (date_trunc('day', now() at time zone 'Pacific/Auckland') + interval '1 day') at time zone 'Pacific/Auckland' as t`)).rows[0].t;
+  check('cr3. crédit accroches épuisé (50/50, défaut) : reportée, aucun appel au modèle', issueB.etat === 'reportee' && rb.appels.n === 0, JSON.stringify(issueB));
+  check('cr4. attempts inchangé, toujours pending, next_attempt_at = minuit local du lendemain', apresB.status === 'pending' && apresB.attempts === 0 && apresB.next_attempt_at?.getTime() === attendu.getTime(), JSON.stringify({ s: apresB.status, a: apresB.attempts, n: apresB.next_attempt_at }));
+
+  // (c) un réglage d'organisation remplace le défaut de 50 : plafond posé à 2, 2 déjà pris, le défaut en aurait permis 48 de plus.
+  const c = await pret();
+  await q(`insert into organization_settings (organization_id, key, value) values ($1, 'accroches_par_jour', '2'::jsonb)`, [c.org]);
+  await q(`insert into provider_daily_usage (organization_id, provider_id, usage_date, used, daily_cap) values ($1, 'anthropic_accroche', ${jourUtc}, 2, 2)`, [c.org]);
+  const rc = depsCreditReel();
+  const c1 = await traiterEcritureAccroche(rc.deps, { organisationId: c.org, accrocheId: (await accroche(c)).id });
+  check('cr5. plafond d\'organisation à 2, atteint : reportée sans appel au modèle (le défaut de 50 est remplacé)', c1.etat === 'reportee' && rc.appels.n === 0, JSON.stringify(c1));
+}
+
 async function isolation() {
   console.log('\n# (f) isolation par organisation');
   const a = await monde('{{accroche_ia}}');
@@ -355,7 +421,7 @@ async function ecrivabilite() {
   check('i1. variable dans l\'objet seul : ligne créée', (await lignes(objet)) === 1);
 }
 
-await jouer(creation, etapesAVenir, delai, enfilage, ecriture, lendemain, isolation, ecrivabilite);
+await jouer(creation, etapesAVenir, delai, enfilage, ecriture, lendemain, creditDedie, isolation, ecrivabilite);
 await boss.stop({ graceful: false, timeout: 2000 }).catch(() => undefined);
 await pool.end();
 process.exit(failures === 0 ? 0 : 1);

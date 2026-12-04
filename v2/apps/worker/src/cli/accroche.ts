@@ -8,8 +8,7 @@
 import { pathToFileURL } from 'node:url';
 import { lireContexteEssai, lireInscriptionsPourEssai, lirePremiereEtapeAMessage } from '@jay-reach/core';
 import { createPool, createPoolLecture } from '../db.js';
-import { dependancesAccrocheReelles } from '../handlers/accroche.js';
-import { prendreCreditAnthropic } from '../handlers/fiche-post.js';
+import { dependancesAccrocheReelles, prendreCreditAccroche } from '../handlers/accroche.js';
 import { executerCommande, type DependancesEssai } from '../handlers/accroche-essai.js';
 
 async function main(): Promise<void> {
@@ -26,7 +25,7 @@ async function main(): Promise<void> {
     lireInscriptions: (org, n, campagneId) => lireInscriptionsPourEssai(poolLecture, org, n, campagneId),
     lirePremiereEtape: (org, campagneId, locale) => lirePremiereEtapeAMessage(poolLecture, org, campagneId, locale),
     lireContexteEssai: (org, id) => lireContexteEssai(poolLecture, org, id),
-    base: { ...dependancesAccrocheReelles(poolLecture, process.env.ENCRYPTION_KEY), prendreCredit: (org) => prendreCreditAnthropic(pool, org) },
+    base: { ...dependancesAccrocheReelles(poolLecture, process.env.ENCRYPTION_KEY), prendreCredit: (org) => prendreCreditAccroche(pool, org) },
   };
   let code = 1;
   try {

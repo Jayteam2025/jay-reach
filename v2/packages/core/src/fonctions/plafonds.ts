@@ -34,6 +34,7 @@ import { enregistrerHeuresEnvoiLinkedIn, lireHeuresEnvoiLinkedIn } from '../link
 export type ClePlafond =
   | 'scoring_par_jour'
   | 'enrichissements_par_jour'
+  | 'accroches_par_jour'
   | 'linkedin_posts_par_jour'
   | 'linkedin_requetes_par_heure'
   | 'linkedin_personnes_par_passage'
@@ -57,6 +58,7 @@ export const TON_REGLES_MAX = 2000;
 const CLE_PLAFOND_VALUES = [
   'scoring_par_jour',
   'enrichissements_par_jour',
+  'accroches_par_jour',
   'linkedin_posts_par_jour',
   'linkedin_requetes_par_heure',
   'linkedin_personnes_par_passage',
@@ -77,6 +79,9 @@ const CLE_PLAFOND_VALUES = [
 export const CLES_REGLAGES: readonly { cle: ClePlafond; defaut: number | string; env?: string }[] = [
   { cle: 'scoring_par_jour', defaut: 300, env: 'SCORE_DAILY_CAP' },
   { cle: 'enrichissements_par_jour', defaut: 30, env: 'ENRICH_DAILY_CAP' },
+  // Les accroches IA ont leur propre crédit du jour (`anthropic_accroche`), distinct de celui de la notation :
+  // elles partageaient `scoring_par_jour`, que le scoring épuise déjà chaque jour. Aucun repli historique.
+  { cle: 'accroches_par_jour', defaut: 50, env: 'ACCROCHE_DAILY_CAP' },
   { cle: 'linkedin_posts_par_jour', defaut: 3, env: 'LINKEDIN_POSTS_DAILY_CAP' },
   { cle: 'linkedin_requetes_par_heure', defaut: 60, env: 'LINKEDIN_REQUESTS_HOURLY_CAP' },
   // 100 : trois posts par jour (plafond ci-dessus) font 300 personnes, soit exactement le plafond
