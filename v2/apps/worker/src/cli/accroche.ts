@@ -7,8 +7,9 @@
  */
 import { pathToFileURL } from 'node:url';
 import { lireContexteEssai, lireInscriptionsPourEssai } from '@jay-reach/core';
-import { createPool } from '../db.js';
+import { createPool, createPoolLecture } from '../db.js';
 import { dependancesAccrocheReelles } from '../handlers/accroche.js';
+import { prendreCreditAnthropic } from '../handlers/fiche-post.js';
 import { executerCommande, type DependancesEssai } from '../handlers/accroche-essai.js';
 
 async function main(): Promise<void> {
@@ -17,18 +18,20 @@ async function main(): Promise<void> {
     console.error('DATABASE_URL manquant');
     process.exit(1);
   }
+  // Toutes les lectures passent par un pool en lecture seule ; le pool normal ne sert qu'au crédit Anthropic.
   const pool = createPool(connectionString);
+  const poolLecture = createPoolLecture(connectionString);
   const d: DependancesEssai = {
     ecrire: (l) => console.log(l),
-    lireInscriptions: (org, n) => lireInscriptionsPourEssai(pool, org, n),
-    lireContexteEssai: (org, id) => lireContexteEssai(pool, org, id),
-    base: dependancesAccrocheReelles(pool, process.env.ENCRYPTION_KEY),
+    lireInscriptions: (org, n) => lireInscriptionsPourEssai(poolLecture, org, n),
+    lireContexteEssai: (org, id) => lireContexteEssai(poolLecture, org, id),
+    base: { ...dependancesAccrocheReelles(poolLecture, process.env.ENCRYPTION_KEY), prendreCredit: (org) => prendreCreditAnthropic(pool, org) },
   };
   let code = 1;
   try {
     code = await executerCommande(process.argv.slice(2), d);
   } finally {
-    await pool.end();
+    await Promise.all([pool.end(), poolLecture.end()]);
   }
   process.exit(code);
 }

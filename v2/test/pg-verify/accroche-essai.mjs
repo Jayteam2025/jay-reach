@@ -13,6 +13,7 @@
 import pg from 'pg';
 import {
   dependancesAccrocheReelles,
+  prendreCreditAnthropic,
   executerCommande,
   lireContexteEssai,
   lireInscriptionsPourEssai,
@@ -86,13 +87,19 @@ const SORTIE = JSON.stringify({
  * le journal des requêtes, lui, voit toute tentative d'écrire.
  */
 const journal = [];
-const poolEspion = { query: (sql, params) => (journal.push(String(sql)), pool.query(sql, params)) };
+// Les lectures passent par un pool OUVERT EN LECTURE SEULE (comme le CLI) : une écriture oubliée échoue au lieu de passer.
+const poolLecture = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2, options: '-c default_transaction_read_only=on' });
+const poolEspion = { query: (sql, params) => (journal.push(String(sql)), poolLecture.query(sql, params)) };
+const creditsPris = [];
+// Seul le crédit Anthropic utilise le pool normal.
+const poolCredit = { query: (sql, params) => (creditsPris.push(String(sql)), pool.query(sql, params)) };
 const ecritures = () => journal.filter((sql) => /^\s*(insert|update|delete|with)\b/i.test(sql) || /\bfor\s+update\b/i.test(sql));
 
 /** Les VRAIES dépendances (lectures, écritures du worker comprises) ; seul le modèle est factice. */
 function depsEssai(sorties, { texte = SORTIE } = {}) {
   const base = {
     ...dependancesAccrocheReelles(poolEspion, undefined),
+    prendreCredit: (org) => prendreCreditAnthropic(poolCredit, org),
     modelePour: async () => ({ modele: 'modele-test', complete: async () => ({ text: texte, usage: { input_tokens: 1, output_tokens: 1 } }) }),
     alea: () => 0.9,
   };
@@ -152,7 +159,7 @@ async function ecriture() {
   check('a2b. la ligne épuisée (attempts = 2) n\'a pas bougé et n\'a pas empêché l\'essai de son lead', (await q(`select attempts, status from accroches where organization_id = $1`, [m.org])).rows[0].attempts === 2 && lignes.some((l) => l.contact_id === m.ancien.contact && l.verdict === 'written'));
   check('a3. l\'action bloquée reste bloquée', (await q(`select status, block_reason from actions where organization_id = $1`, [m.org])).rows[0].block_reason === 'accroche_en_attente' && apres.actions.h === avant.actions.h);
   check('a4. aucune inscription ni aucun contact modifié', apres.enrollments.h === avant.enrollments.h && apres.contacts.h === avant.contacts.h);
-  check('a5. aucune requête d\'écriture n\'a été émise (le crédit est une lecture-fonction, comptée à part)', ecritures().length === 0 && journal.some((sql) => sql.includes('consume_provider_credit')), JSON.stringify(ecritures()));
+  check('a5. aucune requête d\'écriture n\'a été émise (le crédit passe par le pool normal, à part)', ecritures().length === 0 && creditsPris.some((sql) => sql.includes('consume_provider_credit')), JSON.stringify(ecritures()));
 }
 
 async function sansTexte() {
@@ -186,6 +193,20 @@ async function isolation() {
   check('d3. contexte virtuel : pending, 0 tentative, écrivable', ctx?.statut === 'pending' && ctx.tentatives === 0 && ctx.ecrivable === true, JSON.stringify(ctx));
 }
 
-await jouer(selection, ecriture, sansTexte, isolation);
+async function lectureSeule() {
+  console.log('\n# (e) le pool de lecture refuse toute écriture');
+  const m = await monde();
+  let message = '';
+  try {
+    await poolLecture.query(`update enrollments set status = 'stopped' where id = $1`, [m.recent.enrollment]);
+  } catch (e) {
+    message = String(e?.message ?? e);
+  }
+  check('e1. une écriture par le pool de lecture échoue (read-only transaction)', /read-only transaction/.test(message), message);
+  check('e2. l\'inscription est inchangée', (await q(`select status from enrollments where id = $1`, [m.recent.enrollment])).rows[0].status === 'active');
+}
+
+await jouer(selection, ecriture, sansTexte, isolation, lectureSeule);
+await poolLecture.end();
 await pool.end();
 process.exit(failures === 0 ? 0 : 1);

@@ -4,8 +4,9 @@
  * Écrit les accroches de N inscriptions écrivables pour les relire. Passe par `traiterEcritureAccroche` avec les
  * VRAIES lectures, le vrai modèle et le vrai crédit Anthropic, mais les six dépendances d'écriture sont remplacées
  * ICI par des collecteurs : aucune ligne `accroches`, aucune tentative, aucun report, aucune relâche, aucun envoi.
- * Les écritures sont écrasées après le `...base`, jamais déléguées : retirer l'une d'elles réintroduit l'écriture
- * réelle, ce que le harnais `test/pg-verify/accroche-essai.sh` fait rougir.
+ * Liste BLANCHE : `base` est typé sans les six écritures et `deps` nomme chaque membre (pas de `...base`) ; une
+ * dépendance ajoutée plus tard à `DependancesAccroche` fait échouer le typage ici au lieu de passer en silence.
+ * Le harnais `test/pg-verify/accroche-essai.sh` prouve en plus, sur Postgres, qu'aucune écriture n'est émise.
  *
  * Ce fichier n'a aucun garde « lancé directement » : le point d'entrée est `../cli/accroche.ts`, que ni le worker ni
  * un module qu'il importe ne doivent importer (le bundle du worker l'inlinerait).
@@ -27,13 +28,17 @@ const schemaArguments = z
   .strict();
 export type ArgumentsEssai = z.infer<typeof schemaArguments>;
 
+/** Les écritures de `DependancesAccroche`, que l'essai remplace toutes par des collecteurs. */
+type EcrituresAccroche = 'compterTentative' | 'repousserAuLendemain' | 'repousserDansMinutes' | 'terminerSansTexte' | 'ecrire' | 'relacher';
+export type LecturesAccroche = Omit<DependancesAccroche, EcrituresAccroche>;
+
 export interface DependancesEssai {
   ecrire(ligne: string): void;
   /** Inscriptions écrivables d'une campagne dont une étape utilise la variable, les plus récentes d'abord. */
   lireInscriptions(organisationId: string, nombre: number): Promise<{ enrollmentId: string; contactId: string }[]>;
   lireContexteEssai(organisationId: string, enrollmentId: string): Promise<ContexteEcriture | null>;
-  /** Lectures, modèle, crédit : les écritures de cet objet ne sont JAMAIS appelées. */
-  base: DependancesAccroche;
+  /** Lectures, modèle, crédit : le type n'a PAS les six écritures de production, elles ne peuvent pas passer ici. */
+  base: LecturesAccroche;
 }
 
 /** `--cle valeur` deux à deux après `essai` ; tout le reste est refusé par le schéma. */
@@ -84,7 +89,12 @@ async function essayer(
   let derniereReponse: string | null = null;
   let creditRefuse = false;
   const deps: DependancesAccroche = {
-    ...d.base,
+    lireEtapes: d.base.lireEtapes,
+    longueurSansAccroche: d.base.longueurSansAccroche,
+    lireRegles: d.base.lireRegles,
+    lireComptes: d.base.lireComptes,
+    lireExemples: d.base.lireExemples,
+    alea: d.base.alea,
     // L'identifiant d'accroche du job est l'inscription : le contexte virtuel n'a pas de ligne `accroches`.
     lireContexte: (org, id) => d.lireContexteEssai(org, id),
     modelePour: async (org) => {
@@ -147,6 +157,7 @@ export async function executerCommande(argv: readonly string[], d: DependancesEs
   }
   const { organisation, nombre } = args.valeur;
   const cibles = await d.lireInscriptions(organisation, nombre);
+  let arret: string | null = null;
   const bilan = { total: 0, written: 0, refused: 0, guard_failed: 0, failed: 0, reportees: 0 };
   let creditAtteint = false;
   for (const cible of cibles) {
@@ -158,10 +169,20 @@ export async function executerCommande(argv: readonly string[], d: DependancesEs
     if (creditRefuse) {
       // Le plafond du jour est atteint : insister ne ferait que répéter le refus pour chaque lead restant.
       creditAtteint = true;
+      arret = 'credit_atteint';
+      break;
+    }
+    // Une erreur du modèle (clé révoquée, 429, 5xx) coûte un crédit réel par lead : on s'arrête à la première.
+    if (issue.etat === 'reportee') {
+      arret = 'erreur_modele';
+      break;
+    }
+    if (issue.etat === 'rien' && issue.raison === 'sans_modele') {
+      arret = 'sans_modele';
       break;
     }
   }
   const evalues = bilan.total - bilan.reportees;
-  d.ecrire(JSON.stringify({ ...bilan, taux_guard_failed: evalues === 0 ? 0 : bilan.guard_failed / evalues, credit_atteint: creditAtteint }));
+  d.ecrire(JSON.stringify({ ...bilan, taux_guard_failed: evalues === 0 ? 0 : bilan.guard_failed / evalues, credit_atteint: creditAtteint, arret }));
   return 0;
 }

@@ -2,3 +2,4 @@
 export { dependancesAccrocheReelles } from '../../apps/worker/src/handlers/accroche.js';
 export { executerCommande } from '../../apps/worker/src/handlers/accroche-essai.js';
 export { lireContexteEssai, lireInscriptionsPourEssai } from '../../packages/core/src/fonctions/accroches.js';
+export { prendreCreditAnthropic } from '../../apps/worker/src/handlers/fiche-post.js';

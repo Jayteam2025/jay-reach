@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ContexteEcriture } from '@jay-reach/core';
 import type { DependancesAccroche } from './accroche.js';
-import { executerCommande, type DependancesEssai } from './accroche-essai.js';
+import { executerCommande, type DependancesEssai, type LecturesAccroche } from './accroche-essai.js';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const ENR_A = '33333333-3333-4333-8333-333333333331';
@@ -53,7 +53,7 @@ function montage(opts: { textes?: string[]; credit?: boolean[] } = {}) {
     ecrire: vi.fn(async () => undefined),
     relacher: vi.fn(async () => undefined),
   };
-  const base: DependancesAccroche = {
+  const lectures: LecturesAccroche = {
     lireContexte: vi.fn(async () => null),
     lireEtapes: vi.fn(async () => [{ position: 0, canal: 'email', corps: '{{accroche_ia}}\n\nBonne journée.', dansLeCorps: true }]),
     longueurSansAccroche: vi.fn(async () => 100),
@@ -66,8 +66,10 @@ function montage(opts: { textes?: string[]; credit?: boolean[] } = {}) {
     })),
     prendreCredit: vi.fn(async () => credits.shift() ?? true),
     alea: () => 0.9,
-    ...ecritures,
   };
+  // Le type `LecturesAccroche` n'a pas les écritures : une base de production complète est passée en plus, pour
+  // prouver qu'AUCUNE n'est appelée.
+  const base: DependancesAccroche = { ...lectures, ...ecritures };
   const d: DependancesEssai = {
     ecrire: (l) => sorties.push(l),
     lireInscriptions: vi.fn(async () => [
@@ -97,7 +99,7 @@ describe('jay-reach accroche essai', () => {
       verdict: 'written',
     });
     expect(JSON.parse(sorties[2] ?? '')).toEqual({
-      total: 2, written: 2, refused: 0, guard_failed: 0, failed: 0, reportees: 0, taux_guard_failed: 0, credit_atteint: false,
+      total: 2, written: 2, refused: 0, guard_failed: 0, failed: 0, reportees: 0, taux_guard_failed: 0, credit_atteint: false, arret: null,
     });
   });
 
@@ -116,8 +118,35 @@ describe('jay-reach accroche essai', () => {
     for (const f of Object.values(ecritures)) expect(f).not.toHaveBeenCalled();
     expect(sorties).toHaveLength(3);
     expect(JSON.parse(sorties[1] ?? '')).toMatchObject({ contact_id: CT_B, verdict: 'reportee' });
-    expect(JSON.parse(sorties[2] ?? '')).toMatchObject({ total: 2, written: 1, reportees: 1, credit_atteint: true });
+    expect(JSON.parse(sorties[2] ?? '')).toMatchObject({ total: 2, written: 1, reportees: 1, credit_atteint: true, arret: 'credit_atteint' });
     expect(d.base.prendreCredit).toHaveBeenCalledTimes(2);
+  });
+
+  it("la première erreur du modèle arrête l'essai : synthèse et motif, aucun crédit pour les leads suivants", async () => {
+    const { d, ecritures, sorties } = montage();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    d.base.modelePour = vi.fn(async () => ({
+      modele: 'modele-test',
+      complete: async () => {
+        throw new Error('cle revoquee');
+      },
+    }));
+    await executerCommande(['essai', '--organisation', ORG], d);
+    for (const f of Object.values(ecritures)) expect(f).not.toHaveBeenCalled();
+    expect(d.base.prendreCredit).toHaveBeenCalledTimes(1);
+    expect(sorties).toHaveLength(2);
+    expect(JSON.parse(sorties[0] ?? '')).toMatchObject({ contact_id: CT_A, verdict: 'reportee' });
+    expect(JSON.parse(sorties[1] ?? '')).toMatchObject({ total: 1, reportees: 1, credit_atteint: false, arret: 'erreur_modele' });
+  });
+
+  it("sans étape utilisant la variable (rien:sans_modele), l'essai s'arrête et le dit", async () => {
+    const { d, sorties } = montage();
+    d.base.lireEtapes = vi.fn(async () => []);
+    await executerCommande(['essai', '--organisation', ORG], d);
+    expect(d.base.prendreCredit).not.toHaveBeenCalled();
+    expect(sorties).toHaveLength(2);
+    expect(JSON.parse(sorties[0] ?? '')).toMatchObject({ verdict: 'rien:sans_modele' });
+    expect(JSON.parse(sorties[1] ?? '')).toMatchObject({ total: 1, arret: 'sans_modele' });
   });
 
   it('prend le crédit demandé et le nombre par défaut est 20', async () => {
