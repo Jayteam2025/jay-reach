@@ -187,6 +187,16 @@ describe('traiterAjoutManuelLinkedIn', () => {
     expect(b.inscrits).toBe(1);
   });
 
+  it('une adresse de post qui n est pas LinkedIn : echec post_invalide, aucune fiche, aucune navigation', async () => {
+    const { pool, tags, parametres } = monde([demande(1, { lire_profil: false, post_url: 'file:///etc/passwd' })]);
+    const p = pilote();
+    const b = await traiterAjoutManuelLinkedIn(dependances(pool, p), { organizationId: ORG });
+    expect(parametres.ajout_manuel_fermer).toEqual([ORG, 'd1', 'echec', 'post_invalide']);
+    expect(tags).not.toContain('FICHE');
+    expect(p.aller).not.toHaveBeenCalled();
+    expect(b.echecs).toBe(1);
+  });
+
   it('la garde refuse : la demande passe refuse avec son motif, le point de reprise est defait', async () => {
     const { pool, tags, parametres } = monde([demande(1, { lire_profil: false, post_url: 'https://www.linkedin.com/posts/fictif-1_x-activity-1-abc' })], { refus: 'exclusion' });
     const b = await traiterAjoutManuelLinkedIn(dependances(pool, pilote()), { organizationId: ORG });

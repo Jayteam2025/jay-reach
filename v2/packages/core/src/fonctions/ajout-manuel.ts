@@ -19,7 +19,7 @@ import { sqlCampagneNommeUnPost } from '../linkedin/accroche-post.js';
 import { ErreurIntrouvable, exiger, valider, type Contexte } from './contexte.js';
 import type { Executeur } from '../executeur.js';
 import { dansUneTransaction } from '../transaction.js';
-import { creerDemandeAjout } from './ajout-manuel-demande.js';
+import { creerDemandeAjout, urlDePostLinkedin } from './ajout-manuel-demande.js';
 import { inscrireAvecGarde } from './inscription-gardee.js';
 import { sourceManuelleDeCampagne } from './ajout-manuel-source.js';
 import { normaliserUrlProfil } from './sources.js';
@@ -41,7 +41,7 @@ export type ClasseApercu =
   | { etat: 'deja_ailleurs'; campagne: string; depuis: string; contacte: boolean; forcable: boolean }
   | {
       etat: 'refuse';
-      motif: 'ne_plus_contacter' | 'exclusion' | 'a_repondu' | 'url_invalide' | 'sans_identite' | 'prenom_manquant';
+      motif: 'ne_plus_contacter' | 'exclusion' | 'a_repondu' | 'url_invalide' | 'post_invalide' | 'sans_identite' | 'prenom_manquant';
       date?: string;
     };
 
@@ -183,27 +183,33 @@ export async function apercuAjoutManuel(
   const campagneNommeUnPost = campagne.rows[0]?.nomme === true;
 
   // Cle, doublons fusionnes, et problemes de saisie classes sans toucher la base.
-  type Entree = { cle: string; lead: LeadManuel; url: string | null; email: string | null; saisieInvalide: boolean };
+  type Entree = { cle: string; lead: LeadManuel; url: string | null; email: string | null; saisieInvalide: boolean; postInvalide: boolean };
   const parCle = new Map<string, Entree>();
   let anonymes = 0;
   for (const lead of leads) {
     const url = lead.linkedinUrl ? cleUrlProfil(lead.linkedinUrl) : null;
     const email = lead.email ? lead.email.toLowerCase() : null;
     const saisieInvalide = !!lead.linkedinUrl && url === null;
+    // Le post saisi n'est jamais cru : seule une adresse de post LinkedIn passe, rendue sous sa forme normalisee (le
+    // worker en fait une fiche et envoie le navigateur connecte la-bas).
+    const postNormalise = lead.postUrl ? urlDePostLinkedin(lead.postUrl) : null;
+    const postInvalide = !!lead.postUrl && postNormalise === null;
+    if (lead.postUrl && postNormalise !== null) lead.postUrl = postNormalise;
     const cle = url ?? email ?? lead.linkedinUrl ?? `#${(anonymes += 1)}`;
     const existant = parCle.get(cle);
     if (existant) {
       existant.lead = fusionner(existant.lead, lead);
       existant.email ??= email;
       existant.saisieInvalide ||= saisieInvalide;
+      existant.postInvalide = !!existant.lead.postUrl && urlDePostLinkedin(existant.lead.postUrl) === null;
     } else {
-      parCle.set(cle, { cle, lead, url, email, saisieInvalide });
+      parCle.set(cle, { cle, lead, url, email, saisieInvalide, postInvalide });
     }
   }
   const entrees = [...parCle.values()];
 
   // Les problemes de saisie passent avant tout : inutile de les lire en base.
-  const aClasser = entrees.filter((e) => !e.saisieInvalide && (e.url !== null || (e.email !== null && !!e.lead.prenom)));
+  const aClasser = entrees.filter((e) => !e.saisieInvalide && !e.postInvalide && (e.url !== null || (e.email !== null && !!e.lead.prenom)));
   const sql = new Map<Entree, LigneSql>();
   if (aClasser.length > 0) {
     const res = await ctx.ex.query<LigneSql>(SQL_CLASSER, [
@@ -223,6 +229,7 @@ export async function apercuAjoutManuel(
     let classe: ClasseApercu;
     const ligne = sql.get(e);
     if (e.saisieInvalide) classe = { etat: 'refuse', motif: 'url_invalide' };
+    else if (e.postInvalide) classe = { etat: 'refuse', motif: 'post_invalide' };
     else if (e.url === null && e.email === null) classe = { etat: 'refuse', motif: 'sans_identite' };
     else if (e.url === null && !lead.prenom) classe = { etat: 'refuse', motif: 'prenom_manquant' };
     else if (ligne?.ne_plus_contacter) classe = { etat: 'refuse', motif: 'ne_plus_contacter' };
@@ -385,7 +392,6 @@ export async function ajouterManuellement(
   for (const ligne of retenues) {
     const { lead, cle } = ligne;
     const url = lead.linkedinUrl ? normaliserUrlProfil(lead.linkedinUrl) : null;
-    const complet = !!lead.prenom && (url !== null || !!lead.email);
     const unLead = () =>
       dansUneTransaction(ctx.ex, async (tx) => {
         const contactId = await contactDuLead(tx, ctx, lead, url, listeMembre);
@@ -394,6 +400,14 @@ export async function ajouterManuellement(
            on conflict (list_id, contact_id) do nothing`,
           [listeMembre, contactId, JSON.stringify(lead)],
         );
+        // Le prenom connu est celui de la saisie OU celui de la fiche retrouvee : lire un profil dont on a deja le
+        // prenom coute deux visites sur un plafond hebdomadaire pour rien.
+        const fiche = await tx.query<{ first_name: string | null }>(
+          `select first_name from contacts /* jr:ajout_contact_prenom */ where id = $1 and organization_id = $2`,
+          [contactId, ctx.organisationId],
+        );
+        const prenomConnu = !!lead.prenom || (fiche.rows[0]?.first_name ?? '').trim() !== '';
+        const complet = prenomConnu && (url !== null || !!lead.email);
         if (complet && !lead.postUrl) {
           const r = await inscrireAvecGarde(tx, {
             organisationId: ctx.organisationId,
@@ -410,7 +424,7 @@ export async function ajouterManuellement(
           listId: options.listeFichier ?? null,
           linkedinUrl: url,
           postUrl: lead.postUrl ?? null,
-          lireProfil: !lead.prenom,
+          lireProfil: !prenomConnu,
           creePar: ctx.utilisateurId,
         });
         return { type: 'demande' } as const;

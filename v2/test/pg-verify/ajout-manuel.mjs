@@ -393,6 +393,27 @@ async function enregistrement() {
   await q(`update campaigns set daily_cap = 1 where id = $1`, [c]).catch(() => {});
   const rp = await ajouterManuellement(op, { campagneId: c, forcer: [], leads: [{ linkedinUrl: U('plafond1'), prenom: 'A' }, { linkedinUrl: U('plafond2'), prenom: 'B' }] });
   check('5p. deux inscriptions malgre un plafond de 1', rp.inscrits === 2, JSON.stringify(rp));
+
+  // 5t. contact deja connu AVEC prenom, URL seule : inscrit tout de suite, aucune demande (pas de lecture de profil).
+  const connu = (await q(`insert into contacts (organization_id, first_name, linkedin_url) values ($1, 'Ana', $2) returning id`, [m.org, U('connu')])).rows[0].id;
+  const rqc = await ajouterManuellement(op, { campagneId: c, forcer: [], leads: [{ linkedinUrl: U('connu') }] });
+  const dqc = (await q(`select 1 from ajouts_manuels where campaign_id = $1 and contact_id = $2`, [c, connu])).rows;
+  check('5t. contact connu avec prenom + URL seule : inscrit, aucune demande', rqc.inscrits === 1 && rqc.enAttente === 0 && dqc.length === 0 && (await inscr(connu)).length === 1, JSON.stringify(rqc));
+
+  // 5u. contact connu avec prenom + post : demande SANS lecture de profil, post sous sa forme normalisee.
+  const connu2 = (await q(`insert into contacts (organization_id, first_name, linkedin_url) values ($1, 'Bea', $2) returning id`, [m.org, U('connu2')])).rows[0].id;
+  const rrc = await ajouterManuellement(op, { campagneId: c, forcer: [], leads: [{ linkedinUrl: U('connu2'), postUrl: 'LinkedIn.com/posts/exemple-9/?utm=1' }] });
+  const drc = (await q(`select * from ajouts_manuels where campaign_id = $1 and contact_id = $2`, [c, connu2])).rows;
+  check('5u. contact connu + post : demande lire_profil faux, post normalise', rrc.enAttente === 1 && drc.length === 1 && drc[0].lire_profil === false && drc[0].post_url === 'https://www.linkedin.com/posts/exemple-9', JSON.stringify(drc));
+
+  // 5v. post invalide : refuse post_invalide, rien en base (ni contact, ni demande, ni inscription).
+  for (const [i, postUrl] of ['https://exemple.test/posts/abc', 'file:///etc/passwd', 'https://www.linkedin.com/pulse/un-article-x'].entries()) {
+    const rs2 = await ajouterManuellement(op, { campagneId: c, forcer: [], leads: [{ linkedinUrl: U(`postko${i}`), prenom: 'Z', postUrl }] });
+    const nc = (await contactsDe(`%enreg-postko${i}`)).length;
+    const nd = (await q(`select count(*)::int n from ajouts_manuels where campaign_id = $1 and linkedin_url ilike $2`, [c, `%enreg-postko${i}`])).rows[0].n;
+    check(`5v${i}. post invalide (${postUrl}) : refuse post_invalide, rien en base`,
+      rs2.inscrits === 0 && rs2.enAttente === 0 && rs2.ignores[0]?.classe?.motif === 'post_invalide' && nc === 0 && nd === 0, JSON.stringify(rs2));
+  }
 }
 
 async function csv() {

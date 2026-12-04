@@ -41,6 +41,7 @@ import {
   sqlPredicatUniciteDePersonne,
   tracerResolutionProfil,
   tracerTailleManuelle,
+  urlDePostLinkedin,
   type Contexte,
   type Executeur,
   type Sortie,
@@ -348,6 +349,10 @@ export async function traiterAjoutManuelLinkedIn(d: DependancesAjoutManuel, job:
       contact = r.rows[0] ?? null;
       if (contact === null) return { statut: 'echec', motif: 'contact_introuvable' };
     }
+    // Les lignes deja en base n'ont pas toutes ete filtrees a l'ecriture : le navigateur qui porte la session LinkedIn
+    // ne va jamais ailleurs que sur un post LinkedIn.
+    const postUrl = dem.post_url === null ? null : urlDePostLinkedin(dem.post_url);
+    if (dem.post_url !== null && postUrl === null) return { statut: 'echec', motif: 'post_invalide' };
     const url = dem.linkedin_url ?? contact?.linkedin_url ?? null;
     if (contact === null && url === null) return { statut: 'echec', motif: 'adresse_de_profil_absente' };
     if (dem.list_id !== null) {
@@ -430,9 +435,9 @@ export async function traiterAjoutManuelLinkedIn(d: DependancesAjoutManuel, job:
 
       // 3. Le post : fiche vide, signal, rattachement. Dans un point de reprise : une garde qui refuse défait le tout.
       let signalId: string | null = null;
-      if (dem.post_url !== null) {
+      if (postUrl !== null) {
         await tx.query('savepoint ajout_manuel_post');
-        const cle = clePost(dem.post_url);
+        const cle = clePost(postUrl);
         const connue = await tx.query<{ id: string }>(
           `select id from linkedin_posts /* jr:ajout_manuel_fiche_lire */ where organization_id = $1 and post_key = $2`,
           [org, cle],
@@ -442,7 +447,7 @@ export async function traiterAjoutManuelLinkedIn(d: DependancesAjoutManuel, job:
           const fiche = await enregistrerFichePost(
             tx,
             org,
-            { urn: null, url: dem.post_url, auteur: null, texte: null, date: null },
+            { urn: null, url: postUrl, auteur: null, texte: null, date: null },
             { fenetreJours: await fenetreValidationPost(tx, org) },
           );
           postId = fiche.id;
@@ -482,7 +487,7 @@ export async function traiterAjoutManuelLinkedIn(d: DependancesAjoutManuel, job:
       // 4. L'inscription : l'INSERT gardé partagé, jamais un second.
       const r = await inscrireAvecGarde(tx, { organisationId: org, campagneId: dem.campaign_id, contactId, listId, signalId });
       if (!r.inscrit) {
-        if (dem.post_url !== null) await tx.query('rollback to savepoint ajout_manuel_post');
+        if (postUrl !== null) await tx.query('rollback to savepoint ajout_manuel_post');
         await fermer(tx, org, dem.id, 'refuse', r.motif);
         return { statut: 'refuse', motif: r.motif } as const;
       }

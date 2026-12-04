@@ -1612,6 +1612,12 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
         );
         if (bloque.rows.length === 0) {
           demandesEnAttente += 1;
+          // Le prenom du fichier OU celui de la fiche retrouvee : un prenom connu ne justifie pas de lire le profil.
+          const fiche = await ctx.ex.query<{ first_name: string | null }>(
+            `select first_name from contacts /* jr:sources_csv_demande_prenom */ where id = $1 and organization_id = $2`,
+            [contactId, ctx.organisationId],
+          );
+          const prenomConnu = valeurDe(row, 'first_name') !== null || (fiche.rows[0]?.first_name ?? '').trim() !== '';
           await creerDemandeAjout(ctx.ex, {
             organisationId: ctx.organisationId,
             campagneId,
@@ -1619,7 +1625,7 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
             listId,
             linkedinUrl: adresse,
             postUrl,
-            lireProfil: valeurDe(row, 'first_name') === null,
+            lireProfil: !prenomConnu,
             creePar: ctx.utilisateurId,
           });
         }

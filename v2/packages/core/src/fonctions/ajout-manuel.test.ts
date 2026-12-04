@@ -194,3 +194,64 @@ describe('lecturesProfilRestantesDe', () => {
     expect(lecturesProfilRestantesDe(30, 500)).toBe(0);
   });
 });
+
+const REPONSES_ECRITURE: Rep = {
+  apercu_campagne: [{ nomme: false }],
+  apercu_classer: [{ i: 1, ...base }],
+  manuel_campagne: [{ x: 1 }],
+  manuel_liste: [{ id: 'L' }],
+  manuel_source: [{ id: 'S' }],
+  ajout_contact_lire: [{ id: 'c' }],
+  inscription_gardee: [{ id: 'e' }],
+};
+
+describe('adresse du post saisie', () => {
+  const POSTS_REFUSES = ['https://exemple.test/posts/abc', 'file:///etc/passwd', 'https://www.linkedin.com/pulse/un-article-abc'];
+
+  it.each(POSTS_REFUSES)('l apercu refuse %s : post_invalide, rien lu en base', async (postUrl) => {
+    const { ex, appels } = faux({ apercu_campagne: [{ nomme: false }] });
+    const r = await apercuAjoutManuel(ctx(ex), { campagneId: CAMPAGNE, leads: [{ linkedinUrl: 'linkedin.com/in/x', postUrl }] });
+    expect(r.lignes[0]?.classe).toEqual({ etat: 'refuse', motif: 'post_invalide' });
+    expect(appels.filter((a) => a.texte.includes('jr:apercu_classer'))).toHaveLength(0);
+  });
+
+  it.each(POSTS_REFUSES)('ajouterManuellement refuse %s sans rien ecrire, quoi que dise l apercu', async (postUrl) => {
+    const { ex, appels } = faux(REPONSES_ECRITURE);
+    const r = await ajouterManuellement(ctx(ex, 'operator'), { campagneId: CAMPAGNE, leads: [{ linkedinUrl: 'linkedin.com/in/x', postUrl }] });
+    expect(r.enAttente).toBe(0);
+    expect(r.ignores[0]?.classe).toEqual({ etat: 'refuse', motif: 'post_invalide' });
+    expect(appels.some((a) => a.texte.includes('insert'))).toBe(false);
+  });
+
+  it('un post LinkedIn valide est stocke sous sa forme normalisee, jamais la saisie brute', async () => {
+    const { ex, appels } = faux(REPONSES_ECRITURE);
+    const r = await ajouterManuellement(ctx(ex, 'operator'), {
+      campagneId: CAMPAGNE,
+      leads: [{ linkedinUrl: 'linkedin.com/in/x', postUrl: ' LinkedIn.com/posts/abc-123/?utm_source=x ' }],
+    });
+    expect(r.enAttente).toBe(1);
+    const demande = appels.find((a) => a.texte.includes('jr:ajout_demande'));
+    expect(demande?.params[5]).toBe('https://www.linkedin.com/posts/abc-123');
+  });
+});
+
+describe('contact deja connu avec son prenom', () => {
+  it('URL seule : inscrit tout de suite, aucune demande', async () => {
+    const { ex, appels } = faux({ ...REPONSES_ECRITURE, ajout_contact_prenom: [{ first_name: 'Ana' }] });
+    const r = await ajouterManuellement(ctx(ex, 'operator'), { campagneId: CAMPAGNE, leads: [{ linkedinUrl: 'linkedin.com/in/x' }] });
+    expect(r.inscrits).toBe(1);
+    expect(appels.some((a) => a.texte.includes('jr:ajout_demande'))).toBe(false);
+  });
+
+  it('avec un post : demande sans lecture de profil', async () => {
+    const { ex, appels } = faux({ ...REPONSES_ECRITURE, ajout_contact_prenom: [{ first_name: 'Ana' }] });
+    await ajouterManuellement(ctx(ex, 'operator'), { campagneId: CAMPAGNE, leads: [{ linkedinUrl: 'linkedin.com/in/x', postUrl: 'linkedin.com/posts/abc' }] });
+    expect(appels.find((a) => a.texte.includes('jr:ajout_demande'))?.params[6]).toBe(false);
+  });
+
+  it('prenom inconnu : la demande lit le profil', async () => {
+    const { ex, appels } = faux({ ...REPONSES_ECRITURE, ajout_contact_prenom: [{ first_name: null }] });
+    await ajouterManuellement(ctx(ex, 'operator'), { campagneId: CAMPAGNE, leads: [{ linkedinUrl: 'linkedin.com/in/x' }] });
+    expect(appels.find((a) => a.texte.includes('jr:ajout_demande'))?.params[6]).toBe(true);
+  });
+});
