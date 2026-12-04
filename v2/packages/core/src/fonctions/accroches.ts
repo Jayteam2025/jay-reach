@@ -552,8 +552,27 @@ function sqlCampagneUtiliseAccroche(alias: string): string {
 }
 
 /**
- * Crée la ligne `pending` de chaque inscription ACTIVE d'une campagne ACTIVE dont une étape utilise la
- * variable (variante active, toute langue), sans ligne et sans suppression active pour le contact.
+ * Comme `sqlCampagneUtiliseAccroche`, mais seulement pour une étape de rang >= `current_step` de l'inscription `alias`
+ * (`position` n'est pas un rang : le rang est `row_number() - 1` sur la campagne, comme `order by position offset current_step`).
+ * Une étape déjà passée ne rendra plus jamais son accroche : l'écrire dépenserait le crédit partagé pour rien.
+ */
+function sqlEtapeAVenirUtiliseAccroche(alias: string): string {
+  return `exists (
+          select 1
+            from (select s0.template_parent_id,
+                         row_number() over (order by s0.position) - 1 as rang
+                    from sequence_steps s0
+                   where s0.campaign_id = ${alias}.campaign_id) s
+            join message_templates t on t.organization_id = ${alias}.organization_id
+                                    and (t.id = s.template_parent_id or t.parent_id = s.template_parent_id)
+           where s.rang >= ${alias}.current_step and t.is_active
+             and (t.body ~* '${MOTIF_ACCROCHE_SQL}' or coalesce(t.subject, '') ~* '${MOTIF_ACCROCHE_SQL}')
+        )`;
+}
+
+/**
+ * Crée la ligne `pending` de chaque inscription ACTIVE d'une campagne ACTIVE dont une étape À VENIR (rang >= current_step)
+ * utilise la variable (variante active, toute langue), sans ligne et sans suppression active pour le contact.
  * Idempotent (`on conflict do nothing`). Toutes organisations : chaque ligne porte celle de l'inscription.
  */
 export async function creerAccrochesManquantes(ex: Executeur): Promise<number> {
@@ -564,7 +583,7 @@ export async function creerAccrochesManquantes(ex: Executeur): Promise<number> {
        join campaigns camp on camp.id = e.campaign_id and camp.organization_id = e.organization_id
        join contacts c on c.id = e.contact_id and c.organization_id = e.organization_id
       where e.status = 'active' and camp.status = 'active'
-        and ${sqlCampagneUtiliseAccroche('e')}
+        and ${sqlEtapeAVenirUtiliseAccroche('e')}
         and not exists (
           select 1 from suppressions sp
            where sp.organization_id = e.organization_id

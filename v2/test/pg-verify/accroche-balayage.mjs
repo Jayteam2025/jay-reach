@@ -125,6 +125,38 @@ async function creation() {
   check('a6. la variable est reconnue avec espaces et repli', (await lignes(espaces)) === 1);
 }
 
+/** Ajoute une étape email (modèle `corps`) à la campagne du monde, à la position donnée. */
+async function ajouterEtape(m, position, corps) {
+  const g = (await q(`insert into message_templates (organization_id, name, channel, locale, body) values ($1, 'M2', 'email', 'fr', $2) returning id`, [m.org, corps])).rows[0].id;
+  await q(`insert into sequence_steps (campaign_id, position, channel, template_parent_id) values ($1, $2, 'email', $3)`, [m.campagne, position, g]);
+}
+
+async function etapesAVenir() {
+  console.log('\n# (j) la ligne n\'est créée que si une étape de rang >= current_step utilise la variable');
+  const passee = await monde('{{accroche_ia}} étape 1');
+  await ajouterEtape(passee, 1, 'étape 2 sans accroche');
+  await q(`update enrollments set current_step = 1 where id = $1`, [passee.enrollment]);
+  await balayerAccroches(pool, boss);
+  check('j1. variable seulement à l\'étape 1, inscription à l\'étape 2 : aucune ligne', (await lignes(passee)) === 0);
+  await q(`update enrollments set current_step = 0 where id = $1`, [passee.enrollment]);
+  await balayerAccroches(pool, boss);
+  check('j2. même campagne, inscription à l\'étape 1 : une ligne', (await lignes(passee)) === 1);
+
+  // `position` n'est pas un rang : positions 5 et 9, current_step = 1 désigne l'étape de position 9.
+  const trous = await monde('{{accroche_ia}} étape 1');
+  await q(`update sequence_steps set position = 5 where id = $1`, [trous.etape]);
+  await ajouterEtape(trous, 9, 'étape 2 sans accroche');
+  await q(`update enrollments set current_step = 1 where id = $1`, [trous.enrollment]);
+  await balayerAccroches(pool, boss);
+  check('j3. positions 5 et 9, current_step 1 : l\'étape à accroche est passée, aucune ligne', (await lignes(trous)) === 0);
+
+  const avenir = await monde('Bonjour sans accroche');
+  await ajouterEtape(avenir, 7, '{{accroche_ia}} étape 2');
+  await q(`update enrollments set current_step = 1 where id = $1`, [avenir.enrollment]);
+  await balayerAccroches(pool, boss);
+  check('j4. variable à l\'étape à venir : une ligne', (await lignes(avenir)) === 1);
+}
+
 async function delai() {
   console.log('\n# (b) garde de temps : plus de 36 h en pending => failed delai_depasse, et relâche');
   const vieille = await monde('{{accroche_ia}} Bonjour');
@@ -323,7 +355,7 @@ async function ecrivabilite() {
   check('i1. variable dans l\'objet seul : ligne créée', (await lignes(objet)) === 1);
 }
 
-await jouer(creation, delai, enfilage, ecriture, lendemain, isolation, ecrivabilite);
+await jouer(creation, etapesAVenir, delai, enfilage, ecriture, lendemain, isolation, ecrivabilite);
 await boss.stop({ graceful: false, timeout: 2000 }).catch(() => undefined);
 await pool.end();
 process.exit(failures === 0 ? 0 : 1);
