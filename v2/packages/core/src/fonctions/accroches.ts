@@ -319,11 +319,19 @@ interface LigneContexte {
   post_author: string | null;
 }
 
-export async function lireContexteEcriture(
-  ex: Executeur,
-  organisationId: string,
-  accrocheId: string,
-): Promise<ContexteEcriture | null> {
+/** La ligne `accroches` lue par le contexte (production). */
+const SOURCE_ACCROCHE = 'accroches acc';
+/**
+ * Passage à blanc : une ligne virtuelle `pending`, sans tentative, pour l'inscription `$2`. Même forme que la table
+ * `accroches` pour les colonnes que la requête lit, donc la MÊME requête sert aux deux (aucune copie du SQL).
+ * La jointure sur `enrollments` filtre l'organisation : une inscription d'une autre organisation ne rend rien.
+ */
+const SOURCE_ESSAI = `(select e0.id as id, e0.id as enrollment_id, e0.organization_id, 'pending'::text as status,
+                              e0.started_at as created_at, 0::int as attempts
+                         from enrollments e0
+                        where e0.id = $2 and e0.organization_id = $1) acc`;
+
+async function lireContexte(ex: Executeur, organisationId: string, id: string, source: string): Promise<ContexteEcriture | null> {
   const res = await ex.query<LigneContexte>(
     `select acc.status, acc.created_at, acc.attempts, acc.enrollment_id, ${sqlEcrivable('acc')} as ecrivable,
             e.campaign_id, org.name as org_name,
@@ -332,7 +340,7 @@ export async function lireContexteEcriture(
             sig.kind::text as signal_kind, sig.title as signal_title,
             to_char(sig.occurred_at, 'YYYY-MM-DD') as signal_date,
             lp.id as post_id, lp.review_status, lp.subject as post_subject, lp.author_display_name as post_author
-       from accroches acc /* jr:accroche_contexte */
+       from ${source} /* jr:accroche_contexte */
        join enrollments e on e.id = acc.enrollment_id and e.organization_id = acc.organization_id
        join organizations org on org.id = acc.organization_id
        join contacts c on c.id = e.contact_id and c.organization_id = e.organization_id
@@ -340,7 +348,7 @@ export async function lireContexteEcriture(
        left join signals sig on sig.id = e.signal_id and sig.organization_id = e.organization_id
        left join linkedin_posts lp on lp.id = sig.linkedin_post_id and lp.organization_id = e.organization_id
       where acc.id = $2 and acc.organization_id = $1`,
-    [organisationId, accrocheId],
+    [organisationId, id],
   );
   const l = res.rows[0];
   if (!l) return null;
@@ -370,6 +378,40 @@ export async function lireContexteEcriture(
     signal: kind ? { kind, titre: l.signal_title, date: l.signal_date } : null,
     post,
   };
+}
+
+export async function lireContexteEcriture(ex: Executeur, organisationId: string, accrocheId: string): Promise<ContexteEcriture | null> {
+  return lireContexte(ex, organisationId, accrocheId, SOURCE_ACCROCHE);
+}
+
+/**
+ * Le contexte d'écriture d'une inscription, SANS ligne `accroches` : `statut = 'pending'`, `tentatives = 0`.
+ * Sert au passage à blanc, qui n'enregistre rien. `null` si l'inscription n'est pas à l'organisation.
+ */
+export async function lireContexteEssai(ex: Executeur, organisationId: string, enrollmentId: string): Promise<ContexteEcriture | null> {
+  return lireContexte(ex, organisationId, enrollmentId, SOURCE_ESSAI);
+}
+
+/**
+ * Les inscriptions à passer à blanc : écrivables (même prédicat que l'écriture), dans une campagne dont une étape
+ * utilise la variable, les plus récentes d'abord. Lecture seule.
+ */
+export async function lireInscriptionsPourEssai(
+  ex: Executeur,
+  organisationId: string,
+  nombre: number,
+): Promise<{ enrollmentId: string; contactId: string }[]> {
+  const res = await ex.query<{ enrollment_id: string; contact_id: string }>(
+    `select acc.enrollment_id, acc.contact_id /* jr:accroche_essai_inscriptions */
+       from (select e.id as enrollment_id, e.organization_id, e.contact_id, e.campaign_id, e.started_at
+               from enrollments e where e.organization_id = $1) acc
+      where ${sqlEcrivable('acc')}
+        and ${sqlCampagneUtiliseAccroche('acc')}
+      order by acc.started_at desc, acc.enrollment_id
+      limit $2`,
+    [organisationId, nombre],
+  );
+  return res.rows.map((r) => ({ enrollmentId: r.enrollment_id, contactId: r.contact_id }));
 }
 
 /** Une étape de la campagne dont le modèle (variante de la langue du contact) utilise `{{accroche_ia}}`. */
@@ -497,6 +539,18 @@ export async function ecrireAccroche(ex: Executeur, organisationId: string, accr
   return (res.rowCount ?? 0) > 0;
 }
 
+/** Une étape de la campagne de l'inscription `alias` a une variante active qui utilise la variable (corps ou objet). */
+function sqlCampagneUtiliseAccroche(alias: string): string {
+  return `exists (
+          select 1
+            from sequence_steps s
+            join message_templates t on t.organization_id = ${alias}.organization_id
+                                    and (t.id = s.template_parent_id or t.parent_id = s.template_parent_id)
+           where s.campaign_id = ${alias}.campaign_id and t.is_active
+             and (t.body ~* '${MOTIF_ACCROCHE_SQL}' or coalesce(t.subject, '') ~* '${MOTIF_ACCROCHE_SQL}')
+        )`;
+}
+
 /**
  * Crée la ligne `pending` de chaque inscription ACTIVE d'une campagne ACTIVE dont une étape utilise la
  * variable (variante active, toute langue), sans ligne et sans suppression active pour le contact.
@@ -510,14 +564,7 @@ export async function creerAccrochesManquantes(ex: Executeur): Promise<number> {
        join campaigns camp on camp.id = e.campaign_id and camp.organization_id = e.organization_id
        join contacts c on c.id = e.contact_id and c.organization_id = e.organization_id
       where e.status = 'active' and camp.status = 'active'
-        and exists (
-          select 1
-            from sequence_steps s
-            join message_templates t on t.organization_id = e.organization_id
-                                    and (t.id = s.template_parent_id or t.parent_id = s.template_parent_id)
-           where s.campaign_id = e.campaign_id and t.is_active
-             and (t.body ~* '${MOTIF_ACCROCHE_SQL}' or coalesce(t.subject, '') ~* '${MOTIF_ACCROCHE_SQL}')
-        )
+        and ${sqlCampagneUtiliseAccroche('e')}
         and not exists (
           select 1 from suppressions sp
            where sp.organization_id = e.organization_id

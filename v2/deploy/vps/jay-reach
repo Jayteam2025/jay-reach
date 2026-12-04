@@ -2,6 +2,7 @@
 # Enveloppe des commandes d'exploitation de Jay Reach.
 # Installation : sudo install -m 0755 jay-reach /usr/local/bin/jay-reach
 # Usage : jay-reach linkedin <connecter|statut|deconnecter|ip>
+#         jay-reach accroche essai --organisation <uuid> [--nombre <1..50>]
 #
 # Le dépôt est retrouvé par le lien de ce script (installé par `install`, c'est
 # une copie : définir alors JAY_REACH_DEPLOY_DIR vers deploy/vps).
@@ -21,8 +22,14 @@ main() {
       # -it : la saisie masquée du mot de passe et du code exige un terminal.
       exec docker compose -p jay-reach run --rm -it worker node apps/worker/dist/cli/linkedin.js "$@"
       ;;
+    accroche)
+      shift
+      # Sans -it : la commande ne demande rien, sa sortie JSON se redirige (> essai.jsonl).
+      exec docker compose -p jay-reach run --rm -T worker node apps/worker/dist/cli/accroche.js "$@"
+      ;;
     *)
       echo "Usage : jay-reach linkedin <connecter|statut|deconnecter|ip>" >&2
+      echo "        jay-reach accroche essai --organisation <uuid> [--nombre <1..50>]" >&2
       exit 2
       ;;
   esac
