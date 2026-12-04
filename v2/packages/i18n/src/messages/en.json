@@ -14,6 +14,7 @@
       "ville": "Company city",
       "effectif": "Company headcount",
       "persona_angle": "Persona's angle of approach",
+      "accroche_ia": "Opener written for each contact",
       "signal_date": "Signal date",
       "signal_mois": "Signal month",
       "signal_titre": "Signal title (the job offer, the event)",

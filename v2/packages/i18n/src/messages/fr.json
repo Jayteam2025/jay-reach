@@ -14,6 +14,7 @@
       "ville": "Ville de l'entreprise",
       "effectif": "Effectif de l'entreprise",
       "persona_angle": "Angle d'approche de la persona",
+      "accroche_ia": "Accroche écrite pour chaque contact",
       "signal_date": "Date du signal",
       "signal_mois": "Mois du signal",
       "signal_titre": "Titre du signal (l'offre, l'événement)",
