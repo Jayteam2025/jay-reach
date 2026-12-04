@@ -4,7 +4,7 @@
  * `resolveScoringModel` (tier + surcharge `model_fast` / `model_smart` de la config).
  */
 import Anthropic from '@anthropic-ai/sdk';
-import { resolveScoringModel } from '@jay-reach/core';
+import { resolveScoringModel } from '@jay-reach/core/scoring.js';
 import type { LLMProvider, LLMRequest, LLMResponse, ResolvedProvider } from '../providers/types.js';
 
 const DEFAULT_MAX_TOKENS = 1024;
