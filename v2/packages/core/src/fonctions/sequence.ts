@@ -307,6 +307,29 @@ function refuserAccrocheCourrier(corps: string, canal: CanalModele): void {
   }
 }
 
+/**
+ * Refus codé `accroche_test` : l'envoi de test inscrit l'adresse de l'opérateur (un contact « Test » sans poste ni
+ * entreprise). L'accroche est écrite pour chaque personne : rien de réel à lui montrer, et l'inscrire ferait créer
+ * une ligne d'accroche, voire payer un appel au modèle. L'aperçu montre où elle s'insère.
+ */
+async function refuserAccrocheTest(ctx: Contexte, etapeId: string): Promise<void> {
+  const res = await ctx.ex.query<{ body: string; subject: string | null; name: string }>(
+    `select t.body, t.subject, t.name /* jr:sequence_test_accroche */
+       from sequence_steps st
+       join message_templates t on t.organization_id = $2 and (t.id = st.template_parent_id or t.parent_id = st.template_parent_id)
+      where st.id = $1 and t.is_active`,
+    [etapeId, ctx.organisationId],
+  );
+  // L'objet d'un email se replie sur le nom du gabarit quand il est nul (comme à l'envoi).
+  if (res.rows.some((t) => utiliseAccroche(t.body) || utiliseAccroche(t.subject ?? t.name))) {
+    throw new ErreurEntree({
+      formErrors: ['Le test ne peut pas montrer l’accroche IA : elle est écrite pour chaque personne.'],
+      fieldErrors: {},
+      code: 'accroche_test',
+    });
+  }
+}
+
 async function validerVariables(ctx: Contexte, corps: string, nature: CampaignNature): Promise<string> {
   const corpsNormalise = normalizeVariableSyntax(corps);
   const extraitsRes = await ctx.ex.query<{ name: string }>(
@@ -933,6 +956,7 @@ export async function envoyerTest(ctx: Contexte, entree: unknown): Promise<void>
   );
   const etape = etapeRes.rows[0];
   if (!etape) throw new ErreurIntrouvable('Étape email');
+  await refuserAccrocheTest(ctx, etapeId);
 
   const userRes = await ctx.ex.query<{ email: string | null }>(
     `select email from auth.users /* jr:sequence_test_utilisateur */ where id = $1`,
