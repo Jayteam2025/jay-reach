@@ -35,7 +35,7 @@ Versionnement sémantique.
   du jour pour retouche. Le nouvel écran Réglages > Ton des messages recueille les exemples de ton et les règles de style, liste les
   exemples appris des réponses obtenues, et affiche les envois et réponses par angle (« pas encore mesuré » sous 30 envois). La
   fiche contact montre l'accroche, son angle et le motif d'un refus. Une campagne qui n'utilise pas la variable ne change pas.
-  La commande `jay-reach accroche essai` écrit des accroches sans rien envoyer, pour juger la garde et le ton avant activation.
+  La commande `jay-reach accroche essai` écrit des accroches sans rien enregistrer ni envoyer (elle consomme le crédit Anthropic du jour), pour juger la garde et le ton avant activation.
 - **La taille de l'entreprise d'un contact se mesure sur LinkedIn : tranche d'effectif et nombre de commerciaux.** Chaque source
   LinkedIn reçoit un réglage « Taille d'entreprise » (catégories TPE, PME, ETI, Grand compte, et minimum de commerciaux) ; une
   personne dont l'entreprise n'est pas encore mesurée attend la mesure au plus 5 jours, puis passe sans filtre. La fiche contact

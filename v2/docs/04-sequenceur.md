@@ -48,7 +48,7 @@ est écrite une seule fois par inscription, en arrière-plan, pour la première 
 Une campagne dont aucune étape n'utilise la variable ne lit ni n'écrit rien. Le canal courrier la refuse (`accroche_courrier`).
 
 **Ce que fait le tick.** Il lit l'état frais de l'accroche (`etatAccrochePour`) quand il rend l'étape :
-- ligne absente : elle est créée `pending` et l'écriture est enfilée ;
+- ligne absente : elle est créée `pending` (le tick n'enfile rien, c'est le balayage ci-dessous qui enfile) ;
 - `pending` : l'action est bloquée avec le motif `accroche_en_attente`, distinct de `missing_variable` (qui est un cul-de-sac,
   rien ne le relâche) ;
 - `written` : la variable est résolue avec le texte écrit ;
@@ -62,9 +62,11 @@ départ. Un balayage (`relacherAttentesResolues`, toutes organisations, chaque j
 restée `accroche_en_attente` dont l'accroche n'est plus `pending`, pour la course entre le tick et l'écriture.
 
 **Écriture** (file `accroche.ecrire`, handler `apps/worker/src/handlers/accroche.ts`) :
-- le travail est enfilé à la création de l'accroche, et rattrapé par un balayage toutes les cinq minutes ;
+- le seul enfilage est celui du balayage `balayerAccroches`, toutes les cinq minutes : il crée les lignes manquantes des inscriptions actives, puis enfile (un job par accroche, `singletonKey` = id de l'accroche) chaque accroche `pending` écrivable dont l'heure d'essai est passée ou absente. Une étape qui utilise la variable peut donc attendre jusqu'à environ cinq minutes avant même que son écriture soit enfilée ;
 - elle n'écrit que si l'accroche est écrivable : inscription active, campagne active, aucune suppression active, et post du lead relu
   (si le lead a un post non relu, l'écriture attend la relecture, et l'action reste bloquée `post_a_relire`) ;
+- sans clé Anthropic pour l'organisation : `failed` (`sans_cle`), sans appel ; si le plafond restant pour l'accroche est inférieur à
+  40 caractères (300 moins le modèle rendu sans l'accroche, pour une invitation LinkedIn) : `guard_failed` (`longueur`), sans appel ;
 - deux appels au modèle au plus par accroche, toutes exécutions confondues ; un JSON invalide compte comme une tentative, et la
   seconde reçoit l'erreur exacte de la première ;
 - une erreur technique du modèle (clé révoquée, 429, 5xx) compte comme une tentative et déclenche un nouvel essai 30 minutes plus
@@ -87,7 +89,7 @@ dans la famille du lead parmi les angles permis les moins envoyés. Une accroche
 (5 au plus injectés, 2 par angle et par famille) ; les exemples de l'opérateur restent toujours présents.
 
 **Passage à blanc.** `jay-reach accroche essai --organisation <uuid> [--nombre <1..50>]` (20 par défaut) écrit les accroches
-d'inscriptions réelles sans rien enregistrer ni envoyer. Il prend de vrais crédits Anthropic.
+d'inscriptions réelles sans écrire aucune accroche ni aucun message, et sans rien envoyer. Il prend de vrais crédits Anthropic et consomme le crédit Anthropic du jour (compteur de la base, partagé avec la notation).
 
 ## Politique d'approbation
 
