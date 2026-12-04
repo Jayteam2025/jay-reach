@@ -236,7 +236,7 @@ export async function traiterEcritureAccroche(d: DependancesAccroche, job: JobAc
     const sortie = analyse.valeur;
     const extra = { famille, angle: angleImpose, model: llm.modele };
     if ('refus' in sortie) return terminer('refused', sortie.refus.slice(0, 200), extra);
-    const verdict = garder(sortie, entrees, { plafond, listeBlanche: [ctx.nomOrganisation], listeNoire: [...LISTE_NOIRE_DEFAUT] });
+    const verdict = garder(sortie, entrees, { plafond, listeBlanche: [ctx.nomOrganisation, 'LinkedIn'], listeNoire: [...LISTE_NOIRE_DEFAUT] });
     if (!verdict.ok) return terminer('guard_failed', verdict.motif, { ...extra, angle: sortie.angle });
     await d.ecrire(org, job.accrocheId, {
       angle: sortie.angle,

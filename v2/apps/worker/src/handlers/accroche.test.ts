@@ -220,6 +220,18 @@ describe('traiterEcritureAccroche', () => {
     expect(d.ecrire).not.toHaveBeenCalled();
   });
 
+  it("« LinkedIn » en milieu de phrase n'est pas un nom propre inventé", async () => {
+    const sortie = JSON.stringify({
+      angle: 'titre',
+      phrase: 'Responsable logistique, comme on le voit sur LinkedIn : quel est votre plus gros défi ?',
+      faits: [{ champ: 'titre', valeur: 'Responsable logistique' }],
+    });
+    const complete = vi.fn(async () => ({ text: sortie, usage: { input_tokens: 1, output_tokens: 1 } }));
+    const { d } = deps({ modelePour: vi.fn(async () => ({ modele: 'm', complete })) });
+    const issue = await traiterEcritureAccroche(d, JOB);
+    expect(issue).toEqual({ etat: 'terminee', statut: 'written', motif: null });
+  });
+
   it('garde KO : guard_failed avec le motif de garde, rien d\'écrit, et relâche', async () => {
     const inventee = JSON.stringify({
       angle: 'titre',
