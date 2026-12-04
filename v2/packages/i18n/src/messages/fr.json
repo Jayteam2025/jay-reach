@@ -2191,7 +2191,125 @@
     "erreurLead": "Cette personne n'a pas pu être ajoutée. Réessayez ; si cela se répète, contactez l'administrateur.",
     "retraitEnAttente": "Une demande en attente ne peut pas être retirée : le serveur la traite.",
     "erreurInattendue": "Une erreur inattendue s'est produite. Réessayez.",
-    "demandeIntrouvable": "Cette demande n'existe plus."
+    "demandeIntrouvable": "Cette demande n'existe plus.",
+    "bouton": "Ajouter des personnes",
+    "titre": "Ajouter des personnes",
+    "intro": "Elles entrent dans cette campagne, sans passer par le score ni le filtre de taille.",
+    "fermer": "Fermer",
+    "annuler": "Annuler",
+    "onglets": {
+      "profils": "Profils LinkedIn",
+      "formulaire": "Formulaire",
+      "csv": "Fichier CSV"
+    },
+    "lecturesRestantes": "{n, plural, =0 {Plus aucun profil ne peut être lu cette semaine.} one {<b>#</b> profil peut encore être lu cette semaine.} other {<b>#</b> profils peuvent encore être lus cette semaine.}}",
+    "lecturesReserve": "Les {reserve} dernières lectures restent pour la relève des réponses.",
+    "tropDePersonnes": "Au plus {max} personnes à la fois.",
+    "profils": {
+      "colProfil": "Profil LinkedIn",
+      "colPost": "Post (facultatif)",
+      "profil": "Profil {n}",
+      "post": "Post {n}",
+      "retirerLigne": "Retirer la ligne {n}",
+      "nouveauProfil": "Collez un ou plusieurs profils",
+      "nouveauProfilLibelle": "Nouveau profil",
+      "nouveauPost": "URL du post",
+      "nouveauPostLibelle": "Nouveau post",
+      "aide": "Collez une liste : chaque ligne devient une personne. Le moteur lit le prénom, le poste et l'entreprise sur LinkedIn, puis inscrit la personne.",
+      "erreurEntreprise": "C'est une page d'entreprise. Collez le profil d'une personne (linkedin.com/in/…).",
+      "erreurProfil": "Ce n'est pas l'adresse d'un profil. Collez une adresse en linkedin.com/in/…",
+      "verifier": "{n, plural, =0 {Vérifier} one {Vérifier # profil} other {Vérifier # profils}}"
+    },
+    "formulaire": {
+      "prenom": "Prénom",
+      "nom": "Nom",
+      "entreprise": "Entreprise",
+      "poste": "Poste",
+      "email": "Email",
+      "profil": "Profil LinkedIn",
+      "post": "Post auquel la personne a réagi (facultatif)",
+      "aide": "Il faut un email ou un profil LinkedIn. Avec un prénom, rien n'est lu sur LinkedIn : votre saisie fait foi.",
+      "verifier": "Vérifier"
+    },
+    "csv": {
+      "consigne": "Un fichier de {max} lignes au plus, avec une colonne email ou profil LinkedIn.",
+      "choisir": "Choisir un fichier",
+      "changer": "Changer de fichier",
+      "lignesLues": "{n, plural, one {# ligne lue} other {# lignes lues}}",
+      "colonnes": "Colonnes du fichier",
+      "ignorer": "Ignorer",
+      "sansIdentite": "{n, plural, one {# ligne sans email ni profil sera ignorée.} other {# lignes sans email ni profil seront ignorées.}}",
+      "aide": "Les lignes rejoignent la liste manuelle de cette campagne. Celles avec un post sont inscrites une fois le post relevé par le moteur.",
+      "tropDeLignes": "Ce fichier a {n} lignes, le tiroir en prend {max} au plus. Importez-le depuis Sources › Fichier CSV, qui lui crée sa propre liste.",
+      "versSources": "Ouvrir Sources",
+      "verifier": "{n, plural, =0 {Vérifier} one {Vérifier # ligne} other {Vérifier # lignes}}"
+    },
+    "apercu": {
+      "groupes": {
+        "ajoutable": "À ajouter",
+        "dejaAilleurs": "Déjà dans une autre campagne",
+        "dejaIci": "Déjà dans cette campagne, ignorées",
+        "refuse": "Refusées"
+      },
+      "profilALire": "Profil à lire",
+      "prete": "Prête",
+      "aDecider": "À décider",
+      "enCoursAilleurs": "En cours ailleurs",
+      "avecPost": "Avec un post",
+      "sansPost": "Sans post",
+      "sansPostBloque": "Le premier message de cette campagne cite le post : sans post, elle restera en File du jour.",
+      "contacteeAilleurs": "Contactée le {date} dans « {campagne} ».",
+      "inscriteAilleurs": "Inscrite le {date} dans « {campagne} ».",
+      "ajouterQuandMeme": "Ajouter quand même",
+      "ecarterDabord": "Sa séquence y est toujours en cours : écartez-la d'abord de « {campagne} » pour l'ajouter ici.",
+      "motifs": {
+        "ne_plus_contacter": "Marquée « ne plus contacter ».",
+        "exclusion": "Écartée par une exclusion.",
+        "a_repondu": "A répondu le {date}. Une personne qui a répondu ne reçoit plus rien.",
+        "a_reponduSansDate": "A déjà répondu. Une personne qui a répondu ne reçoit plus rien.",
+        "url_invalide": "Ce n'est pas le profil d'une personne.",
+        "sans_identite": "Ni email ni profil LinkedIn.",
+        "prenom_manquant": "Prénom manquant : sans profil LinkedIn à lire, il faut le saisir."
+      },
+      "modifier": "Modifier la saisie",
+      "ajouter": "{n, plural, =0 {Ajouter} one {Ajouter # personne} other {Ajouter # personnes}}",
+      "erreurs": "{n, plural, one {# personne n'a pas pu être ajoutée, les autres sont enregistrées.} other {# personnes n'ont pas pu être ajoutées, les autres sont enregistrées.}}"
+    },
+    "notification": {
+      "inscrits": "{n, plural, one {# personne inscrite.} other {# personnes inscrites.}}",
+      "enAttente": "{n, plural, one {# personne en attente : le moteur relève LinkedIn, puis l'inscrit.} other {# personnes en attente : le moteur relève LinkedIn, puis les inscrit.}}",
+      "rien": "Personne n'a été ajoutée."
+    },
+    "enCours": {
+      "titre": "Ajouts en cours",
+      "lectures": "{n, plural, =0 {plus aucun profil ne peut être lu cette semaine} one {# profil peut encore être lu cette semaine} other {# profils peuvent encore être lus cette semaine}}",
+      "retirer": "Retirer",
+      "sansAdresse": "Adresse inconnue",
+      "puces": {
+        "aLire": "Profil à lire",
+        "enAttente": "En attente",
+        "echec": "Échec",
+        "profilIntrouvable": "Profil introuvable",
+        "refuse": "Refusée"
+      },
+      "motifs": {
+        "aLireAvecPost": "Avec un post. Inscrite une fois le profil et le post relevés.",
+        "aLire": "Inscrite une fois le profil lu.",
+        "budgetEpuise": "Plus de lecture libre cette semaine. Repart dès qu'une lecture se libère.",
+        "session_absente": "Aucune session LinkedIn ouverte. Reconnectez le compte dans Réglages › LinkedIn.",
+        "profil_introuvable": "LinkedIn ne renvoie aucune page à cette adresse.",
+        "adresse_de_profil_absente": "Aucune adresse de profil à lire.",
+        "contact_introuvable": "La fiche de cette personne n'existe plus.",
+        "liste_introuvable": "La liste de cette campagne n'existe plus.",
+        "campagne_introuvable": "Cette campagne n'existe plus.",
+        "autre": "La lecture a échoué. Retirez la demande, puis ajoutez de nouveau la personne.",
+        "ne_plus_contacter": "Marquée « ne plus contacter ».",
+        "exclusion": "Écartée par une exclusion.",
+        "deja_inscrit": "Déjà inscrite dans cette campagne.",
+        "deja_ailleurs": "Sa séquence est en cours dans une autre campagne.",
+        "refusAutre": "L'inscription a été refusée."
+      }
+    }
   },
   "jobs": {
     "q": {

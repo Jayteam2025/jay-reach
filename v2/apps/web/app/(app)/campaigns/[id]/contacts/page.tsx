@@ -1,7 +1,16 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
-import { ErreurIntrouvable, lireFiche, lireReglages, listerContactsCampagne, ORDRE_STATUTS } from '@jay-reach/core';
+import {
+  ErreurIntrouvable,
+  lireFiche,
+  lireReglages,
+  listerContactsCampagne,
+  listerDemandesAjout,
+  ORDRE_STATUTS,
+  RESERVE_VISITES_AJOUT_MANUEL,
+  visitesProfilRestantes,
+} from '@jay-reach/core';
 import type { StatutContactCampagne } from '@jay-reach/core';
 import { contexteCourant } from '../../../../../lib/contexte';
 import { Carte } from '../../../../../components/ui';
@@ -10,6 +19,10 @@ import { TableContacts, type LigneTableContacts } from '../../../../../component
 import { texteEtape } from '../../../../../lib/etape-contact';
 import { libelleMotifPause, libelleProchainMessage } from '../../../../../lib/motif-pause';
 import { TiroirFiche } from '../../../../../components/contact/TiroirFiche';
+import { TiroirAjoutPersonnes, type OngletAjout } from '../../../../../components/campagne/TiroirAjoutPersonnes';
+import { BoutonRetirerDemande } from '../../../../../components/campagne/BoutonRetirerDemande';
+import { adresseCourte } from '../../../../../components/campagne/ajout-personnes';
+import { libelleDemande } from '../../../../../lib/demande-ajout';
 
 export const revalidate = 0;
 
@@ -25,6 +38,17 @@ function filtreDemande(brut: string | string[] | undefined): StatutContactCampag
     return valeur as StatutContactCampagne | 'tous';
   }
   return 'tous';
+}
+
+function ongletAjout(brut: string | string[] | undefined): OngletAjout | null {
+  const valeur = Array.isArray(brut) ? brut[0] : brut;
+  return valeur === 'profils' || valeur === 'formulaire' || valeur === 'csv' ? valeur : null;
+}
+
+function entierPositif(brut: string | string[] | undefined): number | null {
+  const valeur = Array.isArray(brut) ? brut[0] : brut;
+  const n = Number(valeur);
+  return valeur !== undefined && Number.isInteger(n) && n >= 0 ? n : null;
 }
 
 function pageDemandee(brut: string | string[] | undefined): number {
@@ -47,9 +71,10 @@ export default async function CampagneContactsPage({
 }) {
   const { id } = await params;
   const ctx = await contexteCourant();
-  const [t, tMotifs, sp, reglages] = await Promise.all([
+  const [t, tMotifs, tAjout, sp, reglages] = await Promise.all([
     getTranslations('campagne'),
     getTranslations('motifsPause'),
+    getTranslations('ajoutManuel'),
     searchParams,
     lireReglages(ctx),
   ]);
@@ -69,6 +94,12 @@ export default async function CampagneContactsPage({
     if (err instanceof ErreurIntrouvable) notFound();
     throw err;
   }
+
+  // Ajouts manuels (carte 500) : les demandes pas encore inscrites restent visibles en tête, jamais filtrées.
+  const [demandes, lecturesRestantes] = await Promise.all([listerDemandesAjout(ctx, id), visitesProfilRestantes(ctx)]);
+  const onglet = ongletAjout(sp.ajout);
+  const ajoutes = entierPositif(sp.ajoutes);
+  const enAttente = entierPositif(sp.attente);
 
   const total = resultat.total;
   const debut = total === 0 ? 0 : (page - 1) * TAILLE_PAGE + 1;
@@ -143,8 +174,38 @@ export default async function CampagneContactsPage({
             defaultValue={recherche ?? ''}
             placeholder={t('contacts.search')}
           />
+          <Link href={`${fermerHref}${fermerHref.includes('?') ? '&' : '?'}ajout=profils`} scroll={false} className="jr-bouton principal">
+            {tAjout('bouton')}
+          </Link>
         </form>
       </div>
+
+      {demandes.length > 0 && (
+        <div className="jr-carte jr-ajouts-en-cours">
+          <h3>
+            {tAjout('enCours.titre')} <small>{tAjout('enCours.lectures', { n: lecturesRestantes })}</small>
+          </h3>
+          <div className="jr-corps">
+            <table className="jr-table">
+              <tbody>
+                {demandes.map((d) => {
+                  const l = libelleDemande(d, lecturesRestantes, (cle) => tAjout(`enCours.${cle}`));
+                  return (
+                    <tr key={d.id}>
+                      <td>{d.cle ? adresseCourte(d.cle) : tAjout('enCours.sansAdresse')}</td>
+                      <td>
+                        <span className={`jr-puce ${l.ton}`}>{l.puce}</span>
+                        <span className="motif">{l.motif}</span>
+                      </td>
+                      <td className="num">{l.retirable && <BoutonRetirerDemande campagneId={id} demandeId={d.id} />}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       <Carte>
         {resultat.lignes.length === 0 ? (
@@ -216,6 +277,29 @@ export default async function CampagneContactsPage({
               )}
             </span>
           )}
+        </div>
+      )}
+
+      {onglet && (
+        <TiroirAjoutPersonnes
+          campagneId={id}
+          ongletInitial={onglet}
+          lecturesRestantes={lecturesRestantes}
+          reserve={RESERVE_VISITES_AJOUT_MANUEL}
+          fermerHref={fermerHref}
+        />
+      )}
+
+      {ajoutes !== null && enAttente !== null && !onglet && (
+        <div className="jr-notification bon" role="status">
+          {ajoutes + enAttente === 0
+            ? tAjout('notification.rien')
+            : [
+                ajoutes > 0 ? tAjout('notification.inscrits', { n: ajoutes }) : null,
+                enAttente > 0 ? tAjout('notification.enAttente', { n: enAttente }) : null,
+              ]
+                .filter(Boolean)
+                .join(' ')}
         </div>
       )}
 
