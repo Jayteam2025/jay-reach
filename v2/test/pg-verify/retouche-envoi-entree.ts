@@ -1,6 +1,6 @@
 // Point d'entrée du bundle de retouche-envoi.sh : réexporte, sans les modifier, les fonctions et les
 // constantes SQL de production que les sections de preuve rejouent (jamais une copie dans le test).
-export { retoucherEnvoi, SQL_RETOUCHER_ENVOI, SQL_RETOUCHER_ET_APPROUVER } from '../../packages/core/src/fonctions/retouche-envoi.js';
+export { retoucherEnvoi, SQL_RETOUCHER_ENVOI, SQL_RETOUCHER_ET_APPROUVER, SQL_RETOUCHER_ACCROCHE_ABSENTE } from '../../packages/core/src/fonctions/retouche-envoi.js';
 export { apercuEnvoi, relancerEnvoi, reporterEnvoi, approuverEnvoi } from '../../packages/core/src/fonctions/file-du-jour.js';
 export { ErreurConflit } from '../../packages/core/src/fonctions/campagnes.js';
 export { reprendreInscription } from '../../packages/core/src/fonctions/sequence.js';
