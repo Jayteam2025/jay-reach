@@ -7,3 +7,4 @@ export {
 export { lireTon, ajouterExemple, modifierExemple, basculerExemple } from '../../packages/core/src/fonctions/ton.js';
 export { ecrireReglage } from '../../packages/core/src/fonctions/plafonds.js';
 export { ForbiddenError } from '../../packages/core/src/roles.js';
+export { ErreurIntrouvable } from '../../packages/core/src/fonctions/contexte.js';

@@ -1288,6 +1288,7 @@
       "providers": "Fournisseurs",
       "personas": "Personas",
       "messages": "Messages",
+      "tone": "Ton des messages",
       "engine": "Moteur",
       "account": "Compte",
       "linkedin": "LinkedIn"
@@ -2056,6 +2057,76 @@
           "transmission": "Le serveur n'a pas pu être joint. Réessayez.",
           "inconnue": "Une erreur est survenue. Réessayez."
         }
+      }
+    },
+    "ton": {
+      "operateur": {
+        "titre": "Vos messages de référence",
+        "actifs": "{n, plural, =0 {aucun actif} one {# actif} other {# actifs}}",
+        "ajouter": "Ajouter un exemple",
+        "aide": "Collez trois à cinq messages qui ont obtenu une réponse. L'IA y prend votre façon d'écrire, jamais les faits : chaque accroche ne parle que de ce que Jay Reach sait de la personne.",
+        "vide": "Aucun message de référence pour l'instant.",
+        "modifier": "Modifier",
+        "desactiver": "Désactiver",
+        "reactiver": "Réactiver",
+        "inactif": "Désactivé",
+        "champ": "Texte du message",
+        "enregistrer": "Enregistrer",
+        "annuler": "Annuler",
+        "compteur": "{n} caractères sur {max}"
+      },
+      "mesure": {
+        "titre": "Ce qui marche",
+        "sousTitre": "accroches envoyées, retouchées exclues",
+        "aide": "Un angle est mesuré à partir de {seuil} envois. En dessous, l'IA ne s'en sert pas pour choisir. {part} % des personnes reçoivent un angle imposé, pour continuer à mesurer.",
+        "vide": "Aucune accroche envoyée pour l'instant : rien à mesurer.",
+        "familleEnvois": "{n, plural, one {# envoi} other {# envois}}",
+        "colAngle": "Angle",
+        "colEnvois": "Envois",
+        "colReponses": "Réponses",
+        "colTaux": "Taux de réponse",
+        "taux": "{taux} %",
+        "nonMesure": "pas encore mesuré, {envois} sur {seuil}",
+        "limite": "Une réponse compte quelle qu'elle soit, refus compris. Un angle peut donc monter parce qu'il fait répondre « non merci ». Les accroches que vous avez retouchées avant l'envoi ne comptent pas.",
+        "familles": {
+          "engageur": "Personnes qui ont réagi à un post",
+          "autre": "Autres sources"
+        }
+      },
+      "appris": {
+        "titre": "Exemples appris",
+        "sousTitre": "accroches qui ont obtenu une réponse",
+        "aide": "Les plus récents s'ajoutent à vos messages de référence. Désactivez ceux qui ont fait répondre un refus.",
+        "vide": "Aucun exemple appris pour l'instant : ils apparaissent quand une accroche obtient une réponse.",
+        "actif": "Actif",
+        "inactif": "Désactivé",
+        "desactiver": "Désactiver cet exemple",
+        "reactiver": "Réactiver cet exemple",
+        "meta": "{angle}, {date}",
+        "sansAngle": "Angle inconnu"
+      },
+      "regles": {
+        "titre": "Règles de style",
+        "aide": "Ce que l'IA doit toujours faire ou ne jamais faire, en quelques lignes.",
+        "champ": "Vos règles",
+        "vide": "Aucune règle pour l'instant.",
+        "compteur": "{n} caractères sur {max}",
+        "enregistrer": "Enregistrer les règles",
+        "enregistre": "Règles enregistrées."
+      },
+      "angles": {
+        "post_reagi": "Le post auquel la personne a réagi",
+        "titre": "Son poste",
+        "nomination": "Sa nomination",
+        "offre_emploi": "Une offre d'emploi de son entreprise",
+        "entreprise": "Son entreprise",
+        "autre": "Un autre angle"
+      },
+      "erreurs": {
+        "forbidden": "Droit administrateur requis.",
+        "invalid": "Texte invalide : il doit contenir de 1 à {max} caractères.",
+        "notFound": "Cet exemple n'existe plus ou ne peut pas être modifié.",
+        "unknown": "L'enregistrement a échoué. Réessayez."
       }
     }
   },

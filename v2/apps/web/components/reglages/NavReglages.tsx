@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { ENTREES_NAV_REGLAGES } from './nav-reglages';
 
 /**
- * Sous-navigation des huit pages de Réglages (tâche 20, maquettes
+ * Sous-navigation des neuf pages de Réglages (tâche 20, maquettes
  * `reglages-*.html`). L'ordre des entrées vit dans `nav-reglages.ts`.
  */
 export function NavReglages() {

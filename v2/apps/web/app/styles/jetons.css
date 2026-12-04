@@ -2,6 +2,7 @@
    Une seule source de couleur : aucun composant ne porte de valeur hexadécimale. */
 :root {
   --jr-police: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --jr-police-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --jr-fond: #F3F5F3;
   --jr-surface: #FFFFFF;
   --jr-encre: #1A2622;

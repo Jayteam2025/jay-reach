@@ -12,6 +12,7 @@
 //   7. accroches.ts : remplacer `t.organization_id = $1` par `true` : 1j rougit ; `a.organization_id = $1` du sous-select : 1k ; `acc.organization_id = $1` de la jointure : 1l.
 //   8. ton.ts ajouterExemple : retirer `exiger(ctx, 'admin')` : 4a rougit.
 //   9. ton.ts modifierExemple : retirer `and organization_id = $1` : 4d rougit.
+//  11. ton.ts modifierExemple : retirer `and origin = 'operator'` : 4f2 rougit.
 //  10. accroches.ts lireExemplesPourConsigne : retirer `and active` de la requête opérateur : 3a rougit ; `and e.active` de la requête appris : 3b rougit.
 import pg from 'pg';
 import {
@@ -24,6 +25,7 @@ import {
   basculerExemple,
   ecrireReglage,
   ForbiddenError,
+  ErreurIntrouvable,
 } from './_accroche-mesure-bundle.mjs';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -254,6 +256,8 @@ async function section4() {
   const bas = await basculerExemple(m.ctx('admin'), ex.id, false);
   const ligne = (await q(`select body, active, updated_at > timestamp '2020-01-02' as touche from ton_exemples where id = $1`, [ex.id])).rows[0];
   check('4f. modifier et basculer écrivent, et posent updated_at', modif.body === 'Nouveau texte.' && bas.active === false && ligne.body === 'Nouveau texte.' && ligne.active === false && ligne.touche === true, JSON.stringify(ligne));
+  const appris = (await q(`insert into ton_exemples (organization_id, body, origin, active) values ($1, 'Accroche apprise.', 'learned', true) returning id`, [m.org])).rows[0];
+  check('4f2. un admin ne peut pas réécrire un exemple appris (introuvable), qui reste intact et peut se désactiver', (await refuse(() => modifierExemple(m.ctx('admin'), appris.id, { body: 'Réécrit.' }), ErreurIntrouvable)) && (await q(`select body from ton_exemples where id = $1`, [appris.id])).rows[0].body === 'Accroche apprise.' && (await basculerExemple(m.ctx('admin'), appris.id, false)).active === false);
   check('4g. un identifiant qui n\'est pas un uuid est refusé', await refuse(() => modifierExemple(m.ctx('admin'), 'abc', { body: 'x' })));
 
   console.log('\n# règles de style (ton_regles) et lireTon');
@@ -265,7 +269,10 @@ async function section4() {
   const e = await inscrire(m, { reponse: 5 });
   void e;
   const ton = await lireTon(m.ctx('viewer'));
-  check('4k. lireTon : tous les exemples (inactifs compris), les règles, les comptes', ton.exemples.some((x) => x.id === ex.id && x.active === false) && ton.regles === 'Pas de point d\'exclamation.' && ton.comptes.length === 1 && ton.comptes[0].reponses === 1, JSON.stringify(Object.keys(ton)));
+  check('4k. lireTon : tous les exemples (inactifs compris), les règles, les comptes', ton.exemples.some((x) => x.id === ex.id && x.active === false && x.angle === null) && ton.regles === 'Pas de point d\'exclamation.' && ton.comptes.length === 1 && ton.comptes[0].reponses === 1, JSON.stringify(Object.keys(ton)));
+  await apprendreExemples(pool, m.org);
+  const tonApres = await lireTon(m.ctx('viewer'));
+  check('4k2. lireTon : un exemple appris porte l\'angle de son accroche, jamais un exemple de l\'opérateur', tonApres.exemples.some((x) => x.origin === 'learned' && x.angle !== null) && tonApres.exemples.filter((x) => x.origin === 'operator').every((x) => x.angle === null), JSON.stringify(tonApres.exemples.map((x) => [x.origin, x.angle])));
   await ecrireReglage(m.ctx('admin'), { cle: 'ton_regles', valeur: '' });
   check('4l. la chaîne vide efface les règles', (await lireTon(m.ctx('viewer'))).regles === '');
   const vide = await lireTon(autre.ctx('viewer'));

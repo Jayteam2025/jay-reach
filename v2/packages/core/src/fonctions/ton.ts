@@ -7,6 +7,7 @@ import { z } from 'zod';
 import type { Contexte } from './contexte.js';
 import { ErreurIntrouvable, exiger, valider } from './contexte.js';
 import type { CompteAngle } from '../accroche/apprentissage.js';
+import type { Angle } from '../accroche/types.js';
 import { lireComptesAngles } from './accroches.js';
 import { CLE_TON_REGLES } from './plafonds.js';
 
@@ -19,6 +20,8 @@ export interface ExempleTon {
   origin: 'operator' | 'learned';
   active: boolean;
   createdAt: string;
+  /** L'angle de l'accroche d'où vient un exemple appris ; `null` pour un exemple de l'opérateur (ou si l'accroche a disparu). */
+  angle: Angle | null;
 }
 
 export interface TonLu {
@@ -37,6 +40,7 @@ interface LigneExemple {
   origin: 'operator' | 'learned';
   active: boolean;
   created_at: string;
+  angle?: Angle | null;
 }
 
 const versExemple = (r: LigneExemple): ExempleTon => ({
@@ -45,6 +49,7 @@ const versExemple = (r: LigneExemple): ExempleTon => ({
   origin: r.origin,
   active: r.active,
   createdAt: r.created_at,
+  angle: r.angle ?? null,
 });
 
 /** Ce que l'écran affiche : tous les exemples (actifs ou non), les règles, et les comptes mesurés. Rien d'autre. */
@@ -52,9 +57,11 @@ export async function lireTon(ctx: Contexte): Promise<TonLu> {
   exiger(ctx, 'viewer');
   const [exemples, regles, comptes] = await Promise.all([
     ctx.ex.query<LigneExemple>(
-      `select id, body, origin, active, created_at from ton_exemples
-        where organization_id = $1
-        order by created_at asc, id asc`,
+      `select e.id, e.body, e.origin, e.active, e.created_at, a.angle
+         from ton_exemples e
+         left join accroches a on a.id = e.accroche_id and a.organization_id = e.organization_id
+        where e.organization_id = $1
+        order by e.created_at asc, e.id asc`,
       [ctx.organisationId],
     ),
     ctx.ex.query<{ value: unknown }>(
@@ -79,14 +86,14 @@ export async function ajouterExemple(ctx: Contexte, entree: unknown): Promise<Ex
   return versExemple(res.rows[0]!);
 }
 
-/** Réécrit le texte d'un exemple de l'organisation. */
+/** Réécrit le texte d'un exemple de l'opérateur : un exemple appris se désactive seulement, il ne se réécrit pas. */
 export async function modifierExemple(ctx: Contexte, id: unknown, entree: unknown): Promise<ExempleTon> {
   exiger(ctx, 'admin');
   const idValide = valider(schemaId, id);
   const { body } = valider(schemaCorps, entree);
   const res = await ctx.ex.query<LigneExemple>(
     `update ton_exemples set body = $3, updated_at = now()
-      where id = $2 and organization_id = $1
+      where id = $2 and organization_id = $1 and origin = 'operator'
       returning id, body, origin, active, created_at`,
     [ctx.organisationId, idValide, body],
   );

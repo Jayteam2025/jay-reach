@@ -1288,6 +1288,7 @@
       "providers": "Providers",
       "personas": "Persona's",
       "messages": "Berichten",
+      "tone": "Toon van de berichten",
       "engine": "Motor",
       "account": "Account",
       "linkedin": "LinkedIn"
@@ -2056,6 +2057,76 @@
           "transmission": "De server kon niet worden bereikt. Probeer het opnieuw.",
           "inconnue": "Er is iets misgegaan. Probeer het opnieuw."
         }
+      }
+    },
+    "ton": {
+      "operateur": {
+        "titre": "Jouw referentieberichten",
+        "actifs": "{n, plural, =0 {geen actief} one {# actief} other {# actief}}",
+        "ajouter": "Voorbeeld toevoegen",
+        "aide": "Plak drie tot vijf berichten die een antwoord kregen. De AI neemt daaruit jouw schrijfstijl over, nooit de feiten: elke opener noemt alleen wat Jay Reach over de persoon weet.",
+        "vide": "Nog geen referentieberichten.",
+        "modifier": "Bewerken",
+        "desactiver": "Uitschakelen",
+        "reactiver": "Inschakelen",
+        "inactif": "Uitgeschakeld",
+        "champ": "Tekst van het bericht",
+        "enregistrer": "Opslaan",
+        "annuler": "Annuleren",
+        "compteur": "{n} tekens van {max}"
+      },
+      "mesure": {
+        "titre": "Wat werkt",
+        "sousTitre": "verstuurde openers, bewerkte niet meegerekend",
+        "aide": "Een invalshoek wordt gemeten vanaf {seuil} verzendingen. Daaronder gebruikt de AI hem niet om te kiezen. {part} % van de mensen krijgt een opgelegde invalshoek, zodat we kunnen blijven meten.",
+        "vide": "Nog geen opener verstuurd: niets om te meten.",
+        "familleEnvois": "{n, plural, one {# verzending} other {# verzendingen}}",
+        "colAngle": "Invalshoek",
+        "colEnvois": "Verzendingen",
+        "colReponses": "Antwoorden",
+        "colTaux": "Antwoordpercentage",
+        "taux": "{taux} %",
+        "nonMesure": "nog niet gemeten, {envois} van {seuil}",
+        "limite": "Een antwoord telt altijd mee, ook een weigering. Een invalshoek kan dus stijgen omdat hij \"nee bedankt\" uitlokt. Openers die je vóór het versturen hebt aangepast, tellen niet mee.",
+        "familles": {
+          "engageur": "Mensen die op een post reageerden",
+          "autre": "Andere bronnen"
+        }
+      },
+      "appris": {
+        "titre": "Geleerde voorbeelden",
+        "sousTitre": "openers die een antwoord kregen",
+        "aide": "De nieuwste worden aan je referentieberichten toegevoegd. Schakel de voorbeelden uit die een weigering opleverden.",
+        "vide": "Nog geen geleerde voorbeelden: ze verschijnen zodra een opener een antwoord krijgt.",
+        "actif": "Actief",
+        "inactif": "Uitgeschakeld",
+        "desactiver": "Dit voorbeeld uitschakelen",
+        "reactiver": "Dit voorbeeld inschakelen",
+        "meta": "{angle}, {date}",
+        "sansAngle": "Onbekende invalshoek"
+      },
+      "regles": {
+        "titre": "Stijlregels",
+        "aide": "Wat de AI altijd of nooit moet doen, in enkele regels.",
+        "champ": "Jouw regels",
+        "vide": "Nog geen regels.",
+        "compteur": "{n} tekens van {max}",
+        "enregistrer": "Regels opslaan",
+        "enregistre": "Regels opgeslagen."
+      },
+      "angles": {
+        "post_reagi": "De post waarop de persoon reageerde",
+        "titre": "Hun functie",
+        "nomination": "Hun benoeming",
+        "offre_emploi": "Een vacature van hun bedrijf",
+        "entreprise": "Hun bedrijf",
+        "autre": "Een andere invalshoek"
+      },
+      "erreurs": {
+        "forbidden": "Beheerdersrecht vereist.",
+        "invalid": "Ongeldige tekst: 1 tot {max} tekens.",
+        "notFound": "Dit voorbeeld bestaat niet meer of kan niet worden bewerkt.",
+        "unknown": "Opslaan is mislukt. Probeer het opnieuw."
       }
     }
   },

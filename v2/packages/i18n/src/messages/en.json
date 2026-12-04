@@ -1288,6 +1288,7 @@
       "providers": "Providers",
       "personas": "Personas",
       "messages": "Messages",
+      "tone": "Message tone",
       "engine": "Engine",
       "account": "Account",
       "linkedin": "LinkedIn"
@@ -2056,6 +2057,76 @@
           "transmission": "The server could not be reached. Try again.",
           "inconnue": "Something went wrong. Try again."
         }
+      }
+    },
+    "ton": {
+      "operateur": {
+        "titre": "Your reference messages",
+        "actifs": "{n, plural, =0 {none active} one {# active} other {# active}}",
+        "ajouter": "Add an example",
+        "aide": "Paste three to five messages that got a reply. The AI takes your way of writing from them, never the facts: each opener only mentions what Jay Reach knows about the person.",
+        "vide": "No reference messages yet.",
+        "modifier": "Edit",
+        "desactiver": "Turn off",
+        "reactiver": "Turn on",
+        "inactif": "Turned off",
+        "champ": "Message text",
+        "enregistrer": "Save",
+        "annuler": "Cancel",
+        "compteur": "{n} characters out of {max}"
+      },
+      "mesure": {
+        "titre": "What works",
+        "sousTitre": "openers sent, edited ones excluded",
+        "aide": "An angle is measured from {seuil} sends. Below that, the AI does not use it to choose. {part}% of people get an imposed angle, so measuring can continue.",
+        "vide": "No opener sent yet: nothing to measure.",
+        "familleEnvois": "{n, plural, one {# send} other {# sends}}",
+        "colAngle": "Angle",
+        "colEnvois": "Sends",
+        "colReponses": "Replies",
+        "colTaux": "Reply rate",
+        "taux": "{taux}%",
+        "nonMesure": "not measured yet, {envois} of {seuil}",
+        "limite": "A reply counts whatever it says, refusals included. An angle can therefore rise because it makes people answer \"no thanks\". Openers you edited before sending are not counted.",
+        "familles": {
+          "engageur": "People who reacted to a post",
+          "autre": "Other sources"
+        }
+      },
+      "appris": {
+        "titre": "Learned examples",
+        "sousTitre": "openers that got a reply",
+        "aide": "The most recent ones are added to your reference messages. Turn off the ones that got a refusal as a reply.",
+        "vide": "No learned examples yet: they appear when an opener gets a reply.",
+        "actif": "On",
+        "inactif": "Turned off",
+        "desactiver": "Turn this example off",
+        "reactiver": "Turn this example on",
+        "meta": "{angle}, {date}",
+        "sansAngle": "Unknown angle"
+      },
+      "regles": {
+        "titre": "Style rules",
+        "aide": "What the AI must always do or never do, in a few lines.",
+        "champ": "Your rules",
+        "vide": "No rules yet.",
+        "compteur": "{n} characters out of {max}",
+        "enregistrer": "Save rules",
+        "enregistre": "Rules saved."
+      },
+      "angles": {
+        "post_reagi": "The post the person reacted to",
+        "titre": "Their job title",
+        "nomination": "Their appointment",
+        "offre_emploi": "A job posting from their company",
+        "entreprise": "Their company",
+        "autre": "Another angle"
+      },
+      "erreurs": {
+        "forbidden": "Administrator right required.",
+        "invalid": "Invalid text: it must be 1 to {max} characters long.",
+        "notFound": "This example no longer exists or cannot be edited.",
+        "unknown": "Saving failed. Please try again."
       }
     }
   },
