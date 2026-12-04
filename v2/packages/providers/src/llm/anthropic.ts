@@ -1,10 +1,10 @@
 /**
  * Premier adaptateur `LLMProvider` : Anthropic. Le client est injectable (tests sans réseau).
- * Même appel que `sujet-post-anthropic.ts` : `thinking` désactivé, modèle résolu par
- * `resolveScoringModel` (tier + surcharge `model_fast` / `model_smart` de la config).
+ * Même appel que `sujet-post-anthropic.ts` : `thinking` désactivé. La résolution du modèle est injectée
+ * (`resolveModel`, obligatoire) : l'appelant (le worker) passe `resolveScoringModel` de `@jay-reach/core`,
+ * car ce paquet ne doit pas importer core à l'exécution (son export pointe vers des sources .ts).
  */
 import Anthropic from '@anthropic-ai/sdk';
-import { resolveScoringModel } from '@jay-reach/core/scoring.js';
 import type { LLMProvider, LLMRequest, LLMResponse, ResolvedProvider } from '../providers/types.js';
 
 const DEFAULT_MAX_TOKENS = 1024;
@@ -29,14 +29,17 @@ function stringConfig(config: Record<string, unknown>): Record<string, string | 
   return out;
 }
 
-export function createAnthropicLLM(deps: { client?: (apiKey: string) => ClientMessages } = {}): LLMProvider {
+export function createAnthropicLLM(deps: {
+  resolveModel: (tier: LLMRequest['tier'], config: Record<string, string | undefined>) => string;
+  client?: (apiKey: string) => ClientMessages;
+}): LLMProvider {
   const makeClient = deps.client ?? ((apiKey: string): ClientMessages => new Anthropic({ apiKey }));
   return {
     type: 'anthropic',
     supportsBatch: false,
     async complete(req: LLMRequest, ctx: ResolvedProvider): Promise<LLMResponse> {
       const res = await makeClient(ctx.apiKey).messages.create({
-        model: resolveScoringModel(req.tier, stringConfig(ctx.config)),
+        model: deps.resolveModel(req.tier, stringConfig(ctx.config)),
         max_tokens: req.maxTokens ?? DEFAULT_MAX_TOKENS,
         ...(req.temperature === undefined ? {} : { temperature: req.temperature }),
         thinking: { type: 'disabled' },

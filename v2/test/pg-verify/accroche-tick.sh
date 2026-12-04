@@ -60,7 +60,6 @@ echo "[accroche-tick] bundles (esbuild)…"
 ESB="$DIR/apps/worker/node_modules/.bin/esbuild"
 "$ESB" "$DIR/test/pg-verify/accroche-tick-entree.ts" --bundle --platform=node --format=esm --packages=external \
   --alias:@jay-reach/core="$DIR/packages/core/src/index.ts" \
-  --alias:@jay-reach/core/scoring.js="$DIR/packages/core/src/scoring.ts" \
   --outfile="$DIR/apps/worker/_accroche-tick-bundle.mjs" >/dev/null 2>&1 \
   || { echo "[accroche-tick] BUNDLE_FAIL"; exit 11; }
 cp "$DIR/test/pg-verify/accroche-tick.mjs" "$DIR/apps/worker/_accroche-tick-runner.mjs"
