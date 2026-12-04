@@ -8,3 +8,5 @@ export {
   terminerAccrocheSansTexte,
   repousserAccrocheAuLendemain,
 } from '../../packages/core/src/fonctions/accroches.js';
+export { validerPost, rejeterPost, compterPostsAValiderDeCampagne } from '../../packages/core/src/fonctions/posts.js';
+export { envoiRetenuParUnPost } from '../../packages/core/src/linkedin/accroche-post.js';

@@ -21,6 +21,10 @@ import {
   lireContexteEcriture,
   ecrireAccroche,
   repousserAccrocheAuLendemain,
+  validerPost,
+  rejeterPost,
+  compterPostsAValiderDeCampagne,
+  envoiRetenuParUnPost,
 } from './_accroche-balayage-bundle.mjs';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -285,10 +289,33 @@ async function ecrivabilite() {
   await balayerAccroches(pool, boss);
   check('h1. inscription arrêtée : pas enfilée', (await jobsAccroche(arretee)).length === 0 && (await accroche(arretee)).ecrivable_depuis === null);
   check('h2. contact supprimé : pas enfilée', (await jobsAccroche(supprime)).length === 0);
+  // L'accroche IA fait de la campagne une campagne qui NOMME le post : sa fiche est demandée à la relecture
+  // (badge > 0) et SON approbation, par la fonction de l'écran, rend l'accroche écrivable. Aucun SQL à la main.
+  await q(`insert into campaign_sources (campaign_id, source_id) values ($1, $2)`, [post.campagne, source]);
+  const ctxPost = { ex: pool, organisationId: post.org, utilisateurId: null, role: 'operator' };
   check('h3. post à relire : pas enfilée, horloge arrêtée', (await jobsAccroche(post)).length === 0 && (await accroche(post)).ecrivable_depuis === null);
-  await q(`update linkedin_posts set review_status = 'approved' where id = $1`, [lp]);
+  check('h3b. la fiche est demandée à la relecture : badge Posts > 0', (await compterPostsAValiderDeCampagne(ctxPost, { campagneId: post.campagne })) === 1);
+  check('h3c. l\'envoi est retenu pour relecture (post_a_relire)', (await envoiRetenuParUnPost(pool, post.org, post.campagne, sig)) === true);
+  await validerPost(ctxPost, { postId: lp, campagneId: post.campagne });
   await balayerAccroches(pool, boss);
-  check('h4. post relu : enfilée, horloge posée', (await jobsAccroche(post)).length === 1 && (await accroche(post)).ecrivable_depuis !== null);
+  check('h4. post relu par la fonction de l\'écran : enfilée, horloge posée', (await jobsAccroche(post)).length === 1 && (await accroche(post)).ecrivable_depuis !== null);
+  await actionBloquee(post);
+  const accPost = await accroche(post);
+  const issuePost = await traiterEcritureAccroche(depsAvecModele(), { organisationId: post.org, accrocheId: accPost.id });
+  check('h4b. l\'accroche est écrite puis l\'action relâchée', issuePost.statut === 'written' && (await action(post)).block_reason === null, JSON.stringify(issuePost));
+  check('h4c. plus de retenue une fois la fiche relue', (await envoiRetenuParUnPost(pool, post.org, post.campagne, sig)) === false);
+
+  // Fiche rejetée : même comportement qu'une campagne qui nomme le post (retenue visible, rien d'écrit, rien de dépensé).
+  const rej = await monde('{{accroche_ia}}');
+  await pendingDepuis(rej, 1, { ecrivable: false });
+  const lpR = (await q(`insert into linkedin_posts (organization_id, post_key, url, subject, review_status, expires_at) values ($1, 'k2', 'https://exemple.invalid/p/2', 'Autre', 'pending', now() + interval '10 days') returning id`, [rej.org])).rows[0].id;
+  const sourceR = (await q(`insert into sources (organization_id, name, provider_id) values ($1, 'S', 'test') returning id`, [rej.org])).rows[0].id;
+  const sigR = (await q(`insert into signals (organization_id, source_id, external_id, kind, occurred_at, linkedin_post_id) values ($1, $2, 'e2', 'job_posting', now(), $3) returning id`, [rej.org, sourceR, lpR])).rows[0].id;
+  await q(`update enrollments set signal_id = $2 where id = $1`, [rej.enrollment, sigR]);
+  await q(`insert into campaign_sources (campaign_id, source_id) values ($1, $2)`, [rej.campagne, sourceR]);
+  await rejeterPost({ ex: pool, organisationId: rej.org, utilisateurId: null, role: 'operator' }, { postId: lpR });
+  await balayerAccroches(pool, boss);
+  check('h5. fiche rejetée : pas enfilée, et l\'envoi reste retenu en post_a_relire (pas un blocage muet)', (await jobsAccroche(rej)).length === 0 && (await envoiRetenuParUnPost(pool, rej.org, rej.campagne, sigR)) === true);
 
   console.log('\n# (i) une campagne dont seul l\'objet utilise la variable crée sa ligne');
   const objet = await monde('Bonjour {{prenom}}', { objet: '{{accroche_ia}} : une question' });

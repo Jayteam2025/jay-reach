@@ -14,6 +14,7 @@ import {
   type RetenuesParPost,
   EXIGENCES_VARIABLE_DE_POST,
   MOTIF_SQL_VARIABLE_DE_POST,
+  MOTIF_SQL_NOMME_UN_POST,
   sqlCampagneEcritVariableDePost,
   sqlFichePostUtilisable,
 } from './accroche-post.js';
@@ -43,6 +44,16 @@ describe('EXIGENCES_VARIABLE_DE_POST', () => {
     for (const e of EXIGENCES_VARIABLE_DE_POST) {
       expect(e.colonneRenseignee('abc')).toContain('abc.');
     }
+  });
+});
+
+describe('MOTIF_SQL_NOMME_UN_POST', () => {
+  it('reconnaît {{accroche_ia}} (avec espaces et repli) et les variables de post, pas un autre nom', () => {
+    const re = new RegExp(MOTIF_SQL_NOMME_UN_POST, 'i');
+    for (const ok of ['{{accroche_ia}}', '{{ accroche_ia | x }}', '{{post_sujet}}']) expect(re.test(ok)).toBe(true);
+    expect(re.test('{{accroche}}')).toBe(false);
+    // L'accroche IA ne s'ajoute pas aux exigences de fiche : seule la relecture est exigée.
+    expect(new RegExp(MOTIF_SQL_VARIABLE_DE_POST, 'i').test('{{accroche_ia}}')).toBe(false);
   });
 });
 
