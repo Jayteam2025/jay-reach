@@ -1,0 +1,78 @@
+-- Accroche IA, tache 2 : la table des accroches ecrites par le modele et celle des exemples de ton.
+--
+-- `accroches` est ecrite par le service seulement (le worker contourne la RLS) : aucune politique
+-- d'ecriture pour `authenticated`. `ton_exemples` est editee par un admin de l'organisation.
+-- Aucune fonction creee ici, donc aucun EXECUTE a revoquer.
+-- `actions.block_reason` est un `text` sans contrainte : `accroche_en_attente` n'a rien a etendre.
+-- Les regles de style n'ont pas de table : cle `ton_regles` dans `organization_settings`.
+
+create table public.accroches (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  enrollment_id uuid not null unique references public.enrollments(id) on delete cascade,
+  contact_id uuid not null references public.contacts(id) on delete cascade,
+  campaign_id uuid not null references public.campaigns(id) on delete cascade,
+  status text not null default 'pending'
+    check (status in ('pending', 'written', 'refused', 'guard_failed', 'failed')),
+  angle text check (angle in ('post_reagi', 'titre', 'nomination', 'offre_emploi', 'entreprise', 'autre')),
+  famille text check (famille in ('engageur', 'autre')),
+  text text,
+  sources jsonb,
+  explored boolean not null default false,
+  model text,
+  attempts integer not null default 0,
+  -- Motif court : code de refus, de garde ou d'erreur.
+  error text,
+  next_attempt_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  written_at timestamptz
+);
+
+create index accroches_org_status_idx on public.accroches (organization_id, status);
+
+create table public.ton_exemples (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  body text not null check (char_length(body) <= 1000),
+  origin text not null check (origin in ('operator', 'learned')),
+  accroche_id uuid unique references public.accroches(id) on delete set null,
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index ton_exemples_org_idx on public.ton_exemples (organization_id, active);
+
+alter table public.accroches enable row level security;
+alter table public.accroches force row level security;
+alter table public.ton_exemples enable row level security;
+alter table public.ton_exemples force row level security;
+
+create policy accroches_read on public.accroches for select to authenticated
+  using (organization_id in (select app.user_orgs('viewer')));
+
+create policy ton_exemples_read on public.ton_exemples for select to authenticated
+  using (organization_id in (select app.user_orgs('viewer')));
+create policy ton_exemples_write on public.ton_exemples for all to authenticated
+  using (organization_id in (select app.user_orgs('admin')))
+  with check (organization_id in (select app.user_orgs('admin')));
+
+-- La migration se verifie elle-meme.
+do $$
+begin
+  if to_regclass('public.accroches') is null then raise exception 'accroches absente'; end if;
+  if to_regclass('public.ton_exemples') is null then raise exception 'ton_exemples absente'; end if;
+  if not (select relrowsecurity and relforcerowsecurity from pg_class where oid = 'public.accroches'::regclass) then
+    raise exception 'RLS non activee sur accroches';
+  end if;
+  if not (select relrowsecurity and relforcerowsecurity from pg_class where oid = 'public.ton_exemples'::regclass) then
+    raise exception 'RLS non activee sur ton_exemples';
+  end if;
+  if exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'accroches' and cmd <> 'SELECT') then
+    raise exception 'accroches doit rester sans politique d''ecriture';
+  end if;
+  if not exists (select 1 from pg_constraint where conrelid = 'public.accroches'::regclass and contype = 'u') then
+    raise exception 'unicite de enrollment_id manquante';
+  end if;
+end $$;
