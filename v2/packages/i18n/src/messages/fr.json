@@ -2221,7 +2221,7 @@
       "aide": "Collez une liste : chaque ligne devient une personne. Le moteur lit le prénom, le poste et l'entreprise sur LinkedIn, puis inscrit la personne.",
       "erreurEntreprise": "C'est une page d'entreprise. Collez le profil d'une personne (linkedin.com/in/…).",
       "erreurProfil": "Ce n'est pas l'adresse d'un profil. Collez une adresse en linkedin.com/in/…",
-      "verifier": "{n, plural, =0 {Vérifier} one {Vérifier # profil} other {Vérifier # profils}}"
+      "verifier": "{n, plural, =0 {Vérifier les profils} one {Vérifier # profil} other {Vérifier # profils}}"
     },
     "formulaire": {
       "prenom": "Prénom",
@@ -2245,7 +2245,7 @@
       "aide": "Les lignes rejoignent la liste manuelle de cette campagne. Celles avec un post sont inscrites une fois le post relevé par le moteur.",
       "tropDeLignes": "Ce fichier a {n} lignes, le tiroir en prend {max} au plus. Importez-le depuis Sources › Fichier CSV, qui lui crée sa propre liste.",
       "versSources": "Ouvrir Sources",
-      "verifier": "{n, plural, =0 {Vérifier} one {Vérifier # ligne} other {Vérifier # lignes}}"
+      "verifier": "{n, plural, =0 {Vérifier les lignes} one {Vérifier # ligne} other {Vérifier # lignes}}"
     },
     "apercu": {
       "groupes": {
@@ -2276,7 +2276,7 @@
         "post_invalide": "Ce n'est pas l'adresse d'un post LinkedIn."
       },
       "modifier": "Modifier la saisie",
-      "ajouter": "{n, plural, =0 {Ajouter} one {Ajouter # personne} other {Ajouter # personnes}}",
+      "ajouter": "{n, plural, =0 {Ajouter des personnes} one {Ajouter # personne} other {Ajouter # personnes}}",
       "erreurs": "{n, plural, one {# personne n'a pas pu être ajoutée, les autres sont enregistrées.} other {# personnes n'ont pas pu être ajoutées, les autres sont enregistrées.}}"
     },
     "notification": {

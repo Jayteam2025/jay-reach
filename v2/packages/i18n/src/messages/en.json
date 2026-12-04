@@ -2221,7 +2221,7 @@
       "aide": "Paste a list: each line becomes one person. The engine reads the first name, job title and company on LinkedIn, then enrolls the person.",
       "erreurEntreprise": "This is a company page. Paste a person's profile (linkedin.com/in/…).",
       "erreurProfil": "This is not a profile address. Paste a linkedin.com/in/… address.",
-      "verifier": "{n, plural, =0 {Check} one {Check # profile} other {Check # profiles}}"
+      "verifier": "{n, plural, =0 {Check profiles} one {Check # profile} other {Check # profiles}}"
     },
     "formulaire": {
       "prenom": "First name",
@@ -2245,7 +2245,7 @@
       "aide": "Rows join this campaign's manual list. Those with a post are enrolled once the engine has read the post.",
       "tropDeLignes": "This file has {n} rows; this drawer takes at most {max}. Import it from Sources › CSV file, which creates a list for it.",
       "versSources": "Open Sources",
-      "verifier": "{n, plural, =0 {Check} one {Check # row} other {Check # rows}}"
+      "verifier": "{n, plural, =0 {Check rows} one {Check # row} other {Check # rows}}"
     },
     "apercu": {
       "groupes": {
@@ -2276,7 +2276,7 @@
         "post_invalide": "This is not the address of a LinkedIn post."
       },
       "modifier": "Edit entries",
-      "ajouter": "{n, plural, =0 {Add} one {Add # person} other {Add # people}}",
+      "ajouter": "{n, plural, =0 {Add people} one {Add # person} other {Add # people}}",
       "erreurs": "{n, plural, one {# person could not be added; the others were saved.} other {# people could not be added; the others were saved.}}"
     },
     "notification": {

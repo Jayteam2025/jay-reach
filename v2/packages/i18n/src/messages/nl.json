@@ -2221,7 +2221,7 @@
       "aide": "Plak een lijst: elke regel wordt één persoon. De motor leest voornaam, functie en bedrijf op LinkedIn en schrijft de persoon daarna in.",
       "erreurEntreprise": "Dit is een bedrijfspagina. Plak het profiel van een persoon (linkedin.com/in/…).",
       "erreurProfil": "Dit is geen profieladres. Plak een adres in de vorm linkedin.com/in/…",
-      "verifier": "{n, plural, =0 {Controleren} one {# profiel controleren} other {# profielen controleren}}"
+      "verifier": "{n, plural, =0 {Profielen controleren} one {# profiel controleren} other {# profielen controleren}}"
     },
     "formulaire": {
       "prenom": "Voornaam",
@@ -2245,7 +2245,7 @@
       "aide": "De regels komen in de handmatige lijst van deze campagne. Regels met een post worden ingeschreven zodra de motor de post heeft gelezen.",
       "tropDeLignes": "Dit bestand heeft {n} regels; deze lade neemt er hoogstens {max}. Importeer het via Bronnen › CSV-bestand, dat er een eigen lijst voor maakt.",
       "versSources": "Bronnen openen",
-      "verifier": "{n, plural, =0 {Controleren} one {# regel controleren} other {# regels controleren}}"
+      "verifier": "{n, plural, =0 {Regels controleren} one {# regel controleren} other {# regels controleren}}"
     },
     "apercu": {
       "groupes": {
@@ -2276,7 +2276,7 @@
         "post_invalide": "Dit is niet het adres van een LinkedIn-post."
       },
       "modifier": "Invoer aanpassen",
-      "ajouter": "{n, plural, =0 {Toevoegen} one {# persoon toevoegen} other {# personen toevoegen}}",
+      "ajouter": "{n, plural, =0 {Personen toevoegen} one {# persoon toevoegen} other {# personen toevoegen}}",
       "erreurs": "{n, plural, one {# persoon kon niet worden toegevoegd; de anderen zijn opgeslagen.} other {# personen konden niet worden toegevoegd; de anderen zijn opgeslagen.}}"
     },
     "notification": {
