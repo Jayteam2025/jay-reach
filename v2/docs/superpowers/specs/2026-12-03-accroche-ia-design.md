@@ -231,3 +231,32 @@ Ces précisions priment sur les sections ci-dessus en cas d'écart.
 Nom exact des tables et des motifs, seuil de mesure, part d'exploration (autour de 20 %), plafond de
 longueur, liste noire de style, délai de la garde de temps, nombre d'exemples appris injectés,
 forme de stockage des règles de style.
+
+## Précisions du 04/12 (priment sur ce qui précède)
+
+10. **Deux familles de source, pas cinq** (décision de JB). Le volume mesuré le 04/12 est de 73 inscriptions
+    sur 30 jours, dont 48 sur la dernière semaine. Cinq types de source croisés avec six angles ne donneraient
+    aucun taux mesuré avant plusieurs mois. Les familles sont `engageur` (personne qui a réagi à un post) et
+    `autre` (tout le reste). Le seuil de mesure est de 30 envois par case angle × famille. La précision 4 est
+    appliquée avec ces deux familles.
+11. **Les exemples de ton d'Alex sont saisis par JB** dans l'écran Réglages, à partir des messages qu'Alex a
+    fournis. Ils restent hors du dépôt. Cette saisie précède la recette à blanc (précision 8).
+12. **Premier adaptateur `LLMProvider`.** L'interface de `packages/providers` n'a aucune implémentation au
+    04/12. Ce lot écrit l'adaptateur Anthropic dans `packages/providers`, et seule l'accroche l'utilise. Les deux
+    adaptateurs du worker ne changent pas.
+13. **Crédit Anthropic.** L'accroche partage le plafond quotidien de la notation (`prendreCreditAnthropic`).
+    Un plafond atteint repousse l'écriture au lendemain : ce n'est ni une tentative ni un échec. Le délai de la
+    garde de temps dépasse donc 24 h (choix du constructeur, au moins 36 h).
+14. **Pratiques retenues de la recherche du 04/12** (doc Anthropic sur l'écriture de consignes, étude de 2026
+    sur la sortie JSON de neuf modèles) :
+    - Ton : 3 à 5 exemples variés, balisés `<example>`, et une courte description positive du style. Pas de longue
+      liste d'interdits dans la consigne.
+    - JSON : retirer les clôtures Markdown avant d'analyser, contrôler la longueur en premier, et renvoyer à la
+      nouvelle tentative le message d'erreur exact. Deux tentatives au plus.
+    - Liste noire de la garde : une heuristique, à ajuster sur les premiers envois. Il n'existe aucune liste
+      française mesurée.
+    - Limite assumée de la garde : elle vérifie les faits cités, pas une déduction reformulée (« il pilote une
+      équipe » tiré d'un titre). Le filet est la recette à blanc.
+    - Contre l'homogénéisation : les exemples de l'opérateur restent fixes, et le nombre d'exemples appris est
+      plafonné par angle et par famille. Le motif de chaque rejet de la garde est enregistré.
+    - Exploration : l'angle imposé est tiré à l'intérieur de la famille du lead.
