@@ -10,15 +10,6 @@ const LANGUES: Record<Langue, string> = {
   nl: 'Nederlands (Dutch)',
 };
 
-/** Exemples de l'opérateur, fictifs : ils montrent le style, pas la langue de sortie. */
-const EXEMPLES_OPERATEUR = [
-  'Vous avez réagi au post sur le recrutement des profils techniques : qu\'est-ce qui coince le plus chez vous aujourd\'hui, trouver les candidats ou les convaincre ?',
-  'Responsable RH chez Atelier Exemple, ça veut dire quoi concrètement pour vous en ce moment : plutôt recruter ou garder vos équipes ?',
-  'Félicitations pour votre nouveau poste de directrice des opérations, qu\'est-ce que vous voulez changer en premier ?',
-];
-
-const MAX_EXEMPLES = 5;
-
 const DESCRIPTION_ANGLE: Record<Angle, string> = {
   post_reagi: 'le post auquel la personne a réagi',
   titre: 'son titre ou sa fonction',
@@ -33,15 +24,19 @@ export function construireConsigne(p: {
   corpsEtape: string;
   langue: Langue;
   plafond: number;
-  exemples: string[];
+  exemplesOperateur: string[];
+  exemplesAppris: string[];
   regles: string;
   taux: ReturnType<typeof tauxMesures>;
   angleImpose: Angle | null;
 }): { system: string; user: string } {
   const permis = anglesPermis(p.entrees);
   const champs = champsDisponibles(p.entrees);
-  const exemples = [...EXEMPLES_OPERATEUR, ...p.exemples].slice(0, MAX_EXEMPLES);
-  const blocExemples = exemples.map((e) => `<example>${e}</example>`).join('\n');
+  const exemples = [...p.exemplesOperateur, ...p.exemplesAppris];
+  const blocExemples =
+    exemples.length === 0
+      ? []
+      : ['Exemples de bonnes accroches :', ...exemples.map((e) => `<example>${e}</example>`), ''];
 
   let blocAngle: string;
   if (p.angleImpose) {
@@ -67,9 +62,7 @@ export function construireConsigne(p: {
     '- Tu ne répètes pas ce que dit déjà le corps de l\'étape.',
     p.regles.trim() === '' ? '' : `\nRègles de l'organisation :\n${p.regles.trim()}`,
     '',
-    'Exemples de bonnes accroches :',
-    blocExemples,
-    '',
+    ...blocExemples,
     'Les faits :',
     '- Appuie la phrase sur au moins un des champs fournis, et cite chacun de ceux que tu utilises dans "faits".',
     '- Recopie chaque valeur exactement comme elle figure dans le champ, mot pour mot.',

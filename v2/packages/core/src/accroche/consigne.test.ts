@@ -9,7 +9,8 @@ const base = {
   corpsEtape: 'Bonjour {{prenom}}, je vous écris au sujet du recrutement.',
   langue: 'fr' as const,
   plafond: 180,
-  exemples: ['Exemple appris un.'],
+  exemplesOperateur: ['Exemple operateur un.', 'Exemple operateur deux.', 'Exemple operateur trois.'],
+  exemplesAppris: ['Exemple appris un.'],
   regles: 'Pas de jargon.',
   taux: [],
   angleImpose: null,
@@ -46,14 +47,31 @@ describe('construireConsigne', () => {
     expect(user).toContain(base.corpsEtape);
   });
 
-  it('balise entre 3 et 5 exemples, opérateur d’abord puis appris', () => {
-    const { system } = construireConsigne(base);
-    const n = balises(system);
-    expect(n).toBeGreaterThanOrEqual(3);
-    expect(n).toBeLessThanOrEqual(5);
-    expect(system.indexOf('Exemple appris un.')).toBeGreaterThan(system.indexOf('<example>'));
-    const avecPlus = construireConsigne({ ...base, exemples: ['a', 'b', 'c', 'd', 'e', 'f'] });
-    expect(balises(avecPlus.system)).toBe(5);
+  it("les exemples de l'opérateur sont tous présents, avant les appris", () => {
+    const { system } = construireConsigne({
+      ...base,
+      exemplesOperateur: ['op1', 'op2', 'op3', 'op4'],
+      exemplesAppris: ['ap1', 'ap2'],
+    });
+    expect(balises(system)).toBe(6);
+    const pos = ['op1', 'op2', 'op3', 'op4', 'ap1', 'ap2'].map((x) => system.indexOf(`<example>${x}</example>`));
+    expect(pos.every((x) => x >= 0)).toBe(true);
+    expect([...pos].sort((a, b) => a - b)).toEqual(pos);
+  });
+
+  it('sans aucun exemple, la consigne ne contient aucune balise <example>', () => {
+    const { system } = construireConsigne({ ...base, exemplesOperateur: [], exemplesAppris: [] });
+    expect(system).not.toContain('<example>');
+  });
+
+  it('un angle imposé supprime les taux de la consigne', () => {
+    const { system } = construireConsigne({
+      ...base,
+      angleImpose: 'titre',
+      taux: [{ angle: 'entreprise', taux: 0.5, envois: 40 }],
+    });
+    expect(system).not.toMatch(/%/);
+    expect(system).not.toContain('entreprise');
   });
 
   it('demande la langue de sortie, le plafond, le refus et la recopie des valeurs', () => {
