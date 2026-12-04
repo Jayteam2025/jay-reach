@@ -41,6 +41,72 @@ Toutes les cinq minutes :
 
 La génération se fait **au tick, pas à l'inscription**. Un message écrit trois semaines à l'avance ignore tout ce qui s'est passé entre-temps.
 
+## Accroche IA (`{{accroche_ia}}`)
+
+Une étape dont le modèle (corps ou objet) utilise `{{accroche_ia}}` ne part que si l'accroche de l'inscription est écrite. L'accroche
+est écrite une seule fois par inscription, en arrière-plan, pour la première étape qui l'utilise, et réutilisée par les suivantes.
+Une campagne dont aucune étape n'utilise la variable ne lit ni n'écrit rien. Le canal courrier la refuse (`accroche_courrier`).
+
+**Ce que fait le tick.** Il lit l'état frais de l'accroche (`etatAccrochePour`) quand il rend l'étape :
+- ligne absente : elle est créée `pending` (le tick n'enfile rien, c'est le balayage ci-dessous qui enfile) ;
+- `pending` : l'action est bloquée avec le motif `accroche_en_attente`, distinct de `missing_variable` (qui est un cul-de-sac,
+  rien ne le relâche) ;
+- `written` : la variable est résolue avec le texte écrit ;
+- `refused`, `guard_failed`, `failed` : la variable reste vide, l'action se bloque `missing_variable` avec `accroche_ia` nommée et
+  apparaît en File du jour, où l'opérateur retouche le message : « Retoucher » ouvre le tiroir, la retouche pose `body_override` ET
+  passe l'action en `pending_approval`, et « Enregistrer et envoyer » l'approuve par `approuverEnvoi`, comme toute approbation. Seul
+  ce cas ouvre la retouche à une action bloquée : un motif autre que `missing_variable`, ou une variable manquante dans l'OBJET
+  (le blocage pose `objetManquant: true` : la retouche ne change que le corps, le départ rebloquerait), reste non retouchable ; une
+  variable `{{accroche_ia}}` refusée dans le seul corps reste retouchable.
+  L'envoi d'une action portant `body_override` ne re-résout pas les variables. `accroche_ia` est dans `NO_FALLBACK_VARIABLES` : aucun
+  repli littéral.
+
+**Une campagne qui utilise `{{accroche_ia}}` compte comme une campagne qui nomme un post** (`sqlCampagneNommeUnPost`) : la fiche du
+post du lead est demandée à la relecture, et la relire rend l'accroche écrivable puis écrite. Rien ne part ni ne se dépense sur un
+post qu'aucun humain n'a relu. Une fiche rejetée laisse l'envoi retenu (`post_a_relire`), comme pour toute campagne qui nomme le post.
+La ligne d'accroche d'une inscription n'est créée que si une étape de rang supérieur ou égal à `current_step` utilise la variable.
+L'envoi de test d'une étape qui l'utilise est refusé (`accroche_test`).
+
+**Relâche.** Elle suit le geste de `relacherLesRetenuesDuPost` (`posts.ts`). Quand l'écriture atteint un état terminal (écrite ou non),
+`relacherActionsEnAttenteDAccroche` remet les actions `accroche_en_attente` de l'inscription en `scheduled` (ou `pending_approval`
+quand un humain doit approuver). `next_action_at` n'est pas posé : les balayages existants les enfilent, et le corps est rendu au
+départ. Un balayage (`relacherAttentesResolues`, toutes organisations, chaque jointure porte l'organisation) relâche toute action
+restée `accroche_en_attente` dont l'accroche n'est plus `pending`, pour la course entre le tick et l'écriture.
+
+**Écriture** (file `accroche.ecrire`, handler `apps/worker/src/handlers/accroche.ts`) :
+- le seul enfilage est celui du balayage `balayerAccroches`, toutes les cinq minutes : il crée les lignes manquantes des inscriptions actives, puis enfile (un job par accroche, `singletonKey` = id de l'accroche) chaque accroche `pending` écrivable dont l'heure d'essai est passée ou absente. Une étape qui utilise la variable peut donc attendre jusqu'à environ cinq minutes avant même que son écriture soit enfilée ;
+- elle n'écrit que si l'accroche est écrivable : inscription active, campagne active, aucune suppression active, et post du lead relu
+  (si le lead a un post non relu, l'écriture attend la relecture, et l'action reste bloquée `post_a_relire`) ;
+- sans clé Anthropic pour l'organisation : `failed` (`sans_cle`), sans appel ; si le plafond restant pour l'accroche est inférieur à
+  40 caractères (300 moins le modèle rendu sans l'accroche, pour une invitation LinkedIn) : `guard_failed` (`longueur`), sans appel ;
+- **crédit à part** : chaque appel au modèle prend une unité du crédit du jour `anthropic_accroche`, au plafond réglable `accroches_par_jour`
+  (50 par défaut, `ACCROCHE_DAILY_CAP`, réglable par organisation, jour et remise à zéro au fuseau de l'organisation). La notation et la
+  fiche de post gardent `anthropic` et `scoring_par_jour` : l'un n'épuise pas l'autre. Elle se règle et se lit dans Réglages › Plafonds (« Accroches par jour »), et l'écran Aujourd'hui signale un plafond à zéro. Crédit épuisé : l'accroche est reportée au
+  début du lendemain, sans appel, sans tentative comptée ;
+- deux appels au modèle au plus par accroche, toutes exécutions confondues ; un JSON invalide compte comme une tentative, et la
+  seconde reçoit l'erreur exacte de la première ;
+- une erreur technique du modèle (clé révoquée, 429, 5xx) compte comme une tentative et déclenche un nouvel essai 30 minutes plus
+  tard ; une seconde erreur donne `failed` (`erreur_llm`) ;
+- le crédit Anthropic est celui de la notation (`prendreCreditAnthropic`). Un plafond atteint repousse l'écriture au début du
+  lendemain, fuseau de l'organisation : ce n'est ni une tentative ni un échec ;
+- la garde automatique remplace la relecture : longueur (plafond de 300 moins la longueur du modèle rendu sans l'accroche pour une
+  invitation LinkedIn, 280 caractères pour les autres canaux), faits cités présents dans les entrées, noms propres connus (liste
+  blanche : le nom de l'organisation), liste noire de style. Le motif du rejet est enregistré dans `accroches.error`.
+
+**Garde de temps : 36 h.** Une accroche `pending` abandonnée passe `failed` (`delai_depasse`) et son action est relâchée vers
+`missing_variable`. Le délai ne court que pendant que l'accroche est écrivable : la colonne `ecrivable_depuis` est posée par le
+balayage quand elle l'est, et remise à nul quand elle ne l'est plus. Une pause de campagne ne condamne donc personne, et à la
+reprise le délai repart de zéro.
+
+**Apprentissage.** Le taux de réponse se mesure par angle et par famille de source (`engageur` ou `autre`). Un envoi compte quand
+une action portant la variable est partie sans `body_override` ; la réponse compte si elle arrive après ce premier départ. Une case
+angle × famille n'est « mesurée » qu'à partir de 30 envois. Environ 20 % des écritures reçoivent un angle imposé (exploration), tiré
+dans la famille du lead parmi les angles permis les moins envoyés. Une accroche qui a obtenu une réponse devient un exemple appris
+(5 au plus injectés, 2 par angle et par famille) ; les exemples de l'opérateur restent présents, dans la limite des 10 plus récents actifs (`EXEMPLES_OPERATEUR_MAX`), bornée dans la requête et dans la consigne. L'écran Ton les affiche tous.
+
+**Passage à blanc.** `jay-reach accroche essai --organisation <uuid> [--nombre <1..50>] [--campagne <uuid>]` (20 par défaut)
+rédige les accroches de N inscriptions réelles sans rien enregistrer ni envoyer ; il consomme le crédit du jour des accroches (voir ci-dessous), jamais celui de la notation. `--campagne <uuid>` (facultatif) limite l'essai à une campagne, même en brouillon ou en pause ; si aucune de ses étapes n'utilise la variable, le corps de la première étape à message sert de modèle (plafond 280).
+
 ## Politique d'approbation
 
 Réglée par canal dans les paramètres de campagne.

@@ -77,6 +77,10 @@ export const QUEUES: readonly QueueDef[] = [
   { name: 'linkedin.taille', descriptionKey: 'jobs.q.linkedinTaille', retry: { retryLimit: 0, retryBackoff: false }, policy: 'stately' },
   // Ajout manuel de leads : lit les profils et posts demandés, puis inscrit. Ouvre le navigateur, exclue de la route cron. Aucune reprise (le passage suivant rattrape), `stately` : un passage par organisation.
   { name: 'linkedin.ajout-manuel', descriptionKey: 'jobs.q.linkedinAjoutManuel', retry: { retryLimit: 0, retryBackoff: false }, policy: 'stately' },
+  // Écriture d'une accroche IA : un appel au modèle par inscription. Deux reprises (panne réseau, 5xx) ; un refus ou un
+  // JSON invalide ne passe pas par là, le handler les range en statut terminal. `stately` + clé de singleton = id de
+  // l'accroche : jamais deux écritures de la même accroche en parallèle (deux appels payés, deux textes).
+  { name: 'accroche.ecrire', descriptionKey: 'jobs.q.accrocheEcrire', retry: { retryLimit: 2, retryBackoff: true }, policy: 'stately' },
 ] as const;
 
 export const QUEUE_NAMES = QUEUES.map((q) => q.name);

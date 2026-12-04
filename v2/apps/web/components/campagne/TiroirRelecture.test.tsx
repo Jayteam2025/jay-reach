@@ -58,6 +58,7 @@ const LIBELLES_TIROIR: TiroirRelectureLibelles = {
   revenirAuModele: 'Revenir au texte du modèle',
   texteEnregistre: 'Texte enregistré : c’est lui qui partira.',
   texteModifie: 'Texte modifié',
+  blocageAccroche: false,
 };
 
 const APERCU: ApercuEnvoi = {
@@ -178,6 +179,14 @@ describe('PiedTiroirRelecture', () => {
     expect(sans).not.toContain('>Écarter<');
     const avec = renderToStaticMarkup(<PiedTiroirRelecture {...PIED} enEdition aApprouver />);
     expect(avec).toContain('Enregistrer et envoyer');
+  });
+
+  it('un envoi bloqué faute d’accroche : pas d’Envoyer tel quel, mais Enregistrer et envoyer en édition', () => {
+    const lecture = renderToStaticMarkup(<PiedTiroirRelecture {...PIED} peutRetoucherEtApprouver />);
+    expect(lecture).toContain('>Écarter<');
+    expect(lecture).not.toContain('Envoyer tel quel');
+    const edition = renderToStaticMarkup(<PiedTiroirRelecture {...PIED} enEdition peutRetoucherEtApprouver />);
+    expect(edition).toContain('Enregistrer et envoyer');
   });
 
   it('un envoi déjà traité affiche la ligne discrète, pas les boutons', () => {

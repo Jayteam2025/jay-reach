@@ -109,6 +109,10 @@ export interface EnvoiPrevu {
   texteModifie?: boolean;
   /** `actions.channel` tel que stocké (`email`, `linkedin_message`, `linkedin_invite`…) : `canal` fusionne les deux canaux LinkedIn, or seul un message porte un texte à relire. */
   canalReel?: string;
+  /** Action `blocked` que l'opérateur peut retoucher (accroche IA sans texte) : la ligne offre alors « Retoucher ». Absent de `lireAujourdhui`. */
+  retouchable?: boolean;
+  /** Le blocage `missing_variable` vient de l'accroche IA (`payload.missingVariables`) : l'écran le dit au lieu du code brut. Absent de `lireAujourdhui`. */
+  accrocheManquante?: boolean;
 }
 
 export interface CampagneResume {
@@ -656,7 +660,7 @@ export async function lireAujourdhui(ctx: Contexte): Promise<Aujourdhui> {
       lien: '/campaigns',
     });
   }
-  // Un plafond de volume à zéro arrête le moteur sans qu'aucun écran ne le dise : les cinq plafonds que
+  // Un plafond de volume à zéro arrête le moteur sans qu'aucun écran ne le dise : les plafonds que
   // la table des limites déclare « arrêtés », moins un. `linkedin_personnes_par_passage` relève de
   // `collecte_etranglee` (son seuil couvre déjà zéro : deux bandeaux pour un réglage), et
   // `relecture_premiers_envois_defaut` vaut 0 par défaut (jamais une panne). Les deux plafonds de collecte
@@ -664,6 +668,7 @@ export async function lireAujourdhui(ctx: Contexte): Promise<Aujourdhui> {
   const PLAFONDS_A_ZERO = [
     { cle: 'scoring_par_jour', texte: 'Aucune offre ne sera évaluée : le plafond de scoring par jour est à zéro.', lien: '/settings/limits' },
     { cle: 'enrichissements_par_jour', texte: "Aucun contact ne sera enrichi : le plafond d'enrichissements par jour est à zéro.", lien: '/settings/limits' },
+    { cle: 'accroches_par_jour', texte: "Aucune accroche ne sera écrite : le plafond d'accroches par jour est à zéro.", lien: '/settings/limits' },
     { cle: 'linkedin_posts_par_jour', texte: 'La collecte LinkedIn est arrêtée : le plafond de posts par jour est à zéro.', lien: '/settings/linkedin', canalLinkedin: true },
     { cle: 'linkedin_requetes_par_heure', texte: 'La collecte LinkedIn est arrêtée : le plafond de requêtes par heure est à zéro.', lien: '/settings/linkedin', canalLinkedin: true },
   ] as const;

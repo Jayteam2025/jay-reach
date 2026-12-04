@@ -15,21 +15,22 @@ import { contexteCourant } from '../../lib/contexte';
 
 export type StepMessageResult =
   | { ok: true; templateParentId: string }
-  | { ok: false; error: string; issues?: string[] };
-export type SimpleResult = { ok: true } | { ok: false; error: string; issues?: string[] };
-export type EnregistrerEtapeResult = { ok: true; etapeId: string } | { ok: false; error: string; issues?: string[] };
+  | { ok: false; error: string; issues?: string[]; code?: string };
+export type SimpleResult = { ok: true } | { ok: false; error: string; issues?: string[]; code?: string };
+export type EnregistrerEtapeResult = { ok: true; etapeId: string } | { ok: false; error: string; issues?: string[]; code?: string };
 
 /**
  * Traduit une erreur des fonctions de `packages/core/src/fonctions/sequence.ts`
  * en résultat de façade — jamais une exception qui ferait tomber la Server
  * Action (même convention que `apps/web/app/actions/sources.ts`).
  */
-function resultatDErreur(err: unknown): { ok: false; error: string; issues?: string[] } {
+function resultatDErreur(err: unknown): { ok: false; error: string; issues?: string[]; code?: string } {
   if (err instanceof ForbiddenError) {
     return { ok: false, error: 'Droit administrateur requis.' };
   }
   if (err instanceof ErreurEntree) {
     const details = err.details as {
+      code?: unknown;
       formErrors?: string[];
       fieldErrors?: Record<string, string[] | undefined>;
     };
@@ -37,7 +38,9 @@ function resultatDErreur(err: unknown): { ok: false; error: string; issues?: str
       ...(details.formErrors ?? []),
       ...Object.values(details.fieldErrors ?? {}).flat(),
     ].filter((m): m is string => typeof m === 'string');
-    return { ok: false, error: 'Entrée invalide.', issues: issues.length > 0 ? issues : undefined };
+    // Le code (`accroche_test`…) laisse l'écran traduire sans relire le texte français du cœur.
+    const code = typeof details.code === 'string' ? details.code : undefined;
+    return { ok: false, error: 'Entrée invalide.', issues: issues.length > 0 ? issues : undefined, code };
   }
   if (err instanceof ErreurIntrouvable) {
     return { ok: false, error: err.message };

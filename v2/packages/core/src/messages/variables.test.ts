@@ -9,6 +9,7 @@ import {
   renderTemplatePartial,
   validateTemplateVariables,
   normalizeVariableSyntax,
+  utiliseAccroche,
   variablesProposees,
   VARIABLES_HERITEES,
 } from './variables.js';
@@ -344,6 +345,13 @@ describe('variablesProposees (source unique des puces)', () => {
     expect(v.some((n) => n.startsWith('post_'))).toBe(false);
   });
 
+  it('propose accroche_ia, sauf pour un courrier', () => {
+    expect(variablesProposees('signal', false)).toContain('accroche_ia');
+    expect(variablesProposees('signal', false, 'email')).toContain('accroche_ia');
+    expect(variablesProposees('signal', false, 'letter')).not.toContain('accroche_ia');
+    expect(variablesProposees('list', true, 'letter')).toContain('prenom');
+  });
+
   it('signal avec source de post : propose les quatre variables de post', () => {
     const v = variablesProposees('signal', true);
     expect(v).toEqual(expect.arrayContaining(['post_auteur', 'post_sujet', 'post_url', 'post_date']));
@@ -362,5 +370,32 @@ describe('variablesProposees (source unique des puces)', () => {
       for (const alias of Object.keys(VARIABLES_HERITEES)) expect(v).not.toContain(alias);
       expect(validateTemplateVariables(v.map((n) => `{{${n}}}`).join(' '), nature)).toEqual([]);
     }
+  });
+});
+
+describe('variable {{accroche_ia}}', () => {
+  it('est acceptée dans les deux natures et proposée', () => {
+    expect(validateTemplateVariables('{{accroche_ia}}', 'signal')).toEqual([]);
+    expect(validateTemplateVariables('{{accroche_ia}}', 'list')).toEqual([]);
+    expect(variablesProposees('list', false)).toContain('accroche_ia');
+  });
+
+  it('accroche_ia sans repli est refusée', () => {
+    expect(validateTemplateVariables('{{accroche_ia|Bonjour}}', 'signal')[0]).toMatchObject({
+      variable: 'accroche_ia',
+      kind: 'fallback_forbidden',
+    });
+  });
+
+  it('une accroche absente la met dans `missing`', () => {
+    expect(renderTemplate('{{accroche_ia}}', {}).missing).toEqual(['accroche_ia']);
+  });
+
+  it('utiliseAccroche reconnaît la variable, espaces et casse tolérés', () => {
+    expect(utiliseAccroche('Bonjour {{accroche_ia}}')).toBe(true);
+    expect(utiliseAccroche('Bonjour {{ Accroche_IA }}')).toBe(true);
+    expect(utiliseAccroche('Bonjour {{accroche_ia|x}}')).toBe(true);
+    expect(utiliseAccroche('Bonjour {{prenom}} accroche_ia')).toBe(false);
+    expect(utiliseAccroche('')).toBe(false);
   });
 });

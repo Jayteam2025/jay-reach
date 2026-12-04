@@ -6,8 +6,10 @@ import en from '@jay-reach/i18n/messages/en.json';
 import nl from '@jay-reach/i18n/messages/nl.json';
 import { createClientOrNull } from '../lib/supabase/server';
 import { getUser } from '../lib/auth';
+import { avecRepliFrancais } from '../lib/messages-repli';
 
-const MESSAGES = { fr, en, nl } satisfies Record<Locale, unknown>;
+// Jay Reach est en français seul : en et nl se replient sur fr (une clé absente s'affiche en français).
+const MESSAGES = { fr, en: avecRepliFrancais(fr, en), nl: avecRepliFrancais(fr, nl) } satisfies Record<Locale, unknown>;
 
 /** Langue par défaut de l'organisation de l'utilisateur (ou null). */
 async function orgDefaultLocale(): Promise<Locale | null> {

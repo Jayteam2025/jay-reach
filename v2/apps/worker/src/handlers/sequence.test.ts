@@ -72,6 +72,7 @@ function ligneDue(overrides: Record<string, unknown> = {}): Record<string, unkno
     context_note: null,
     lk_mode: null,
     raw_row: null,
+    accroche_text: null,
     ...overrides,
   };
 }

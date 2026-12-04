@@ -12,7 +12,7 @@ import { contexteCourant } from '../../lib/contexte';
 // ---------------------------------------------------------------------------
 
 export type ResultatEcritureModele =
-  { ok: true; id: string } | { ok: false; error: string; issues?: string[] };
+  { ok: true; id: string } | { ok: false; error: string; issues?: string[]; code?: string };
 
 export interface ModeleEcritureInput {
   readonly familyId?: string | null;
@@ -53,6 +53,7 @@ export async function actionEnregistrerModele(
     const details =
       err instanceof ErreurEntree
         ? (err.details as {
+            code?: unknown;
             formErrors?: string[];
             fieldErrors?: Record<string, string[] | undefined>;
           })
@@ -62,10 +63,13 @@ export async function actionEnregistrerModele(
           (m): m is string => typeof m === 'string',
         )
       : undefined;
+    // Le code (`accroche_courrier`…) laisse l'écran traduire sans relire le texte français du cœur.
+    const code = details && 'code' in details && typeof details.code === 'string' ? details.code : undefined;
     return {
       ok: false,
       error: messageDErreurModele(err),
       issues: issues && issues.length > 0 ? issues : undefined,
+      code,
     };
   }
 }

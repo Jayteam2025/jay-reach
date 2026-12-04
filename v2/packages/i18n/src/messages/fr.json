@@ -14,6 +14,7 @@
       "ville": "Ville de l'entreprise",
       "effectif": "Effectif de l'entreprise",
       "persona_angle": "Angle d'approche de la persona",
+      "accroche_ia": "Accroche écrite pour chaque contact",
       "signal_date": "Date du signal",
       "signal_mois": "Mois du signal",
       "signal_titre": "Titre du signal (l'offre, l'événement)",
@@ -604,6 +605,25 @@
       "actions": {
         "discardFromCampaign": "Écarter de la campagne",
         "doNotContact": "Ne plus contacter"
+      },
+      "opener": {
+        "title": "Accroche écrite par l'IA",
+        "pending": "En cours d'écriture.",
+        "angle": "Angle : {angle}",
+        "angleInconnu": "angle inconnu",
+        "refused": "Le modèle n'a rien trouvé de solide :",
+        "failedTitle": "Aucune accroche n'a été écrite :",
+        "unknownReason": "Raison inconnue",
+        "reasons": {
+          "sans_cle": "aucune clé du modèle n'est enregistrée.",
+          "json_invalide": "la réponse du modèle était illisible.",
+          "erreur_llm": "le modèle a répondu par une erreur.",
+          "delai_depasse": "le délai de 36 heures est dépassé.",
+          "longueur": "l'accroche dépassait la longueur permise.",
+          "fait_absent": "l'accroche citait un fait que Jay Reach ne connaît pas.",
+          "nom_propre": "l'accroche citait un nom propre absent des données.",
+          "liste_noire": "l'accroche contenait une formule interdite."
+        }
       }
     },
     "file": {
@@ -649,7 +669,8 @@
         "discard": "Écarter",
         "findEmail": "Chercher l'email",
         "retry": "Réessayer",
-        "reviewPost": "Relire le post"
+        "reviewPost": "Relire le post",
+        "retouch": "Retoucher"
       },
       "empty": {
         "title": "Rien à envoyer aujourd'hui",
@@ -695,7 +716,8 @@
           "blocked": "bloqué",
           "cancelled": "annulé",
           "skipped": "sauté"
-        }
+        },
+        "hintOpenerBlocked": "L'accroche IA n'a pas pu être écrite : écrivez le message à la main. Il n'est envoyé qu'une fois approuvé."
       },
       "awaitingAcceptance": {
         "title": "{n, plural, one {# message LinkedIn attend l'acceptation de l'invitation} other {# messages LinkedIn attendent l'acceptation de l'invitation}}",
@@ -706,7 +728,9 @@
           "invitation": "Invitation envoyée le",
           "deadline": "Limite d’acceptation"
         }
-      }
+      },
+      "blockedOpenerPending": "L'accroche IA est en cours d'écriture.",
+      "blockedOpenerMissing": "Aucune accroche n'a pu être écrite pour cette personne."
     },
     "sources": {
       "title": "Sources",
@@ -991,7 +1015,9 @@
         "testSent": "Test envoyé : il apparaîtra bientôt dans la File du jour.",
         "testNote": "« M'envoyer un test » inscrit votre adresse comme contact de test de la campagne : l'email part par le chemin normal et apparaît dans la File du jour.",
         "listVariables": "Colonnes de la liste importée",
-        "listVariablesEmpty": "Une campagne alimentée par un fichier importé offre aussi ses colonnes : '{{'liste_nom_de_la_colonne'}}'."
+        "listVariablesEmpty": "Une campagne alimentée par un fichier importé offre aussi ses colonnes : '{{'liste_nom_de_la_colonne'}}'.",
+        "openerPreview": "[accroche écrite par l'IA pour chaque personne]",
+        "errorOpenerTest": "Le test ne peut pas montrer l'accroche IA : elle est écrite pour chaque personne. L'aperçu montre où elle s'insère."
       },
       "avertissements": {
         "messageSansInvitation": "Étape {n} : un message LinkedIn n'atteint qu'une relation de 1er degré. Ajoutez une étape d'invitation avant lui, sinon il ne partira jamais.",
@@ -1287,6 +1313,7 @@
       "providers": "Fournisseurs",
       "personas": "Personas",
       "messages": "Messages",
+      "tone": "Ton des messages",
       "engine": "Moteur",
       "account": "Compte",
       "linkedin": "LinkedIn"
@@ -1390,6 +1417,7 @@
         "title": "Consommation du jour",
         "scoring": "Scorings (Anthropic)",
         "enrichissement": "Enrichissements demandés (FullEnrich)",
+        "accroches": "Accroches écrites (Anthropic)",
         "envois": "Envois",
         "aide": "Les compteurs se remettent à zéro à minuit, heure de l'organisation ({fuseau}), envois compris. Un plafond atteint met la tâche en attente jusqu'au lendemain, rien n'est perdu.",
         "valeur": "{etat, select, pause {{utilise} · plafond à 0 (en pause)} sansLimite {{utilise} · aucune limite réglée} other {{utilise} / {plafond}}}"
@@ -1428,6 +1456,10 @@
         "enrichissementsParJour": {
           "nom": "Enrichissements par jour",
           "description": "crédits FullEnrich pour trouver des emails"
+        },
+        "accrochesParJour": {
+          "nom": "Accroches par jour",
+          "description": "appels au modèle pour écrire les accroches, à part de la notation"
         },
         "linkedinPostsParJour": {
           "nom": "Posts LinkedIn par jour",
@@ -1655,7 +1687,8 @@
         "natureHint": "Décide des variables disponibles dans le corps (ex. '{{'signal_titre'}}' n'existe que pour une campagne alimentée par un signal).",
         "subject": "Objet",
         "body": "Corps",
-        "bodyHint": "Variables : cliquez pour insérer au curseur."
+        "bodyHint": "Variables : cliquez pour insérer au curseur.",
+        "errorOpenerLetter": "L'accroche IA n'est pas disponible pour un courrier : retirez-la du corps."
       }
     },
     "moteur": {
@@ -2056,6 +2089,76 @@
           "inconnue": "Une erreur est survenue. Réessayez."
         }
       }
+    },
+    "ton": {
+      "operateur": {
+        "titre": "Vos messages de référence",
+        "actifs": "{n, plural, =0 {aucun actif} one {# actif} other {# actifs}}",
+        "ajouter": "Ajouter un exemple",
+        "aide": "Collez trois à cinq messages qui ont obtenu une réponse. L'IA y prend votre façon d'écrire, jamais les faits : chaque accroche ne parle que de ce que Jay Reach sait de la personne.",
+        "vide": "Aucun message de référence pour l'instant.",
+        "modifier": "Modifier",
+        "desactiver": "Désactiver",
+        "reactiver": "Réactiver",
+        "inactif": "Désactivé",
+        "champ": "Texte du message",
+        "enregistrer": "Enregistrer",
+        "annuler": "Annuler",
+        "compteur": "{n} caractères sur {max}"
+      },
+      "mesure": {
+        "titre": "Ce qui marche",
+        "sousTitre": "accroches envoyées, retouchées exclues",
+        "aide": "Un angle est mesuré à partir de {seuil} envois. En dessous, l'IA ne s'en sert pas pour choisir. {part} % des personnes reçoivent un angle imposé, pour continuer à mesurer.",
+        "vide": "Aucune accroche envoyée pour l'instant : rien à mesurer.",
+        "familleEnvois": "{n, plural, one {# envoi} other {# envois}}",
+        "colAngle": "Angle",
+        "colEnvois": "Envois",
+        "colReponses": "Réponses",
+        "colTaux": "Taux de réponse",
+        "taux": "{taux} %",
+        "nonMesure": "pas encore mesuré, {envois} sur {seuil}",
+        "limite": "Une réponse compte quelle qu'elle soit, refus compris. Un angle peut donc monter parce qu'il fait répondre « non merci ». Les accroches que vous avez retouchées avant l'envoi ne comptent pas.",
+        "familles": {
+          "engageur": "Personnes qui ont réagi à un post",
+          "autre": "Autres sources"
+        }
+      },
+      "appris": {
+        "titre": "Exemples appris",
+        "sousTitre": "accroches qui ont obtenu une réponse",
+        "aide": "Les plus récents s'ajoutent à vos messages de référence. Désactivez ceux qui ont fait répondre un refus.",
+        "vide": "Aucun exemple appris pour l'instant : ils apparaissent quand une accroche obtient une réponse.",
+        "actif": "Actif",
+        "inactif": "Désactivé",
+        "desactiver": "Désactiver cet exemple",
+        "reactiver": "Réactiver cet exemple",
+        "meta": "{angle}, {date}",
+        "sansAngle": "Angle inconnu"
+      },
+      "regles": {
+        "titre": "Règles de style",
+        "aide": "Ce que l'IA doit toujours faire ou ne jamais faire, en quelques lignes.",
+        "champ": "Vos règles",
+        "vide": "Aucune règle pour l'instant.",
+        "compteur": "{n} caractères sur {max}",
+        "enregistrer": "Enregistrer les règles",
+        "enregistre": "Règles enregistrées."
+      },
+      "angles": {
+        "post_reagi": "Le post auquel la personne a réagi",
+        "titre": "Son poste",
+        "nomination": "Sa nomination",
+        "offre_emploi": "Une offre d'emploi de son entreprise",
+        "entreprise": "Son entreprise",
+        "autre": "Un autre angle"
+      },
+      "erreurs": {
+        "forbidden": "Droit administrateur requis.",
+        "invalid": "Texte invalide : il doit contenir de 1 à {max} caractères.",
+        "notFound": "Cet exemple n'existe plus ou ne peut pas être modifié.",
+        "unknown": "L'enregistrement a échoué. Réessayez."
+      }
     }
   },
   "contacts": {
@@ -2324,6 +2427,7 @@
   "jobs": {
     "q": {
       "retentionPurge": "File de la purge de rétention : efface les personnes collectées jamais contactées au terme de la durée de conservation.",
+      "accrocheEcrire": "File d'écriture des accroches IA : une phrase d'accroche par inscription, écrite dans le ton de l'opérateur.",
       "linkedinFichePost": "File du rattrapage des fiches de post : rouvre un post dont la fiche (auteur, texte, date) est restée incomplète.",
       "linkedinReleve": "File de la relève des réponses LinkedIn : lit la messagerie du compte connecté et enregistre les réponses des contacts.",
       "linkedinTaille": "File de la mesure de taille d'entreprise des engageurs LinkedIn : identifie l'employeur, compte les commerciaux et écarte les personnes hors cible.",

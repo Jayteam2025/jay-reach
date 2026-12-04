@@ -51,6 +51,11 @@ export interface TiroirRelectureLibelles {
   texteEnregistre: string;
   /** Puce « Texte modifié ». */
   texteModifie: string;
+  /**
+   * Envoi bloqué faute d'accroche IA : la retouche est le seul geste (elle le passe en attente d'accord), il n'y a
+   * rien à « envoyer tel quel ». Le pied offre « Enregistrer et envoyer » comme pour un accord à donner.
+   */
+  blocageAccroche: boolean;
 }
 
 export interface TiroirRelectureProps {
@@ -77,6 +82,7 @@ export function PiedTiroirRelecture({
   pending,
   peutEcarter,
   aApprouver,
+  peutRetoucherEtApprouver = aApprouver,
   enEdition,
   libelles,
   onEcarter,
@@ -90,6 +96,8 @@ export function PiedTiroirRelecture({
   peutEcarter: boolean;
   /** `pending_approval` : un accord est à donner (« Envoyer tel quel », « Enregistrer et envoyer »). */
   aApprouver: boolean;
+  /** « Enregistrer et envoyer » en édition : `aApprouver`, ou un envoi bloqué faute d'accroche que la retouche débloque. */
+  peutRetoucherEtApprouver?: boolean;
   enEdition: boolean;
   libelles: Pick<TiroirRelectureLibelles, 'ecarter' | 'envoyerTelQuel' | 'annuler' | 'enregistrer' | 'enregistrerEtEnvoyer'>;
   onEcarter: () => void;
@@ -111,7 +119,7 @@ export function PiedTiroirRelecture({
           <button type="button" className="jr-bouton" disabled={pending} onClick={onEnregistrer}>
             {libelles.enregistrer}
           </button>
-          {aApprouver && (
+          {peutRetoucherEtApprouver && (
             <button type="button" className="jr-bouton principal" disabled={pending} onClick={onEnregistrerEtEnvoyer}>
               {libelles.enregistrerEtEnvoyer}
             </button>
@@ -163,6 +171,7 @@ export function TiroirRelecture({
   const [versionEcrite, setVersionEcrite] = useState(0);
   const version = Math.max(apercu?.version ?? 0, versionEcrite);
   const aApprouver = apercu?.statut === 'pending_approval';
+  const peutRetoucherEtApprouver = aApprouver || libelles.blocageAccroche;
 
   function fermer() {
     router.push(`?`, { scroll: false });
@@ -245,6 +254,7 @@ export function TiroirRelecture({
           pending={pending}
           peutEcarter={contactId !== null}
           aApprouver={aApprouver}
+          peutRetoucherEtApprouver={peutRetoucherEtApprouver}
           enEdition={enEdition}
           libelles={libelles}
           onEcarter={ecarter}

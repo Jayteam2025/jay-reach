@@ -36,7 +36,7 @@
 //      rendre aussi sur une exception d'après l'appel réseau (retirer `!envoiLance`) — 15g rougit.
 import pg from 'pg';
 import {
-  retoucherEnvoi, SQL_RETOUCHER_ENVOI, apercuEnvoi, relancerEnvoi, ErreurConflit, reprendreInscription, actionIdempotencyKey,
+  retoucherEnvoi, SQL_RETOUCHER_ENVOI, SQL_RETOUCHER_ACCROCHE_ABSENTE, apercuEnvoi, relancerEnvoi, ErreurConflit, listerFileDuJour, reprendreInscription, actionIdempotencyKey,
   reclamerProchaineAction, remettreActionEnAttente, reglerMessagePasEncoreRelation, SQL_RECLAMER_ACTION,
   runLinkedInDispatch, SQL_ENFILER_ACTION_LINKEDIN, rejouerActionsLinkedInEnAttente, envoyerEmailSalesBlink, ErreurSalesBlink, SQL_RENDRE_CREDIT_EMAIL,
   reporterEnvoi, approuverEnvoi, enregistrerResultat, arreterSequenceDeLaLigne,
@@ -258,15 +258,15 @@ async function section4() {
 
 // ------------------------------------------------------------------ email : monde et envoi
 /** Un email planifié, prêt à partir : expéditeur lié, gabarit, adresse valide, campagne active. */
-async function mondeEmail({ politique, corpsModele = MODELE, statut = 'scheduled' } = {}) {
+async function mondeEmail({ politique, corpsModele = MODELE, statut = 'scheduled', objet = 'Objet', prenom = 'Camille' } = {}) {
   const m = await organisation();
   m.camp = (await q(`insert into campaigns (organization_id, name, status, approval_policy) values ($1, 'C', 'active', $2::jsonb) returning id`, [m.org, JSON.stringify(politique ?? {})])).rows[0].id;
-  m.famille = (await q(`insert into message_templates (organization_id, name, channel, locale, subject, body) values ($1, 'G', 'email', 'fr', 'Objet', $2) returning id`, [m.org, corpsModele])).rows[0].id;
+  m.famille = (await q(`insert into message_templates (organization_id, name, channel, locale, subject, body) values ($1, 'G', 'email', 'fr', $3, $2) returning id`, [m.org, corpsModele, objet])).rows[0].id;
   m.etape = (await q(`insert into sequence_steps (campaign_id, position, channel, template_parent_id) values ($1, 0, 'email', $2) returning id`, [m.camp, m.famille])).rows[0].id;
   m.sender = (await q(
     `insert into senders (organization_id, kind, provider_id, identity, provider_ref, provider_state, is_active)
      values ($1, 'email', 'salesblink', $2, 'sb-1', '{"sending_enabled": true}'::jsonb, true) returning id`, [m.org, `exp-${m.n}@exemple.invalid`])).rows[0].id;
-  m.contact = (await q(`insert into contacts (organization_id, email, email_status, first_name, last_name, locale) values ($1, $2, 'valid', 'Camille', 'Fictive', 'fr') returning id`, [m.org, `camille-${m.n}@exemple.invalid`])).rows[0].id;
+  m.contact = (await q(`insert into contacts (organization_id, email, email_status, first_name, last_name, locale) values ($1, $2, 'valid', $3, 'Fictive', 'fr') returning id`, [m.org, `camille-${m.n}@exemple.invalid`, prenom])).rows[0].id;
   m.insc = (await q(`insert into enrollments (organization_id, campaign_id, contact_id, current_step, next_action_at) values ($1, $2, $3, 1, null) returning id`, [m.org, m.camp, m.contact])).rows[0].id;
   m.act = (await q(
     `insert into actions (organization_id, enrollment_id, step_id, channel, status, idempotency_key, sender_id, created_at)
@@ -1028,6 +1028,173 @@ async function section15g() {
   check('15g. rendre sur un compteur à 0 : reste à 0 (jamais négatif) ; le jour voisin n\'est pas touché', (await usedDuJour(h.org)) === 0 && veille === 5, JSON.stringify({ aujourdhui: await usedDuJour(h.org), veille }));
 }
 
+// ------------------------------------------------------------------ 16
+/** Une accroche d'issue donnée pour l'inscription du monde, et l'action passée `blocked` / `missing_variable`. */
+async function bloquerFauteDAccroche(m, statutAccroche) {
+  if (statutAccroche) {
+    await q(`insert into accroches (organization_id, enrollment_id, contact_id, campaign_id, status) values ($1, $2, $3, $4, $5)`, [m.org, m.insc, m.contact, m.camp, statutAccroche]);
+  }
+  await q(`update actions set status = 'blocked', block_reason = 'missing_variable', payload = '{"missingVariables":["accroche_ia"]}'::jsonb where id = $1`, [m.act]);
+}
+async function section16() {
+  process.env.SALESBLINK_API_KEY = 'cle-de-test';
+  const CORPS = '{{accroche_ia}} Bonjour {{prenom}}';
+  // 16a : guard_failed -> retouche -> pending_approval -> approbation ordinaire -> le départ porte la retouche, sans se rebloquer.
+  for (const statut of ['guard_failed', 'refused', 'failed']) {
+    const a = await mondeEmail({ corpsModele: CORPS });
+    await bloquerFauteDAccroche(a, statut);
+    const vue = await apercuEnvoi(ctxOp(a), { actionId: a.act });
+    check(`16a (${statut}). l'aperçu dit l'action retouchable`, vue.retouchable === true && vue.statut === 'blocked', JSON.stringify({ r: vue.retouchable, s: vue.statut }));
+    const r = await retoucher(a, a.act, 'Retouche sans accroche', 0);
+    const apres = await actionDb(a.act);
+    const raison = (await q(`select block_reason, payload from actions where id = $1`, [a.act])).rows[0];
+    check(`16a (${statut}). la retouche pose le texte ET passe l'action pending_approval, motif levé`,
+      r.version === 1 && apres.status === 'pending_approval' && apres.body_override === 'Retouche sans accroche' && raison.block_reason === null && raison.payload.missingVariables === undefined, JSON.stringify({ apres, raison }));
+    await approuverEnvoi(ctxOp(a), { actionId: a.act });
+    check(`16a (${statut}). l'approbation ordinaire la passe approved`, (await actionDb(a.act)).status === 'approved');
+    const client = clientFactice();
+    await envoyerEmailSalesBlink({ pool }, jobEmail(a), client);
+    const fin = await actionDb(a.act);
+    check(`16a (${statut}). le départ ne re-résout pas les variables : un lead poussé avec la retouche, dispatched`,
+      client.leads.length === 1 && client.leads[0].jr_body.includes('Retouche sans accroche') && fin.status === 'dispatched', JSON.stringify({ leads: client.leads.length, fin }));
+  }
+  // 16b : « Retoucher et approuver » en un geste.
+  const b = await mondeEmail({ corpsModele: CORPS });
+  await bloquerFauteDAccroche(b, 'guard_failed');
+  const rb = await retoucher(b, b.act, 'Retouche et accord', 0, { approuver: true });
+  const ab = (await q(`select status::text, approved_by, body_override from actions where id = $1`, [b.act])).rows[0];
+  check('16b. retoucher et approuver : approved, approbateur posé, texte posé', rb.version === 1 && ab.status === 'approved' && ab.approved_by === b.user && ab.body_override === 'Retouche et accord', JSON.stringify(ab));
+  // 16c : un prénom manquant (aucune accroche sans texte) reste non retouchable ; une accroche pending ou écrite aussi.
+  for (const [nom, statut] of [['aucune accroche', null], ['accroche pending', 'pending'], ['accroche written', 'written']]) {
+    const c = await mondeEmail({ corpsModele: CORPS });
+    await bloquerFauteDAccroche(c, statut);
+    const vue = await apercuEnvoi(ctxOp(c), { actionId: c.act });
+    const e = await erreurDe(() => retoucher(c, c.act, 'Tentative', 0));
+    const apres = await actionDb(c.act);
+    check(`16c (${nom}). non retouchable : aperçu faux, plus_modifiable, rien d'écrit`,
+      vue.retouchable === false && plusModifiable(e) && apres.status === 'blocked' && apres.body_override === null && apres.body_override_version === 0, JSON.stringify({ r: vue.retouchable, e: e?.message, apres }));
+    const eA = await erreurDe(() => retoucher(c, c.act, 'Tentative', 0, { approuver: true }));
+    check(`16c (${nom}). retoucher et approuver refusé aussi`, eA instanceof ErreurConflit && (await actionDb(c.act)).status === 'blocked', String(eA?.message));
+  }
+  // 16d : un autre motif de blocage (post à relire) n'est pas concerné, même avec une accroche en échec.
+  const d = await mondeEmail({ corpsModele: CORPS });
+  await bloquerFauteDAccroche(d, 'failed');
+  await q(`update actions set block_reason = 'post_a_relire' where id = $1`, [d.act]);
+  check('16d. blocked post_a_relire : refusé', plusModifiable(await erreurDe(() => retoucher(d, d.act, 'Tentative', 0))) && (await actionDb(d.act)).body_override === null);
+  // 16e : version périmée, autre organisation, inscription inactive, file prise.
+  const e1 = await mondeEmail({ corpsModele: CORPS });
+  await bloquerFauteDAccroche(e1, 'guard_failed');
+  check('16e. version périmée : version_perimee, rien d\'écrit', versionPerimee(await erreurDe(() => retoucher(e1, e1.act, 'Tentative', 3))) && (await actionDb(e1.act)).body_override === null);
+  const autre = await organisation();
+  const intrus = await erreurDe(() => retoucherEnvoi(ctxOp(autre), { actionId: e1.act, texte: 'Intrus', version: 0 }));
+  check('16e. une autre organisation : introuvable, rien d\'écrit', intrus !== null && !(intrus instanceof ErreurConflit) && (await actionDb(e1.act)).body_override === null, String(intrus?.message));
+  await q(`update enrollments set status = 'stopped' where id = $1`, [e1.insc]);
+  check('16e. inscription arrêtée : refusé', plusModifiable(await erreurDe(() => retoucher(e1, e1.act, 'Tentative', 0))) && (await actionDb(e1.act)).status === 'blocked');
+  // 16f : une retouche vide (retrait) ne fait pas passer l'action.
+  const f = await mondeEmail({ corpsModele: CORPS });
+  await bloquerFauteDAccroche(f, 'guard_failed');
+  const retrait = await erreurDe(() => retoucher(f, f.act, null, 0));
+  check('16f. retirer une retouche sur une action bloquée : refusé, toujours bloquée', retrait !== null && (await actionDb(f.act)).status === 'blocked');
+  // 16g : LinkedIn, même chemin.
+  const g = await mondeLinkedin({ enfiler: false, statut: 'blocked' });
+  await q(`update actions set block_reason = 'missing_variable' where id = $1`, [g.act]);
+  await q(`insert into accroches (organization_id, enrollment_id, contact_id, campaign_id, status) values ($1, $2, $3, $4, 'guard_failed')`, [g.org, g.insc, g.contact, g.camp]);
+  await retoucher(g, g.act, 'Message LinkedIn retouché', 0);
+  check('16g. LinkedIn : pending_approval avec le texte', (await actionDb(g.act)).status === 'pending_approval' && (await actionDb(g.act)).body_override === 'Message LinkedIn retouché');
+  // 16h : les garanties sont dans le `where` du SQL, jouées SANS le prédicat TS qui choisit la requête.
+  const jouerSql = (m, actionId, version = 0, org = m.org) => q(SQL_RETOUCHER_ACCROCHE_ABSENTE, [actionId, org, 'Texte', m.user, version]).then((r) => r.rowCount);
+  const h1 = await mondeEmail({ corpsModele: CORPS });
+  await bloquerFauteDAccroche(h1, null);
+  check('16h. SQL : un prénom manquant (aucune accroche sans texte) ne passe pas', (await jouerSql(h1, h1.act)) === 0 && (await actionDb(h1.act)).status === 'blocked');
+  const h2 = await mondeEmail({ corpsModele: CORPS });
+  await bloquerFauteDAccroche(h2, 'guard_failed');
+  check('16h. SQL : version vue périmée, autre organisation : 0 ligne', (await jouerSql(h2, h2.act, 7)) === 0 && (await jouerSql(h2, h2.act, 0, (await organisation()).org)) === 0 && (await actionDb(h2.act)).status === 'blocked');
+  await q(`update actions set status = 'approved', block_reason = null where id = $1`, [h2.act]);
+  check('16h. SQL : une action non bloquée ne passe pas', (await jouerSql(h2, h2.act)) === 0);
+  const h3 = await mondeEmail({ corpsModele: CORPS });
+  await bloquerFauteDAccroche(h3, 'guard_failed');
+  await q(`update actions set body_frozen_at = now() where id = $1`, [h3.act]);
+  check('16h. SQL : un blocage gelé (avant le crédit rendu) est retouchable et dégelé', (await jouerSql(h3, h3.act)) === 1 && (await actionDb(h3.act)).body_frozen_at === null);
+  const h4 = await mondeEmail({ corpsModele: CORPS });
+  await bloquerFauteDAccroche(h4, 'guard_failed');
+  await q(`update actions set dispatched_at = now() where id = $1`, [h4.act]);
+  check('16h. SQL : une action déjà partie ne passe pas', (await jouerSql(h4, h4.act)) === 0);
+}
+
+// ------------------------------------------------------------------ 17
+/** La File du jour (liste, pas l'aperçu) dit la même chose que `peutRetoucher` : `retouchable` seulement pour un blocage d'accroche sans texte. */
+async function section17() {
+  const ligneDe = async (m) => {
+    await q(`update actions set scheduled_for = now() where id = $1`, [m.act]);
+    const f = await listerFileDuJour(ctxOp(m), { campagneId: m.camp });
+    return [...f.prevus, ...f.partis].find((e) => e.id === m.act);
+  };
+  const CORPS = '{{accroche_ia}} Bonjour {{prenom}}';
+  for (const statut of ['guard_failed', 'refused', 'failed']) {
+    const m = await mondeEmail({ corpsModele: CORPS });
+    await bloquerFauteDAccroche(m, statut);
+    const l = await ligneDe(m);
+    check(`17a (${statut}). la liste de la File du jour marque la ligne bloquée retouchable`, l !== undefined && l.etatDetaille === 'blocked' && l.retouchable === true && l.accrocheManquante === true, JSON.stringify(l));
+  }
+  for (const [nom, statut] of [['aucune accroche (prénom manquant)', null], ['accroche pending', 'pending'], ['accroche written', 'written']]) {
+    const m = await mondeEmail({ corpsModele: CORPS });
+    await bloquerFauteDAccroche(m, statut);
+    const l = await ligneDe(m);
+    check(`17b (${nom}). la liste ne la marque pas retouchable`, l !== undefined && l.etatDetaille === 'blocked' && l.retouchable === false, JSON.stringify(l));
+  }
+  const n = await mondeEmail({ corpsModele: CORPS });
+  const ln = await ligneDe(n);
+  check('17c. une action non bloquée n\'est pas marquée retouchable par la liste', ln !== undefined && ln.retouchable === false && ln.accrocheManquante === false, JSON.stringify(ln));
+  // Une accroche d'une autre inscription ne compte pas.
+  const a = await mondeEmail({ corpsModele: CORPS });
+  const b = await mondeEmail({ corpsModele: CORPS });
+  await bloquerFauteDAccroche(a, 'guard_failed');
+  await bloquerFauteDAccroche(b, null);
+  check('17d. l\'accroche d\'une autre inscription ne rend pas la ligne retouchable', (await ligneDe(b))?.retouchable === false);
+}
+
+// ------------------------------------------------------------------ 18
+/** N1 : un OBJET à variable manquante, passé par le VRAI départ, n'est jamais retouchable (la retouche ne change que le corps). */
+async function section18() {
+  process.env.SALESBLINK_API_KEY = 'cle-de-test';
+  const CORPS = '{{accroche_ia}} Bonjour';
+  const accroche = (m, statut) => q(`insert into accroches (organization_id, enrollment_id, contact_id, campaign_id, status) values ($1, $2, $3, $4, $5)`, [m.org, m.insc, m.contact, m.camp, statut]);
+  const jouerSql = (m) => q(SQL_RETOUCHER_ACCROCHE_ABSENTE, [m.act, m.org, 'Texte', m.user, 0]).then((r) => r.rowCount);
+  const SANS_CLAUSE = SQL_RETOUCHER_ACCROCHE_ABSENTE.replace(/\n\s+and not coalesce\(\(a\.payload ->> 'objetManquant'\)::boolean, false\)[^\n]*/, '');
+  check('18 (témoin). le retrait de la clause change bien le SQL', SANS_CLAUSE !== SQL_RETOUCHER_ACCROCHE_ABSENTE && !SANS_CLAUSE.includes('objetManquant'));
+  for (const [nom, opts] of [
+    ['objet {{company_name}} sans entreprise', { objet: '{{company_name}}, une question' }],
+    ['objet {{accroche_ia}} refusée', { objet: '{{accroche_ia}}, une question' }],
+  ]) {
+    const m = await mondeEmail({ corpsModele: CORPS, ...opts });
+    await accroche(m, nom.includes('accroche') ? 'refused' : 'guard_failed');
+    const client = clientFactice();
+    await envoyerEmailSalesBlink({ pool }, jobEmail(m), client);
+    const ligne = (await q(`select status::text, block_reason, payload from actions where id = $1`, [m.act])).rows[0];
+    check(`18a (${nom}). le départ réel bloque missing_variable et pose objetManquant, rien poussé`,
+      ligne.status === 'blocked' && ligne.block_reason === 'missing_variable' && ligne.payload.objetManquant === true && client.leads.length === 0, JSON.stringify(ligne));
+    const vue = await apercuEnvoi(ctxOp(m), { actionId: m.act });
+    const e = await erreurDe(() => retoucher(m, m.act, 'Tentative', 0));
+    check(`18b (${nom}). aperçu non retouchable, retouche refusée, rien d'écrit`, vue.retouchable === false && plusModifiable(e) && (await actionDb(m.act)).body_override === null, JSON.stringify({ r: vue.retouchable, e: e?.message }));
+    await q(`update actions set scheduled_for = now() where id = $1`, [m.act]);
+    const f = await listerFileDuJour(ctxOp(m), { campagneId: m.camp });
+    const l = [...f.prevus, ...f.partis].find((x) => x.id === m.act);
+    check(`18c (${nom}). la liste de la File du jour ne la marque pas retouchable`, l !== undefined && l.retouchable === false, JSON.stringify(l));
+    check(`18d (${nom}). SQL : 0 ligne avec la clause`, (await jouerSql(m)) === 0 && (await actionDb(m.act)).status === 'blocked');
+    // Preuve par retrait : sans la clause, le même SQL retoucherait (le contrôle 18d rougirait).
+    const sans = (await q(SANS_CLAUSE, [m.act, m.org, 'Texte', m.user, 0])).rowCount;
+    check(`18e (${nom}). preuve par retrait : sans la clause, le SQL retoucherait (1 ligne)`, sans === 1, String(sans));
+  }
+  // Seul le CORPS porte l'accroche refusée : l'objet est propre, l'action reste retouchable.
+  const c = await mondeEmail({ corpsModele: CORPS });
+  await accroche(c, 'refused');
+  await envoyerEmailSalesBlink({ pool }, jobEmail(c), clientFactice());
+  const lc = (await q(`select status::text, payload from actions where id = $1`, [c.act])).rows[0];
+  const vue = await apercuEnvoi(ctxOp(c), { actionId: c.act });
+  check('18f. accroche refusée dans le seul corps : bloquée sans objetManquant, retouchable', lc.status === 'blocked' && !lc.payload.objetManquant && vue.retouchable === true, JSON.stringify({ lc, r: vue.retouchable }));
+  check('18g. SQL : 1 ligne pour ce blocage de corps', (await jouerSql(c)) === 1);
+}
+
 async function main() {
   await jouer(
     ['1. retouche puis réclamation', section1],
@@ -1054,6 +1221,9 @@ async function main() {
     ['15e. crédit email : serveur et réseau, unité GARDÉE', section15e],
     ['15f. crédit email : exception avant l\'appel réseau, unité rendue', section15f],
     ['15g. crédit email : témoins (envoi réussi, jamais négatif, autre jour)', section15g],
+    ['16. accroche absente : retouche d\'une action missing_variable', section16],
+    ['17. File du jour : la liste marque les lignes retouchables', section17],
+    ['18. objet à variable manquante : jamais retouchable (N1)', section18],
   );
   console.log('\nVerdict par section :');
   for (const [nom, ok] of verdicts) console.log(`  ${ok ? 'OK  ' : 'FAIL'} ${nom}`);

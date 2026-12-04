@@ -120,6 +120,22 @@ describe('plafonds', () => {
     expect(sqlEnvois).toMatch(/channel = 'email'/);
   });
 
+  it('mesure la consommation du jour des accroches sur leur propre provider, avec leur plafond (50 par défaut)', async () => {
+    const ctx = faux({
+      'from organization_settings': [],
+      accroches_today: [{ n: 7 }],
+      scored_today: [{ n: 100 }],
+      'from actions': [{ n: 0 }],
+      'from senders': [{ plafond: 90 }],
+    });
+    const c = await lireConsommationDuJour(ctx);
+    expect(c.accroches).toEqual({ utilise: 7, plafond: 50 });
+    expect(c.scoring.utilise).toBe(100);
+    const appels = (ctx.ex.query as unknown as ReturnType<typeof vi.fn>).mock.calls as unknown[][];
+    const sql = appels.map((call) => String(call[0])).find((x) => /accroches_today/.test(x));
+    expect(sql).toMatch(/provider_id = 'anthropic_accroche'/);
+  });
+
   it('la borne de la jauge d’envois revient en timestamptz avant comparaison (I5, revue finale) : le second `at time zone` manquait, la borne retombait sur minuit UTC', async () => {
     const ctx = faux({
       'from organization_settings': [],
@@ -388,6 +404,17 @@ describe('schemaEcrireReglage', () => {
 
   it('accepte un nombre pour une clé numérique', () => {
     expect(schemaEcrireReglage.safeParse({ cle: 'scoring_par_jour', valeur: 10 }).success).toBe(true);
+  });
+
+  it('ton_regles : texte de 2000 caractères au plus, chaîne vide permise, nombre refusé', () => {
+    expect(schemaEcrireReglage.safeParse({ cle: 'ton_regles', valeur: '' }).success).toBe(true);
+    expect(schemaEcrireReglage.safeParse({ cle: 'ton_regles', valeur: 'x'.repeat(2000) }).success).toBe(true);
+    expect(schemaEcrireReglage.safeParse({ cle: 'ton_regles', valeur: 'x'.repeat(2001) }).success).toBe(false);
+    expect(schemaEcrireReglage.safeParse({ cle: 'ton_regles', valeur: 5 }).success).toBe(false);
+  });
+
+  it('refuse toujours une chaîne vide pour la clé texte fuseau', () => {
+    expect(schemaEcrireReglage.safeParse({ cle: 'fuseau', valeur: '' }).success).toBe(false);
   });
 
   it('accepte une chaîne pour la clé texte (fuseau)', () => {
@@ -878,5 +905,35 @@ describe('le rythme en trois crans', () => {
       await expect(ecrireRythme(p.ctx, 'prudent')).rejects.toBeInstanceOf(ErreurRythme);
       expect(await lireRythme(p.ctx)).toBe('prudent');
     });
+  });
+});
+
+describe('accroches_par_jour : crédit quotidien propre aux accroches', () => {
+  const CLE = 'accroches_par_jour';
+  const env = process.env.ACCROCHE_DAILY_CAP;
+  afterEach(() => {
+    if (env === undefined) delete process.env.ACCROCHE_DAILY_CAP;
+    else process.env.ACCROCHE_DAILY_CAP = env;
+  });
+
+  it('le défaut est 50, porté par ACCROCHE_DAILY_CAP, et aucun repli credentials ne le concerne', async () => {
+    delete process.env.ACCROCHE_DAILY_CAP;
+    expect(CLES_REGLAGES.find((r) => r.cle === CLE)).toEqual({ cle: CLE, defaut: 50, env: 'ACCROCHE_DAILY_CAP' });
+    expect((await lireReglages(faux({ 'from organization_settings': [] })))[CLE]).toBe(50);
+    const ctx = faux({ 'from organization_settings': [] });
+    expect(await plafondDuJour(ctx.ex, 'org', CLE)).toBe(50);
+    // Aucune lecture de `credentials` : le plafond de scoring n'a rien à voir avec celui-ci.
+    const sqls = (ctx.ex.query as unknown as { mock: { calls: [string][] } }).mock.calls.map((c) => c[0]);
+    expect(sqls.some((s) => /from credentials/i.test(s))).toBe(false);
+  });
+
+  it("le réglage de l'organisation remplace le défaut, et s'écrit comme les autres plafonds", async () => {
+    const ctx = faux({ 'from organization_settings': [{ key: CLE, value: 12 }] });
+    expect((await lireReglages(ctx))[CLE]).toBe(12);
+    expect(await plafondDuJour(ctx.ex, 'org', CLE)).toBe(12);
+    expect(schemaEcrireReglage.safeParse({ cle: CLE, valeur: 12 }).success).toBe(true);
+    expect(schemaEcrireReglage.safeParse({ cle: CLE, valeur: -1 }).success).toBe(false);
+    await ecrireReglage(ctx, { cle: CLE, valeur: 12 });
+    expect(ctx.ex.query).toHaveBeenCalledWith(expect.stringMatching(/insert into organization_settings/i), expect.any(Array));
   });
 });
