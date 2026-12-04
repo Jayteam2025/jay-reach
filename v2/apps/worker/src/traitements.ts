@@ -710,7 +710,9 @@ export async function rejouerActionsLinkedInEnAttente(ctx: Contexte): Promise<nu
           ? 'missing_locale'
           : corps.variablesManquantes.length > 0 && row.body_override === null
             ? 'missing_variable'
-            : null;
+            : corps.accrocheEnAttente && row.body_override === null
+              ? 'accroche_en_attente'
+              : null;
         if (raisonBlocage) {
           // Comme le tick : l'action est bloquée, l'inscription reste vivante, rien n'est enfilé.
           await pool.query(
@@ -871,7 +873,9 @@ export async function rejouerActionsLinkedInReprises(ctx: Pick<Contexte, 'pool'>
         ? 'missing_locale'
         : corps.variablesManquantes.length > 0 && row.body_override === null
           ? 'missing_variable'
-          : null;
+          : corps.accrocheEnAttente && row.body_override === null
+            ? 'accroche_en_attente'
+            : null;
       if (raisonBlocage) {
         // Comme le tick : l'action est bloquée, l'inscription reste vivante, rien n'est enfilé.
         await pool.query(

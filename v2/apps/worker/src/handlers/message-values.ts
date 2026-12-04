@@ -7,7 +7,7 @@
  * rendu depuis le tick jusqu'à la file de dispatch.
  */
 import type { Pool } from 'pg';
-import { construireValeursContact, renderTemplate } from '@jay-reach/core';
+import { accrocheEnAttentePour, construireValeursContact, renderTemplate } from '@jay-reach/core';
 import { emailGateAllows, type GateDecision, type GateInput } from '@jay-reach/providers/email-validation';
 import { domainOf, loadDomainPatterns, type DomainPattern } from '../domain-patterns.js';
 import type { EmailStatus } from '../enrichment-persist.js';
@@ -60,6 +60,8 @@ export interface DueRow {
    * nul, ex. campagne signal) — jamais de repli sur une autre liste.
    */
   readonly raw_row: Record<string, unknown> | null;
+  /** Texte de l'accroche `written` de l'inscription ; nul sinon (même règle que `lireValeursContact`). */
+  readonly accroche_text: string | null;
 }
 
 /**
@@ -83,7 +85,8 @@ export const REQUETE_LIGNE_INSCRIPTION = `
          lp.url as post_url, lp.posted_at as post_posted_at,
          lst.context_note,
          ls.mode as lk_mode,
-         lm.raw_row
+         lm.raw_row,
+         acc.text as accroche_text
     from enrollments e
     join contacts c on c.id = e.contact_id
     join campaigns camp on camp.id = e.campaign_id
@@ -102,6 +105,11 @@ export const REQUETE_LIGNE_INSCRIPTION = `
     -- la liste de CETTE inscription doit nourrir son rendu. e.list_id nul
     -- (campagne signal) laisse raw_row nul, sans repli.
     left join list_members lm on lm.list_id = e.list_id and lm.contact_id = e.contact_id
+    -- Accroche IA : seule une accroche écrite de CETTE inscription se résout (même jointure que
+    -- lireValeursContact, pour que l'aperçu et l'envoi ne divergent pas).
+    left join accroches acc on acc.enrollment_id = e.id and acc.contact_id = c.id
+                           and acc.campaign_id = e.campaign_id and acc.organization_id = e.organization_id
+                           and acc.status = 'written'
 `;
 
 /**
@@ -196,6 +204,12 @@ export interface CorpsRendu {
   readonly variablesManquantes: string[];
   /** La langue du contact n'a pas de variante alors que la famille en a d'autres. */
   readonly langueManquante: boolean;
+  /**
+   * Le corps utilise `{{accroche_ia}}` et l'accroche n'est pas encore écrite : l'action se bloque
+   * `accroche_en_attente`. `accroche_ia` est alors retirée de `variablesManquantes` (elle arrive,
+   * elle ne manque pas : `missing_variable` serait un cul-de-sac).
+   */
+  readonly accrocheEnAttente: boolean;
 }
 
 /**
@@ -209,13 +223,20 @@ export async function rendreCorpsDeLEtape(
   templateParentId: string | null,
   extraits?: ReadonlyMap<string, string>,
 ): Promise<CorpsRendu> {
-  const vide: CorpsRendu = { templateId: null, texte: null, variablesManquantes: [], langueManquante: false };
+  const vide: CorpsRendu = { templateId: null, texte: null, variablesManquantes: [], langueManquante: false, accrocheEnAttente: false };
   if (!templateParentId) return vide;
   const resolu = await resolveTemplate(pool, templateParentId, ligne.locale);
   if (resolu.missingLocale) return { ...vide, langueManquante: true };
   if (resolu.body === null) return vide;
   const rendu = renderTemplate(resolu.body, buildMessageValues(ligne, extraits));
-  return { templateId: resolu.id, texte: rendu.text, variablesManquantes: rendu.missing, langueManquante: false };
+  const accrocheEnAttente = await accrocheEnAttentePour(pool, ligne.organization_id, ligne.id, resolu.body);
+  return {
+    templateId: resolu.id,
+    texte: rendu.text,
+    variablesManquantes: accrocheEnAttente ? rendu.missing.filter((v) => v !== 'accroche_ia') : rendu.missing,
+    langueManquante: false,
+    accrocheEnAttente,
+  };
 }
 
 /**
