@@ -44,12 +44,15 @@ union all select case when has_table_privilege('authenticated', 'public.accroche
              or has_table_privilege('authenticated', 'public.accroches', 'update')
              or has_table_privilege('authenticated', 'public.accroches', 'delete')
              or has_table_privilege('authenticated', 'public.accroches', 'truncate')
+             or has_table_privilege('authenticated', 'public.ton_exemples', 'insert')
+             or has_table_privilege('authenticated', 'public.ton_exemples', 'update')
+             or has_table_privilege('authenticated', 'public.ton_exemples', 'delete')
              or has_table_privilege('authenticated', 'public.ton_exemples', 'truncate')
              or has_table_privilege('authenticated', 'public.ton_exemples', 'references')
              or has_table_privilege('authenticated', 'public.ton_exemples', 'trigger')
-             then 'FAIL authenticated garde un droit non prevu' else 'OK authenticated : lecture seule sur accroches, pas de troncature' end
+             then 'FAIL authenticated garde un droit non prevu' else 'OK authenticated : lecture seule sur accroches et ton_exemples, pas de troncature' end
 union all select case when has_table_privilege('authenticated', 'public.accroches', 'select')
-             and has_table_privilege('authenticated', 'public.ton_exemples', 'select, insert, update, delete')
+             and has_table_privilege('authenticated', 'public.ton_exemples', 'select')
              then 'OK authenticated garde ce que la RLS suppose' else 'FAIL authenticated a perdu un droit utile' end;
 SQL
 )"

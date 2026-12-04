@@ -1,7 +1,8 @@
 -- Accroche IA, tache 2 : la table des accroches ecrites par le modele et celle des exemples de ton.
 --
 -- `accroches` est ecrite par le service seulement (le worker contourne la RLS) : aucune politique
--- d'ecriture pour `authenticated`. `ton_exemples` est editee par un admin de l'organisation.
+-- d'ecriture pour `authenticated`. `ton_exemples` n'est lue que
+-- par `authenticated` : l'ecran l'ecrit cote serveur (pool de service).
 -- Aucune fonction creee ici, donc aucun EXECUTE a revoquer.
 -- `actions.block_reason` est un `text` sans contrainte : `accroche_en_attente` n'a rien a etendre.
 -- Les regles de style n'ont pas de table : cle `ton_regles` dans `organization_settings`.
@@ -63,21 +64,18 @@ create policy accroches_read on public.accroches for select to authenticated
 
 create policy ton_exemples_read on public.ton_exemples for select to authenticated
   using (organization_id in (select app.user_orgs('viewer')));
-create policy ton_exemples_write on public.ton_exemples for all to authenticated
-  using (organization_id in (select app.user_orgs('admin')))
-  with check (organization_id in (select app.user_orgs('admin')));
 
 -- Supabase accorde par defaut tous les privileges a `anon` et `authenticated` sur toute table creee dans `public`
 -- (motif suivi depuis la migration 20260909120000, voir engine_status). Aucun code n'utilise ces tables par un autre
--- chemin que le pool serveur (web, worker) : `anon` n'en a aucun besoin ; `authenticated` ne lit que, et ne modifie
--- `ton_exemples` que par la politique admin ci-dessus. TRUNCATE echappe a la RLS : jamais pour `authenticated`.
+-- chemin que le pool serveur (web, worker) : `anon` n'en a aucun besoin ; `authenticated` ne fait que lire (aucune
+-- politique d'ecriture sur `ton_exemples`, ecrite cote serveur). TRUNCATE echappe a la RLS : jamais pour `authenticated`.
 revoke all on public.accroches from anon;
 revoke all on public.ton_exemples from anon;
 revoke insert, update, delete, truncate, references, trigger on public.accroches from authenticated;
-revoke truncate, references, trigger on public.ton_exemples from authenticated;
+revoke insert, update, delete, truncate, references, trigger on public.ton_exemples from authenticated;
 -- Ce que la RLS ci-dessus suppose : explicite, pour que le contrôle final ne dépende pas des droits par défaut.
 grant select on public.accroches to authenticated;
-grant select, insert, update, delete on public.ton_exemples to authenticated;
+grant select on public.ton_exemples to authenticated;
 
 -- La migration se verifie elle-meme.
 do $$
@@ -104,6 +102,9 @@ begin
      or has_table_privilege('authenticated', 'public.accroches', 'update')
      or has_table_privilege('authenticated', 'public.accroches', 'delete')
      or has_table_privilege('authenticated', 'public.accroches', 'truncate')
+     or has_table_privilege('authenticated', 'public.ton_exemples', 'insert')
+     or has_table_privilege('authenticated', 'public.ton_exemples', 'update')
+     or has_table_privilege('authenticated', 'public.ton_exemples', 'delete')
      or has_table_privilege('authenticated', 'public.ton_exemples', 'truncate') then
     raise exception 'authenticated garde un droit d''ecriture ou de troncature non prevu';
   end if;

@@ -117,7 +117,8 @@ begin
   raise notice 'OK 4c : aucune fuite vers une autre organisation';
 end $$;
 
--- 5 : ecriture. Viewer : refusee. Admin : permise sur ton_exemples, jamais sur accroches.
+-- 5 : ecriture. Viewer ET admin : refusee sur ton_exemples comme sur accroches (aucune politique d'ecriture ;
+-- grants.sql a rouvert les droits de table, donc c'est la RLS seule qui est prouvee ici).
 select set_config('test.user_id', :'UV', false);
 do $$
 declare n int;
@@ -136,9 +137,14 @@ select set_config('test.user_id', :'UA', false);
 do $$
 declare n int;
 begin
-  insert into ton_exemples (organization_id, body, origin) values ('11111111-1111-1111-1111-111111111111', 'Exemple admin', 'operator');
-  update ton_exemples set active = false where body = 'Exemple admin'; get diagnostics n = row_count;
-  if n <> 1 then raise exception 'FAIL 5d : l admin ne modifie pas'; end if;
+  begin
+    insert into ton_exemples (organization_id, body, origin) values ('11111111-1111-1111-1111-111111111111', 'Exemple admin', 'operator');
+    raise exception 'FAIL 5d : un admin ecrit ton_exemples';
+  exception when insufficient_privilege then null; end;
+  update ton_exemples set active = false; get diagnostics n = row_count;
+  if n <> 0 then raise exception 'FAIL 5d2 : un admin modifie ton_exemples'; end if;
+  delete from ton_exemples; get diagnostics n = row_count;
+  if n <> 0 then raise exception 'FAIL 5d3 : un admin supprime ton_exemples'; end if;
   begin
     insert into ton_exemples (organization_id, body, origin) values ('22222222-2222-2222-2222-222222222222', 'x', 'operator');
     raise exception 'FAIL 5e : un admin ecrit chez une autre organisation';
@@ -152,6 +158,6 @@ begin
   exception when insufficient_privilege then null; end;
   delete from accroches; get diagnostics n = row_count;
   if n <> 0 then raise exception 'FAIL 5h : un admin supprime accroches'; end if;
-  raise notice 'OK 5bis : admin ecrit ton_exemples (son organisation seulement), jamais accroches';
+  raise notice 'OK 5bis : un admin n ecrit ni ton_exemples ni accroches';
 end $$;
 reset role;
