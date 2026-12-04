@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { construireConsigne } from './consigne.js';
+import { construireConsigne, EXEMPLES_OPERATEUR_MAX } from './consigne.js';
 import type { EntreesAccroche } from './types.js';
 
 const entrees: EntreesAccroche = { prenom: 'Camille', titre: 'Responsable RH', entreprise: 'Atelier Test' };
@@ -57,6 +57,17 @@ describe('construireConsigne', () => {
     const pos = ['op1', 'op2', 'op3', 'op4', 'ap1', 'ap2'].map((x) => system.indexOf(`<example>${x}</example>`));
     expect(pos.every((x) => x >= 0)).toBe(true);
     expect([...pos].sort((a, b) => a - b)).toEqual(pos);
+  });
+
+  it("au plus dix exemples de l'opérateur, les plus récents (la liste arrive du plus ancien au plus récent)", () => {
+    const op = Array.from({ length: 12 }, (_, i) => `op${i + 1}`);
+    const { system } = construireConsigne({ ...base, exemplesOperateur: op, exemplesAppris: ['ap1'] });
+    expect(EXEMPLES_OPERATEUR_MAX).toBe(10);
+    expect(balises(system)).toBe(11);
+    expect(system).not.toContain('<example>op1</example>');
+    expect(system).not.toContain('<example>op2</example>');
+    expect(system).toContain('<example>op3</example>');
+    expect(system).toContain('<example>op12</example>');
   });
 
   it('sans aucun exemple, la consigne ne contient aucune balise <example>', () => {

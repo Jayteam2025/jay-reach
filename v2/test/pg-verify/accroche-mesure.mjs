@@ -13,6 +13,7 @@
 //   8. ton.ts ajouterExemple : retirer `exiger(ctx, 'admin')` : 4a rougit.
 //   9. ton.ts modifierExemple : retirer `and organization_id = $1` : 4d rougit.
 //  11. ton.ts modifierExemple : retirer `and origin = 'operator'` : 4f2 rougit.
+//  12. accroches.ts lireExemplesPourConsigne : retirer `limit` de la requête opérateur : 3e rougit.
 //  10. accroches.ts lireExemplesPourConsigne : retirer `and active` de la requête opérateur : 3a rougit ; `and e.active` de la requête appris : 3b rougit.
 import pg from 'pg';
 import {
@@ -233,6 +234,18 @@ async function section3() {
   );
   const rAutre = await lireExemplesPourConsigne(pool, m.org, 'autre');
   check('3c. la famille filtre les appris, pas ceux de l\'opérateur', rAutre.appris.length === 1 && rAutre.appris[0].body === 'Appris autre famille' && rAutre.operateur.length === 2);
+  // 3e. plafond : douze exemples actifs en base, les dix plus récents sortent, un inactif ne compte pas.
+  const p = await monde();
+  for (let i = 1; i <= 12; i++) {
+    await q(
+      `insert into ton_exemples (organization_id, body, origin, active, created_at) values ($1, $2, 'operator', true, timestamp '2026-02-01' + ($3::int * interval '1 day'))`,
+      [p.org, `Plaf ${i}`, i],
+    );
+  }
+  await q(`insert into ton_exemples (organization_id, body, origin, active, created_at) values ($1, 'Plaf inactif', 'operator', false, timestamp '2026-03-01')`, [p.org]);
+  const rp = await lireExemplesPourConsigne(pool, p.org, 'engageur');
+  const attendu = Array.from({ length: 10 }, (_, i) => `Plaf ${i + 3}`);
+  check('3e. douze exemples actifs : les dix plus récents, du plus ancien au plus récent, l\'inactif ignoré', JSON.stringify(rp.operateur) === JSON.stringify(attendu), JSON.stringify(rp.operateur));
   const etranger = await monde();
   const vide = await lireExemplesPourConsigne(pool, etranger.org, 'engageur');
   check('3d. une autre organisation ne voit rien', vide.operateur.length === 0 && vide.appris.length === 0);

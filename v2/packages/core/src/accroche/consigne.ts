@@ -19,6 +19,9 @@ const DESCRIPTION_ANGLE: Record<Angle, string> = {
   autre: 'tout autre angle, seulement si aucun des précédents ne convient',
 };
 
+/** Exemples de l'opérateur injectés au plus dans la consigne : les plus récents (les appris ont leur propre borne). */
+export const EXEMPLES_OPERATEUR_MAX = 10;
+
 export function construireConsigne(p: {
   entrees: EntreesAccroche;
   corpsEtape: string;
@@ -32,7 +35,8 @@ export function construireConsigne(p: {
 }): { system: string; user: string } {
   const permis = anglesPermis(p.entrees);
   const champs = champsDisponibles(p.entrees);
-  const exemples = [...p.exemplesOperateur, ...p.exemplesAppris];
+  // La liste arrive du plus ancien au plus récent : on garde la fin.
+  const exemples = [...p.exemplesOperateur.slice(-EXEMPLES_OPERATEUR_MAX), ...p.exemplesAppris];
   const blocExemples =
     exemples.length === 0
       ? []

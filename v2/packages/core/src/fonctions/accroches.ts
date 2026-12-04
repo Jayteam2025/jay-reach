@@ -8,6 +8,7 @@
 import type { Executeur } from '../executeur.js';
 import { sqlEtatApresDeblocage } from '../sequencer/approbation.js';
 import type { Angle, Famille } from '../accroche/types.js';
+import { EXEMPLES_OPERATEUR_MAX } from '../accroche/consigne.js';
 import type { CompteAngle } from '../accroche/apprentissage.js';
 import { CLE_TON_REGLES, fuseauDeLOrganisation } from './plafonds.js';
 import { categorieDeTranche } from './taille-entreprise.js';
@@ -197,7 +198,7 @@ export async function apprendreExemples(ex: Executeur, organisationId: string): 
 
 /** Les exemples qui nourrissent la consigne du modèle : ceux de l'opérateur et ceux appris dans la famille. */
 export interface ExemplesPourConsigne {
-  /** Corps des exemples de l'opérateur actifs, du plus ancien au plus récent (toutes familles). */
+  /** Corps des exemples de l'opérateur actifs (les `EXEMPLES_OPERATEUR_MAX` plus récents), du plus ancien au plus récent (toutes familles). */
   operateur: string[];
   /** Exemples appris actifs de cette famille, du plus récent au plus ancien. */
   appris: { body: string; angle: Angle; famille: Famille }[];
@@ -210,10 +211,13 @@ export async function lireExemplesPourConsigne(
 ): Promise<ExemplesPourConsigne> {
   const [operateur, appris] = await Promise.all([
     ex.query<{ body: string }>(
-      `select body from ton_exemples /* jr:exemples_operateur */
-        where organization_id = $1 and origin = 'operator' and active
+      `select body from (
+         select body, created_at, id from ton_exemples /* jr:exemples_operateur */
+          where organization_id = $1 and origin = 'operator' and active
+          order by created_at desc, id desc limit $2
+       ) recents
         order by created_at asc, id asc`,
-      [organisationId],
+      [organisationId, EXEMPLES_OPERATEUR_MAX],
     ),
     ex.query<{ body: string; angle: Angle; famille: Famille }>(
       `select e.body, acc.angle, acc.famille from ton_exemples e /* jr:exemples_appris */
