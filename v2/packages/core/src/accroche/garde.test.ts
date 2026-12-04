@@ -3,8 +3,10 @@ import { garder, LISTE_NOIRE_DEFAUT } from './garde.js';
 import type { EntreesAccroche, SortieAccroche } from './types.js';
 
 const e: EntreesAccroche = { prenom: 'Claire', titre: 'DRH adjointe', entreprise: 'Néolia' };
-const opts = { plafond: 300, listeBlanche: [] as string[], listeNoire: [...LISTE_NOIRE_DEFAUT] };
-const sortie = (phrase: string, faits: { champ: string; valeur: string }[] = []): SortieAccroche => ({
+const listeBlanche: string[] = [];
+const opts = { plafond: 300, listeBlanche, listeNoire: [...LISTE_NOIRE_DEFAUT] };
+const faitParDefaut = { champ: 'entreprise', valeur: 'Néolia' };
+const sortie = (phrase: string, faits: { champ: string; valeur: string }[] = [faitParDefaut]): SortieAccroche => ({
   angle: 'entreprise',
   phrase,
   faits,
@@ -53,6 +55,31 @@ describe('garder', () => {
     expect(garder(sortie('je me permets de vous écrire'), e, opts)).toEqual({ ok: false, motif: 'liste_noire' });
     expect(garder(sortie('n’hésitez pas à répondre'), e, opts)).toEqual({ ok: false, motif: 'liste_noire' });
     expect(garder(sortie('un tiret — long'), e, opts)).toEqual({ ok: false, motif: 'liste_noire' });
+  });
+
+  it('rejette « 10 millions » absent des champs', () => {
+    expect(garder(sortie('Vos 10 millions de chiffre.'), e, opts)).toEqual({ ok: false, motif: 'fait_absent' });
+  });
+
+  it('accepte un nombre présent dans le titre', () => {
+    const e2: EntreesAccroche = { ...e, titre: 'Directeur de 10 agences' };
+    expect(garder(sortie('Vos 10 agences, bravo.'), e2, opts)).toEqual({ ok: true });
+  });
+
+  it('rejette une phrase sans aucun fait', () => {
+    expect(garder(sortie('Votre travail chez Néolia.', []), e, opts)).toEqual({ ok: false, motif: 'fait_absent' });
+  });
+
+  it("rejette une valeur de fait qui n'est qu'un morceau de mot", () => {
+    expect(garder(sortie('ok', [{ champ: 'entreprise', valeur: 'e' }]), e, opts)).toEqual({ ok: false, motif: 'fait_absent' });
+  });
+
+  it('contrôle « Orbitale » après « M. »', () => {
+    expect(garder(sortie('Bonjour M. Orbitale.'), e, opts)).toEqual({ ok: false, motif: 'nom_propre' });
+  });
+
+  it('ne contrôle pas le mot après un saut de ligne', () => {
+    expect(garder(sortie('Bonjour\nMerci pour votre travail.'), e, opts)).toEqual({ ok: true });
   });
 
   it('applique la longueur avant les autres contrôles', () => {
