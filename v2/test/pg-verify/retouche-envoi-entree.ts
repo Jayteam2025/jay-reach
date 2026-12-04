@@ -2,7 +2,7 @@
 // constantes SQL de production que les sections de preuve rejouent (jamais une copie dans le test).
 export { retoucherEnvoi, SQL_RETOUCHER_ENVOI, SQL_RETOUCHER_ET_APPROUVER, SQL_RETOUCHER_ACCROCHE_ABSENTE } from '../../packages/core/src/fonctions/retouche-envoi.js';
 export { apercuEnvoi, relancerEnvoi, reporterEnvoi, approuverEnvoi } from '../../packages/core/src/fonctions/file-du-jour.js';
-export { ErreurConflit } from '../../packages/core/src/fonctions/campagnes.js';
+export { ErreurConflit, listerFileDuJour } from '../../packages/core/src/fonctions/campagnes.js';
 export { reprendreInscription } from '../../packages/core/src/fonctions/sequence.js';
 export { actionIdempotencyKey } from '../../packages/core/src/sequencer/actions.js';
 export {

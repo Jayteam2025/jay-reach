@@ -36,7 +36,7 @@
 //      rendre aussi sur une exception d'après l'appel réseau (retirer `!envoiLance`) — 15g rougit.
 import pg from 'pg';
 import {
-  retoucherEnvoi, SQL_RETOUCHER_ENVOI, SQL_RETOUCHER_ACCROCHE_ABSENTE, apercuEnvoi, relancerEnvoi, ErreurConflit, reprendreInscription, actionIdempotencyKey,
+  retoucherEnvoi, SQL_RETOUCHER_ENVOI, SQL_RETOUCHER_ACCROCHE_ABSENTE, apercuEnvoi, relancerEnvoi, ErreurConflit, listerFileDuJour, reprendreInscription, actionIdempotencyKey,
   reclamerProchaineAction, remettreActionEnAttente, reglerMessagePasEncoreRelation, SQL_RECLAMER_ACTION,
   runLinkedInDispatch, SQL_ENFILER_ACTION_LINKEDIN, rejouerActionsLinkedInEnAttente, envoyerEmailSalesBlink, ErreurSalesBlink, SQL_RENDRE_CREDIT_EMAIL,
   reporterEnvoi, approuverEnvoi, enregistrerResultat, arreterSequenceDeLaLigne,
@@ -1121,6 +1121,38 @@ async function section16() {
   check('16h. SQL : une action déjà partie ne passe pas', (await jouerSql(h4, h4.act)) === 0);
 }
 
+// ------------------------------------------------------------------ 17
+/** La File du jour (liste, pas l'aperçu) dit la même chose que `peutRetoucher` : `retouchable` seulement pour un blocage d'accroche sans texte. */
+async function section17() {
+  const ligneDe = async (m) => {
+    await q(`update actions set scheduled_for = now() where id = $1`, [m.act]);
+    const f = await listerFileDuJour(ctxOp(m), { campagneId: m.camp });
+    return [...f.prevus, ...f.partis].find((e) => e.id === m.act);
+  };
+  const CORPS = '{{accroche_ia}} Bonjour {{prenom}}';
+  for (const statut of ['guard_failed', 'refused', 'failed']) {
+    const m = await mondeEmail({ corpsModele: CORPS });
+    await bloquerFauteDAccroche(m, statut);
+    const l = await ligneDe(m);
+    check(`17a (${statut}). la liste de la File du jour marque la ligne bloquée retouchable`, l !== undefined && l.etatDetaille === 'blocked' && l.retouchable === true, JSON.stringify(l));
+  }
+  for (const [nom, statut] of [['aucune accroche (prénom manquant)', null], ['accroche pending', 'pending'], ['accroche written', 'written']]) {
+    const m = await mondeEmail({ corpsModele: CORPS });
+    await bloquerFauteDAccroche(m, statut);
+    const l = await ligneDe(m);
+    check(`17b (${nom}). la liste ne la marque pas retouchable`, l !== undefined && l.etatDetaille === 'blocked' && l.retouchable === false, JSON.stringify(l));
+  }
+  const n = await mondeEmail({ corpsModele: CORPS });
+  const ln = await ligneDe(n);
+  check('17c. une action non bloquée n\'est pas marquée retouchable par la liste', ln !== undefined && ln.retouchable === false, JSON.stringify(ln));
+  // Une accroche d'une autre inscription ne compte pas.
+  const a = await mondeEmail({ corpsModele: CORPS });
+  const b = await mondeEmail({ corpsModele: CORPS });
+  await bloquerFauteDAccroche(a, 'guard_failed');
+  await bloquerFauteDAccroche(b, null);
+  check('17d. l\'accroche d\'une autre inscription ne rend pas la ligne retouchable', (await ligneDe(b))?.retouchable === false);
+}
+
 async function main() {
   await jouer(
     ['1. retouche puis réclamation', section1],
@@ -1148,6 +1180,7 @@ async function main() {
     ['15f. crédit email : exception avant l\'appel réseau, unité rendue', section15f],
     ['15g. crédit email : témoins (envoi réussi, jamais négatif, autre jour)', section15g],
     ['16. accroche absente : retouche d\'une action missing_variable', section16],
+    ['17. File du jour : la liste marque les lignes retouchables', section17],
   );
   console.log('\nVerdict par section :');
   for (const [nom, ok] of verdicts) console.log(`  ${ok ? 'OK  ' : 'FAIL'} ${nom}`);

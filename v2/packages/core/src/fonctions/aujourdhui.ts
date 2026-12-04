@@ -109,6 +109,8 @@ export interface EnvoiPrevu {
   texteModifie?: boolean;
   /** `actions.channel` tel que stocké (`email`, `linkedin_message`, `linkedin_invite`…) : `canal` fusionne les deux canaux LinkedIn, or seul un message porte un texte à relire. */
   canalReel?: string;
+  /** Action `blocked` que l'opérateur peut retoucher (accroche IA sans texte) : la ligne offre alors « Retoucher ». Absent de `lireAujourdhui`. */
+  retouchable?: boolean;
 }
 
 export interface CampagneResume {
