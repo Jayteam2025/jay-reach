@@ -53,7 +53,17 @@ Une campagne dont aucune étape n'utilise la variable ne lit ni n'écrit rien. L
   rien ne le relâche) ;
 - `written` : la variable est résolue avec le texte écrit ;
 - `refused`, `guard_failed`, `failed` : la variable reste vide, l'action se bloque `missing_variable` avec `accroche_ia` nommée et
-  apparaît en File du jour, où l'opérateur retouche le message. `accroche_ia` est dans `NO_FALLBACK_VARIABLES` : aucun repli littéral.
+  apparaît en File du jour, où l'opérateur retouche le message : « Retoucher » ouvre le tiroir, la retouche pose `body_override` ET
+  passe l'action en `pending_approval`, et « Enregistrer et envoyer » l'approuve par `approuverEnvoi`, comme toute approbation. Seul
+  ce cas ouvre la retouche à une action bloquée : un prénom manquant, ou un motif autre que `missing_variable`, reste non retouchable.
+  L'envoi d'une action portant `body_override` ne re-résout pas les variables. `accroche_ia` est dans `NO_FALLBACK_VARIABLES` : aucun
+  repli littéral.
+
+**Une campagne qui utilise `{{accroche_ia}}` compte comme une campagne qui nomme un post** (`sqlCampagneNommeUnPost`) : la fiche du
+post du lead est demandée à la relecture, et la relire rend l'accroche écrivable puis écrite. Rien ne part ni ne se dépense sur un
+post qu'aucun humain n'a relu. Une fiche rejetée laisse l'envoi retenu (`post_a_relire`), comme pour toute campagne qui nomme le post.
+La ligne d'accroche d'une inscription n'est créée que si une étape de rang supérieur ou égal à `current_step` utilise la variable.
+L'envoi de test d'une étape qui l'utilise est refusé (`accroche_test`).
 
 **Relâche.** Elle suit le geste de `relacherLesRetenuesDuPost` (`posts.ts`). Quand l'écriture atteint un état terminal (écrite ou non),
 `relacherActionsEnAttenteDAccroche` remet les actions `accroche_en_attente` de l'inscription en `scheduled` (ou `pending_approval`
@@ -88,8 +98,8 @@ angle × famille n'est « mesurée » qu'à partir de 30 envois. Environ 20 % de
 dans la famille du lead parmi les angles permis les moins envoyés. Une accroche qui a obtenu une réponse devient un exemple appris
 (5 au plus injectés, 2 par angle et par famille) ; les exemples de l'opérateur restent toujours présents.
 
-**Passage à blanc.** `jay-reach accroche essai --organisation <uuid> [--nombre <1..50>]` (20 par défaut) écrit les accroches
-d'inscriptions réelles sans écrire aucune accroche ni aucun message, et sans rien envoyer. Il prend de vrais crédits Anthropic et consomme le crédit Anthropic du jour (compteur de la base, partagé avec la notation).
+**Passage à blanc.** `jay-reach accroche essai --organisation <uuid> [--nombre <1..50>] [--campagne <uuid>]` (20 par défaut)
+rédige les accroches de N inscriptions réelles sans rien enregistrer ni envoyer ; il consomme le crédit Anthropic du jour (compteur partagé avec la notation). `--campagne <uuid>` (facultatif) limite l'essai à une campagne, même en brouillon ou en pause ; si aucune de ses étapes n'utilise la variable, le corps de la première étape à message sert de modèle (plafond 280).
 
 ## Politique d'approbation
 

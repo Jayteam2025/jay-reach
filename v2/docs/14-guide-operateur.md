@@ -14,8 +14,8 @@ Le menu de gauche donne accès à cinq entrées, toujours visibles :
 - **Campagnes** : la liste de toutes les campagnes, et le bouton pour en créer une nouvelle.
 - **Contacts** : tous les contacts trouvés par les sources, les entreprises, et les clients et exclusions.
 - **Réception** : les fils de conversation avec les prospects, et la réponse depuis l'application.
-- **Réglages** : sept pages pour régler l'application, Expéditeurs, Plafonds, Fournisseurs, Personas,
-  Messages, Moteur, Compte.
+- **Réglages** : neuf pages pour régler l'application, Expéditeurs, Plafonds, Fournisseurs, Personas,
+  Messages, Ton des messages, Moteur, Compte, LinkedIn.
 
 En bas du menu, deux indicateurs restent visibles en permanence : l'état du moteur (en marche ou arrêté,
 dernier et prochain passage) et les envois du jour. Le badge posé sur Réception compte les fils qui
@@ -137,7 +137,7 @@ un contact exclu ne sera plus jamais contacté.
 
 ## Les Réglages
 
-Réglages regroupe sept pages, listées dans le menu de gauche de l'écran.
+Réglages regroupe neuf pages, listées dans le menu de gauche de l'écran.
 
 ### Expéditeurs
 
@@ -205,6 +205,25 @@ campagne, sans toucher aux contacts déjà liés.
 
 La bibliothèque des modèles réutilisables par canal. Modifier un modèle ici change toutes les campagnes
 qui l'utilisent, à partir du prochain envoi.
+
+### Ton des messages
+
+Cette page règle la façon d'écrire de l'**accroche IA**, la phrase que la variable `{{accroche_ia}}` insère dans un
+message (voir Messages et langues). Elle a quatre cartes.
+
+- **Vos messages de référence** : collez trois à cinq messages qui ont obtenu une réponse. L'IA y prend votre façon
+  d'écrire, jamais les faits : chaque accroche ne parle que de ce que Jay Reach sait de la personne. Un administrateur
+  ajoute, modifie, désactive ou réactive un exemple ; un lecteur voit la liste sans bouton.
+- **Règles de style** : quelques consignes libres, 2000 caractères au plus (par exemple « jamais de point d'exclamation »).
+- **Ce qui marche** : les envois et les réponses par angle (post réagi, titre, nomination, offre d'emploi, entreprise) et par
+  famille (personnes qui ont réagi à un post, autres sources). Sous 30 envois, un angle affiche « pas encore mesuré » et
+  aucun pourcentage : l'IA ne s'en sert pas pour choisir. Une réponse compte quelle qu'elle soit, refus compris, et les
+  accroches que vous avez retouchées avant l'envoi ne comptent pas.
+- **Exemples appris** : les accroches qui ont obtenu une réponse s'ajoutent d'elles-mêmes. Désactivez celles qui ont fait
+  répondre un refus ; leur texte ne se modifie pas.
+
+Quand une accroche ne peut pas être écrite, l'envoi apparaît en File du jour comme bloqué, avec le bouton **Retoucher** :
+vous écrivez le message à la main, puis **Enregistrer et envoyer**.
 
 ### Moteur
 
