@@ -6,3 +6,5 @@
 export * from './manifest.js';
 export * from './registry.js';
 export * from './catalog.js';
+export type { LLMProvider, LLMRequest, LLMResponse, ResolvedProvider } from './providers/types.js';
+export * from './llm/anthropic.js';

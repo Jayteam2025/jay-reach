@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import type { ResolvedProvider } from '../providers/types.js';
+import { createAnthropicLLM, type ClientMessages } from './anthropic.js';
+
+type CreateParams = Parameters<ClientMessages['messages']['create']>[0];
+
+function ctx(config: Record<string, unknown> = {}): ResolvedProvider {
+  return {
+    workspaceId: 'org-test',
+    providerType: 'anthropic',
+    apiKey: 'cle-factice',
+    credentials: {},
+    config,
+  };
+}
+
+function clientFactice(reponse: Awaited<ReturnType<ClientMessages['messages']['create']>>) {
+  const appels: CreateParams[] = [];
+  const cles: string[] = [];
+  const client = (apiKey: string): ClientMessages => {
+    cles.push(apiKey);
+    return {
+      messages: {
+        create: async (params) => {
+          appels.push(params);
+          return reponse;
+        },
+      },
+    };
+  };
+  return { client, appels, cles };
+}
+
+const reponseTexte: Awaited<ReturnType<ClientMessages['messages']['create']>> = {
+  content: [
+    { type: 'text', text: 'Bonjour' },
+    { type: 'text', text: 'le monde' },
+  ],
+  usage: { input_tokens: 12, output_tokens: 5 },
+};
+
+describe('createAnthropicLLM', () => {
+  it('complete utilise model_smart de la config', async () => {
+    const f = clientFactice(reponseTexte);
+    const llm = createAnthropicLLM({ client: f.client });
+    await llm.complete({ tier: 'smart', system: 's', user: 'u' }, ctx({ model_smart: 'modele-perso' }));
+    expect(f.appels[0]?.model).toBe('modele-perso');
+    expect(f.appels[0]?.thinking).toEqual({ type: 'disabled' });
+    expect(f.cles).toEqual(['cle-factice']);
+    expect(llm.type).toBe('anthropic');
+    expect(llm.supportsBatch).toBe(false);
+  });
+
+  it('complete renvoie le texte et l usage', async () => {
+    const f = clientFactice(reponseTexte);
+    const llm = createAnthropicLLM({ client: f.client });
+    const res = await llm.complete({ tier: 'fast', system: 's', user: 'u' }, ctx());
+    expect(res).toEqual({ text: 'Bonjour\nle monde', usage: { input_tokens: 12, output_tokens: 5 } });
+  });
+
+  it('jsonMode ajoute la consigne JSON strict au system', async () => {
+    const f = clientFactice(reponseTexte);
+    const llm = createAnthropicLLM({ client: f.client });
+    await llm.complete({ tier: 'smart', system: 'Sois bref.', user: 'u', jsonMode: true }, ctx());
+    await llm.complete({ tier: 'smart', system: 'Sois bref.', user: 'u' }, ctx());
+    expect(f.appels[0]?.system).toMatch(/^Sois bref\./);
+    expect(f.appels[0]?.system).toMatch(/JSON/);
+    expect(f.appels[1]?.system).toBe('Sois bref.');
+  });
+
+  it('une erreur du SDK se propage', async () => {
+    const llm = createAnthropicLLM({
+      client: () => ({
+        messages: {
+          create: async () => {
+            throw new Error('rate limited');
+          },
+        },
+      }),
+    });
+    await expect(llm.complete({ tier: 'fast', system: 's', user: 'u' }, ctx())).rejects.toThrow('rate limited');
+  });
+});
