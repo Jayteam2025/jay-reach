@@ -9,6 +9,8 @@
 create table public.accroches (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references public.organizations(id) on delete cascade,
+  -- Cible de la clé étrangère composite de `ton_exemples` : une accroche ne peut pas être citée par une autre organisation.
+  constraint accroches_id_org_uniq unique (id, organization_id),
   enrollment_id uuid not null unique references public.enrollments(id) on delete cascade,
   contact_id uuid not null references public.contacts(id) on delete cascade,
   campaign_id uuid not null references public.campaigns(id) on delete cascade,
@@ -39,7 +41,11 @@ create table public.ton_exemples (
   organization_id uuid not null references public.organizations(id) on delete cascade,
   body text not null check (char_length(body) <= 1000),
   origin text not null check (origin in ('operator', 'learned')),
-  accroche_id uuid unique references public.accroches(id) on delete set null,
+  -- Un exemple appris porte le prénom et l'entreprise d'une vraie personne : il disparaît avec son accroche (cascade),
+  -- jamais détaché et conservé. Clé composite : l'accroche doit être de la MÊME organisation que l'exemple.
+  accroche_id uuid unique,
+  constraint ton_exemples_accroche_fk foreign key (accroche_id, organization_id)
+    references public.accroches (id, organization_id) on delete cascade,
   active boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -61,6 +67,18 @@ create policy ton_exemples_write on public.ton_exemples for all to authenticated
   using (organization_id in (select app.user_orgs('admin')))
   with check (organization_id in (select app.user_orgs('admin')));
 
+-- Supabase accorde par defaut tous les privileges a `anon` et `authenticated` sur toute table creee dans `public`
+-- (motif suivi depuis la migration 20260909120000, voir engine_status). Aucun code n'utilise ces tables par un autre
+-- chemin que le pool serveur (web, worker) : `anon` n'en a aucun besoin ; `authenticated` ne lit que, et ne modifie
+-- `ton_exemples` que par la politique admin ci-dessus. TRUNCATE echappe a la RLS : jamais pour `authenticated`.
+revoke all on public.accroches from anon;
+revoke all on public.ton_exemples from anon;
+revoke insert, update, delete, truncate, references, trigger on public.accroches from authenticated;
+revoke truncate, references, trigger on public.ton_exemples from authenticated;
+-- Ce que la RLS ci-dessus suppose : explicite, pour que le contrôle final ne dépende pas des droits par défaut.
+grant select on public.accroches to authenticated;
+grant select, insert, update, delete on public.ton_exemples to authenticated;
+
 -- La migration se verifie elle-meme.
 do $$
 begin
@@ -77,5 +95,23 @@ begin
   end if;
   if not exists (select 1 from pg_constraint where conrelid = 'public.accroches'::regclass and contype = 'u') then
     raise exception 'unicite de enrollment_id manquante';
+  end if;
+  if has_table_privilege('anon', 'public.accroches', 'select')
+     or has_table_privilege('anon', 'public.ton_exemples', 'select') then
+    raise exception 'anon garde un droit sur accroches ou ton_exemples';
+  end if;
+  if has_table_privilege('authenticated', 'public.accroches', 'insert')
+     or has_table_privilege('authenticated', 'public.accroches', 'update')
+     or has_table_privilege('authenticated', 'public.accroches', 'delete')
+     or has_table_privilege('authenticated', 'public.accroches', 'truncate')
+     or has_table_privilege('authenticated', 'public.ton_exemples', 'truncate') then
+    raise exception 'authenticated garde un droit d''ecriture ou de troncature non prevu';
+  end if;
+  if not has_table_privilege('authenticated', 'public.accroches', 'select')
+     or not has_table_privilege('authenticated', 'public.ton_exemples', 'select') then
+    raise exception 'authenticated ne peut plus lire accroches ou ton_exemples';
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'ton_exemples_accroche_fk' and confdeltype = 'c') then
+    raise exception 'ton_exemples.accroche_id doit etre en cascade, par cle composite';
   end if;
 end $$;

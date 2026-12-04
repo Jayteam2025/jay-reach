@@ -68,7 +68,7 @@ begin
   raise notice 'OK 2 : contraintes et defauts';
 end $$;
 
--- 3 : la suppression d'une inscription emporte son accroche ; celle d'une accroche detache l'exemple appris.
+-- 3 : la suppression d'une inscription emporte son accroche ; celle d'une accroche emporte l'exemple appris (cascade).
 do $$
 declare ac uuid; ex uuid; o uuid;
 begin
@@ -79,12 +79,24 @@ begin
     raise exception 'FAIL 3a : deux exemples pour une accroche';
   exception when unique_violation then null; end;
   delete from accroches where id = ac;
-  if (select accroche_id from ton_exemples where id = ex) is not null then raise exception 'FAIL 3b : accroche_id non detache'; end if;
-  raise notice 'OK 3 : cascade et set null';
+  if exists (select 1 from ton_exemples where id = ex) then raise exception 'FAIL 3b : l exemple appris survit a son accroche'; end if;
+  raise notice 'OK 3 : cascade accroche -> exemple appris';
 end $$;
 -- on remet une accroche pour la suite
 insert into accroches (organization_id, enrollment_id, contact_id, campaign_id)
   select organization_id, id, contact_id, campaign_id from enrollments order by id limit 1;
+
+-- 3c : un exemple ne peut citer qu'une accroche de SA organisation (cle etrangere composite).
+do $$
+declare ac uuid;
+begin
+  select id into ac from accroches limit 1;
+  begin
+    insert into ton_exemples (organization_id, body, origin, accroche_id) values ('22222222-2222-2222-2222-222222222222', 'Croise', 'learned', ac);
+    raise exception 'FAIL 3c : un exemple cite l accroche d une autre organisation';
+  exception when foreign_key_violation then null; end;
+  raise notice 'OK 3c : accroche_id croise entre organisations rejete';
+end $$;
 
 -- 4 : lecture par role et par organisation.
 reset role;
@@ -93,7 +105,7 @@ select set_config('test.user_id', :'UV', false);
 do $$
 begin
   if (select count(*) from accroches) <> 1 then raise exception 'FAIL 4a : le viewer ne lit pas l accroche de son organisation'; end if;
-  if (select count(*) from ton_exemples) <> 2 then raise exception 'FAIL 4b : le viewer ne lit pas les exemples'; end if;
+  if (select count(*) from ton_exemples) <> 1 then raise exception 'FAIL 4b : le viewer ne lit pas les exemples'; end if;
   raise notice 'OK 4 : un viewer lit son organisation';
 end $$;
 select set_config('test.user_id', :'UB', false);

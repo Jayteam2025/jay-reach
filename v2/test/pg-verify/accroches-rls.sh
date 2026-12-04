@@ -28,10 +28,33 @@ done
 psql -c "create schema if not exists extensions; create extension if not exists pgcrypto with schema extensions; alter database jayreach set search_path = public, extensions;" >/dev/null \
   || { echo "$T EXTENSIONS_FAIL"; fin; exit 5; }
 psql < "$DIR/test/pg-verify/auth-shim.sql" >/dev/null || { echo "$T SHIM_FAIL"; fin; exit 6; }
+# Comme Supabase : toute table creee dans `public` est ouverte a anon et authenticated. Sans ca, les revoke de la
+# migration ne prouveraient rien (le controle de fin passerait sur une base deja fermee).
+psql -c "alter default privileges in schema public grant all on tables to anon, authenticated;" >/dev/null \
+  || { echo "$T DEFPRIV_FAIL"; fin; exit 5; }
 for m in "$DIR"/supabase/migrations/*.sql; do
   # Une transaction par migration, comme `supabase db push`.
   psql -1 < "$m" >/dev/null || { echo "$T MIGRATION_FAIL: $(basename "$m")"; fin; exit 7; }
 done
+# Droits tels que la migration les laisse, AVANT grants.sql (qui rouvre tout a authenticated pour les harnais).
+PRIV="$(psql -tA <<'SQL'
+select case when has_table_privilege('anon', 'public.accroches', 'select, insert, update, delete')
+             or has_table_privilege('anon', 'public.ton_exemples', 'select, insert, update, delete') then 'FAIL anon garde un droit' else 'OK anon sans droit' end
+union all select case when has_table_privilege('authenticated', 'public.accroches', 'insert')
+             or has_table_privilege('authenticated', 'public.accroches', 'update')
+             or has_table_privilege('authenticated', 'public.accroches', 'delete')
+             or has_table_privilege('authenticated', 'public.accroches', 'truncate')
+             or has_table_privilege('authenticated', 'public.ton_exemples', 'truncate')
+             or has_table_privilege('authenticated', 'public.ton_exemples', 'references')
+             or has_table_privilege('authenticated', 'public.ton_exemples', 'trigger')
+             then 'FAIL authenticated garde un droit non prevu' else 'OK authenticated : lecture seule sur accroches, pas de troncature' end
+union all select case when has_table_privilege('authenticated', 'public.accroches', 'select')
+             and has_table_privilege('authenticated', 'public.ton_exemples', 'select, insert, update, delete')
+             then 'OK authenticated garde ce que la RLS suppose' else 'FAIL authenticated a perdu un droit utile' end;
+SQL
+)"
+echo "$PRIV" | sed "s/^/$T /"
+if echo "$PRIV" | grep -q FAIL; then fin; echo "$T VERIFY_FAIL"; exit 1; fi
 psql < "$DIR/test/pg-verify/grants.sql" >/dev/null || { echo "$T GRANTS_FAIL"; fin; exit 8; }
 
 OUT="$(psql < "$DIR/test/pg-verify/accroches-rls.sql" 2>&1)"
