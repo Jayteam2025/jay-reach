@@ -36,6 +36,7 @@ import {
   tracerResolutionProfil,
   TENTATIVES_MAX_TAILLE,
   type Contexte,
+  type Executeur,
   type ReglageTaille,
   type Sortie,
 } from '@jay-reach/core';
@@ -375,6 +376,76 @@ async function ecrireMesure(pool: Pool, org: string, c: Candidat, e: Employeur, 
         where id = $2 and organization_id = $1`,
       [org, c.contactId, porteur],
     );
+  });
+}
+
+/** Ce que le rattachement sans mesure lit du contact : son identité et son compte actuel. */
+export type CibleRattachement = Pick<Candidat, 'contactId' | 'accountId' | 'accountUrl'>;
+
+/**
+ * Crée ou retrouve le compte de l'employeur et y rattache le contact, SANS écrire de mesure de taille (ajout manuel).
+ * Même règle de rattachement qu'`ecrireMesure` (page entreprise, jamais le nom seul ; homonyme sans siren adopté
+ * seulement s'il n'est lié à aucune autre page ; sinon nom désambiguïsé), mais :
+ *  - un compte existant ne reçoit que ce qui lui manque (identifiant et page LinkedIn, tranche vide) ; sa mesure
+ *    (`commerciaux_linkedin`, `taille_statut`, `taille_motif`, `taille_mesuree_le`) n'est JAMAIS touchée ;
+ *  - un compte créé naît sans statut de taille ;
+ *  - le contact garde son compte s'il en a un, et ne reçoit aucun statut de taille.
+ */
+export async function rattacherAuCompteDeLEmployeur(ex: Executeur, org: string, c: CibleRattachement, e: Employeur): Promise<string> {
+  return dansUneTransaction(ex, async (tx) => {
+    const existant = await tx.query<{ id: string }>(
+      `select id from accounts /* jr:ajout_compte_de_l_entreprise */
+        where organization_id = $1 and linkedin_company_id = $2 for update`,
+      [org, e.companyId],
+    );
+    const e0 = existant.rows[0]?.id ?? null;
+    type Homonyme = { id: string; linkedin_company_id: string | null; linkedin_url: string | null };
+    let homonyme: Homonyme | null = null;
+    if (e0 === null) {
+      const h = await tx.query<Homonyme>(
+        `select id, linkedin_company_id, linkedin_url from accounts /* jr:ajout_compte_homonyme */
+          where organization_id = $1 and lower(name) = lower($2) and siren is null for update`,
+        [org, e.nom],
+      );
+      homonyme = h.rows[0] ?? null;
+    }
+    const completer = async (compteId: string): Promise<string> => {
+      await tx.query(
+        `update accounts set linkedin_company_id = coalesce(linkedin_company_id, $3), /* jr:ajout_compte_completer */
+                linkedin_url = coalesce(linkedin_url, $4),
+                taille_tranche_min = case when taille_tranche_min is null and taille_tranche_max is null then $5::int else taille_tranche_min end,
+                taille_tranche_max = case when taille_tranche_min is null and taille_tranche_max is null then $6::int else taille_tranche_max end
+          where id = $2 and organization_id = $1`,
+        [org, compteId, e.companyId, urlPageEntreprise(e), e.tranche?.min ?? null, e.tranche?.max ?? null],
+      );
+      return compteId;
+    };
+    let porteur: string;
+    if (c.accountId !== null && (e0 === null || e0 === c.accountId) && c.accountUrl !== null && memePageEntreprise(c.accountUrl, e)) {
+      porteur = await completer(c.accountId);
+    } else if (e0 !== null) {
+      porteur = await completer(e0);
+    } else if (homonyme !== null && homonyme.linkedin_company_id === null && (homonyme.linkedin_url === null || memePageEntreprise(homonyme.linkedin_url, e))) {
+      porteur = await completer(homonyme.id);
+    } else {
+      const nom = homonyme !== null ? `${e.nom} (LinkedIn ${e.companyId})` : e.nom;
+      const res = await tx.query<{ id: string }>(
+        `insert into accounts (organization_id, name, linkedin_url, linkedin_company_id, taille_tranche_min, taille_tranche_max) /* jr:ajout_compte_creer */
+         values ($1, $2, $3, $4, $5, $6)
+         on conflict (organization_id, linkedin_company_id) where linkedin_company_id is not null do nothing
+         returning id`,
+        [org, nom, urlPageEntreprise(e), e.companyId, e.tranche?.min ?? null, e.tranche?.max ?? null],
+      );
+      porteur = res.rows[0]?.id ?? (await completer(
+        (await tx.query<{ id: string }>(`select id from accounts /* jr:ajout_compte_relire */ where organization_id = $1 and linkedin_company_id = $2`, [org, e.companyId])).rows[0]?.id ?? '',
+      ));
+    }
+    await tx.query(
+      `update contacts set account_id = coalesce(account_id, $3) /* jr:ajout_contact_rattacher */
+        where id = $2 and organization_id = $1`,
+      [org, c.contactId, porteur],
+    );
+    return porteur;
   });
 }
 

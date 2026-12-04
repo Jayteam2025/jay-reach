@@ -27,6 +27,7 @@ import { z } from 'zod';
 import type { Contexte } from './contexte.js';
 import { exiger, valider, ErreurIntrouvable, ErreurEntree } from './contexte.js';
 import { ecrireEvenement } from '../journal.js';
+import { creerDemandeAjout, urlDePostLinkedin } from './ajout-manuel-demande.js';
 import { lireReglages } from './plafonds.js';
 import { reglageTaille } from './taille-entreprise.js';
 import { sourcesNonScorables, type MotifNonScorable } from './scorabilite.js';
@@ -1276,7 +1277,7 @@ export async function lancerPassage(ctx: Contexte, entree: unknown): Promise<voi
 
   const res = await ctx.ex.query(
     `update sources /* jr:sources_lancer_passage */ set run_requested_at = now()
-      where id = $1 and organization_id = $2 and is_active = true`,
+      where id = $1 and organization_id = $2 and is_active = true and provider_id is distinct from 'manual'`,
     [sourceId, ctx.organisationId],
   );
   if (res.rowCount === 0) throw new ErreurIntrouvable('Source active');
@@ -1316,6 +1317,8 @@ export interface ResultatImportCsv {
   readonly contactsNouveaux: number;
   readonly dejaConnus: number;
   readonly sansEmailValide: number;
+  /** Lignes devenues des demandes d'ajout en attente (colonne `post_url`) ; 0 pour un fichier sans post. */
+  readonly demandesEnAttente: number;
 }
 
 function domaineDe(site: string | undefined): string | null {
@@ -1411,6 +1414,7 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
       contactsNouveaux: 0,
       dejaConnus: 0,
       sansEmailValide: outcome.report.emailsMissing,
+      demandesEnAttente: 0,
     };
   }
 
@@ -1423,6 +1427,7 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
 
   let contactsNouveaux = 0;
   let dejaConnus = 0;
+  let demandesEnAttente = 0;
 
   /**
    * Une personne peut DÉJÀ être un contact sous cette adresse LinkedIn : née
@@ -1590,6 +1595,44 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
       [listId, contactId, JSON.stringify(row.raw)],
     );
 
+    // Une ligne qui porte un post (colonne facultative `post_url`) n'est pas inscrite ici : elle devient une demande
+    // d'ajout (même table et même garde d'inscription que l'ajout manuel), que le worker traitera après lecture du
+    // post. Un contact exclu ou déjà inscrit à cette campagne n'en crée pas. Sans adresse ni email, rien à lire.
+    // Une valeur qui n'est pas une adresse de post (un intitule dans une colonne « Post ») compte pour absente.
+    const brutPost = valeurDe(row, 'post_url');
+    const postUrl = brutPost === null ? null : urlDePostLinkedin(brutPost);
+    if (postUrl !== null) {
+      const adresse = urlBrute === null ? null : normaliserUrlProfil(urlBrute);
+      if (adresse !== null || email !== null) {
+        const bloque = await ctx.ex.query(
+          `select 1 from contacts ct /* jr:sources_csv_demande_garde */ where ct.id = $1 and ct.organization_id = $2
+              and (ct.status = 'do_not_contact'
+                or exists (select 1 from enrollments e where e.contact_id = ct.id and e.campaign_id = $3))`,
+          [contactId, ctx.organisationId, campagneId],
+        );
+        if (bloque.rows.length === 0) {
+          demandesEnAttente += 1;
+          // Le prenom du fichier OU celui de la fiche retrouvee : un prenom connu ne justifie pas de lire le profil.
+          const fiche = await ctx.ex.query<{ first_name: string | null }>(
+            `select first_name from contacts /* jr:sources_csv_demande_prenom */ where id = $1 and organization_id = $2`,
+            [contactId, ctx.organisationId],
+          );
+          const prenomConnu = valeurDe(row, 'first_name') !== null || (fiche.rows[0]?.first_name ?? '').trim() !== '';
+          await creerDemandeAjout(ctx.ex, {
+            organisationId: ctx.organisationId,
+            campagneId,
+            contactId,
+            listId,
+            linkedinUrl: adresse,
+            postUrl,
+            lireProfil: !prenomConnu,
+            creePar: ctx.utilisateurId,
+          });
+        }
+      }
+      continue;
+    }
+
     // Un contact EXCLU (réponse reçue, « ne plus contacter ») qu'un fichier réimporte n'entre dans aucune campagne :
     // la garde est dans l'insertion, comme dans `enrollContact` (une lecture avant laisserait une fenêtre).
     await ctx.ex.query(
@@ -1629,6 +1672,7 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
     contactsNouveaux,
     dejaConnus,
     sansEmailValide: outcome.report.emailsMissing,
+    demandesEnAttente,
   };
 }
 

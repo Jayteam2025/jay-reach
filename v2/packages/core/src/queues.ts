@@ -75,6 +75,8 @@ export const QUEUES: readonly QueueDef[] = [
   { name: 'linkedin.releve', descriptionKey: 'jobs.q.linkedinReleve', retry: { retryLimit: 0, retryBackoff: false }, policy: 'stately' },
   // Mesure de la taille d'entreprise des engageurs LinkedIn : ouvre le navigateur, exclue de la route cron. Aucune reprise (le passage suivant rattrape), `stately` : un navigateur à la fois par organisation.
   { name: 'linkedin.taille', descriptionKey: 'jobs.q.linkedinTaille', retry: { retryLimit: 0, retryBackoff: false }, policy: 'stately' },
+  // Ajout manuel de leads : lit les profils et posts demandés, puis inscrit. Ouvre le navigateur, exclue de la route cron. Aucune reprise (le passage suivant rattrape), `stately` : un passage par organisation.
+  { name: 'linkedin.ajout-manuel', descriptionKey: 'jobs.q.linkedinAjoutManuel', retry: { retryLimit: 0, retryBackoff: false }, policy: 'stately' },
 ] as const;
 
 export const QUEUE_NAMES = QUEUES.map((q) => q.name);

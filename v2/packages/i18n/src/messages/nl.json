@@ -866,7 +866,8 @@
           "postal_code": "Postcode",
           "country": "Land",
           "siren": "SIREN",
-          "website": "Website"
+          "website": "Website",
+          "post_url": "Link naar de post"
         },
         "csvBefore": "Voor het bevestigen",
         "csvRowsRead": "Gelezen rijen",
@@ -2186,12 +2187,147 @@
   "mentionOrigine": {
     "engageurLinkedin": "U ontvangt dit bericht omdat u hebt gereageerd op een openbare LinkedIn-publicatie of erop hebt gereageerd met een opmerking. Uw professionele gegevens komen van LinkedIn en van onze contactverrijking. Om bezwaar te maken tegen deze verwerking en niet langer gecontacteerd te worden, antwoordt u gewoon op dit bericht."
   },
+  "ajoutManuel": {
+    "erreurLead": "Deze persoon kon niet worden toegevoegd. Probeer het opnieuw; blijft het misgaan, neem dan contact op met de beheerder.",
+    "retraitEnAttente": "Een lopend verzoek kan niet worden verwijderd: de server verwerkt het.",
+    "droitRequis": "Deze actie vereist de rol van operator.",
+    "entreeInvalide": "De invoer is ongeldig. Controleer ze en probeer opnieuw.",
+    "campagneIntrouvable": "Deze campagne bestaat niet meer.",
+    "erreurInattendue": "Er is een onverwachte fout opgetreden. Probeer het opnieuw.",
+    "demandeIntrouvable": "Dit verzoek bestaat niet meer.",
+    "bouton": "Personen toevoegen",
+    "titre": "Personen toevoegen",
+    "intro": "Ze komen in deze campagne zonder score of filter op bedrijfsgrootte.",
+    "fermer": "Sluiten",
+    "annuler": "Annuleren",
+    "onglets": {
+      "profils": "LinkedIn-profielen",
+      "formulaire": "Formulier",
+      "csv": "CSV-bestand"
+    },
+    "lecturesRestantes": "{n, plural, =0 {Deze week kunnen geen profielen meer gelezen worden.} one {Deze week kan nog <b>#</b> profiel gelezen worden.} other {Deze week kunnen nog <b>#</b> profielen gelezen worden.}}",
+    "lecturesReserve": "De laatste {reserve} leesbeurten blijven voor het ophalen van antwoorden.",
+    "tropDePersonnes": "Hoogstens {max} personen tegelijk.",
+    "profils": {
+      "colProfil": "LinkedIn-profiel",
+      "colPost": "Post (optioneel)",
+      "profil": "Profiel {n}",
+      "post": "Post {n}",
+      "retirerLigne": "Regel {n} verwijderen",
+      "nouveauProfil": "Plak een of meer profielen",
+      "nouveauProfilLibelle": "Nieuw profiel",
+      "nouveauPost": "URL van de post",
+      "nouveauPostLibelle": "Nieuwe post",
+      "aide": "Plak een lijst: elke regel wordt één persoon. De motor leest voornaam, functie en bedrijf op LinkedIn en schrijft de persoon daarna in.",
+      "erreurEntreprise": "Dit is een bedrijfspagina. Plak het profiel van een persoon (linkedin.com/in/…).",
+      "erreurProfil": "Dit is geen profieladres. Plak een adres in de vorm linkedin.com/in/…",
+      "verifier": "{n, plural, =0 {Profielen controleren} one {# profiel controleren} other {# profielen controleren}}"
+    },
+    "formulaire": {
+      "prenom": "Voornaam",
+      "nom": "Achternaam",
+      "entreprise": "Bedrijf",
+      "poste": "Functie",
+      "email": "E-mail",
+      "profil": "LinkedIn-profiel",
+      "post": "Post waarop de persoon reageerde (optioneel)",
+      "aide": "Een e-mailadres of LinkedIn-profiel is verplicht. Met een voornaam wordt niets op LinkedIn gelezen: uw invoer geldt.",
+      "verifier": "Controleren"
+    },
+    "csv": {
+      "consigne": "Een bestand van hoogstens {max} regels, met een kolom voor e-mail of LinkedIn-profiel.",
+      "choisir": "Bestand kiezen",
+      "changer": "Ander bestand",
+      "lignesLues": "{n, plural, one {# regel gelezen} other {# regels gelezen}}",
+      "colonnes": "Kolommen van het bestand",
+      "ignorer": "Negeren",
+      "sansIdentite": "{n, plural, one {# regel zonder e-mail of profiel wordt overgeslagen.} other {# regels zonder e-mail of profiel worden overgeslagen.}}",
+      "aide": "De regels komen in de handmatige lijst van deze campagne. Regels met een post worden ingeschreven zodra de motor de post heeft gelezen.",
+      "tropDeLignes": "Dit bestand heeft {n} regels; deze lade neemt er hoogstens {max}. Importeer het via Bronnen › CSV-bestand, dat er een eigen lijst voor maakt.",
+      "versSources": "Bronnen openen",
+      "verifier": "{n, plural, =0 {Regels controleren} one {# regel controleren} other {# regels controleren}}"
+    },
+    "apercu": {
+      "groupes": {
+        "ajoutable": "Toe te voegen",
+        "dejaAilleurs": "Al in een andere campagne",
+        "dejaIci": "Al in deze campagne, overgeslagen",
+        "refuse": "Geweigerd"
+      },
+      "profilALire": "Profiel te lezen",
+      "prete": "Klaar",
+      "aDecider": "Te beslissen",
+      "enCoursAilleurs": "Elders actief",
+      "avecPost": "Met een post",
+      "sansPost": "Zonder post",
+      "sansPostBloque": "Het eerste bericht van deze campagne citeert de post: zonder post blijft deze persoon in de wachtrij van vandaag.",
+      "contacteeAilleurs": "Gecontacteerd op {date} in „{campagne}”.",
+      "inscriteAilleurs": "Ingeschreven op {date} in „{campagne}”.",
+      "ajouterQuandMeme": "Toch toevoegen",
+      "ecarterDabord": "De reeks loopt daar nog: haal de persoon eerst uit „{campagne}” om die persoon hier toe te voegen.",
+      "motifs": {
+        "ne_plus_contacter": "Gemarkeerd als „niet meer contacteren”.",
+        "exclusion": "Uitgesloten door een uitsluiting.",
+        "a_repondu": "Antwoordde op {date}. Wie geantwoord heeft, krijgt niets meer.",
+        "a_reponduSansDate": "Heeft al geantwoord. Wie geantwoord heeft, krijgt niets meer.",
+        "url_invalide": "Dit is geen profiel van een persoon.",
+        "sans_identite": "Geen e-mail en geen LinkedIn-profiel.",
+        "prenom_manquant": "Voornaam ontbreekt: zonder LinkedIn-profiel om te lezen moet u die invullen.",
+        "post_invalide": "Dit is niet het adres van een LinkedIn-post."
+      },
+      "modifier": "Invoer aanpassen",
+      "ajouter": "{n, plural, =0 {Personen toevoegen} one {# persoon toevoegen} other {# personen toevoegen}}",
+      "erreurs": "{n, plural, one {# persoon kon niet worden toegevoegd; de anderen zijn opgeslagen.} other {# personen konden niet worden toegevoegd; de anderen zijn opgeslagen.}}"
+    },
+    "notification": {
+      "inscrits": "{n, plural, one {# persoon ingeschreven.} other {# personen ingeschreven.}}",
+      "enAttente": "{n, plural, one {# persoon wacht: de motor leest LinkedIn en schrijft daarna in.} other {# personen wachten: de motor leest LinkedIn en schrijft daarna in.}}",
+      "rien": "Er is niemand toegevoegd."
+    },
+    "enCours": {
+      "titre": "Toevoegingen in behandeling",
+      "lectures": "{n, plural, =0 {deze week kunnen geen profielen meer gelezen worden} one {deze week kan nog # profiel gelezen worden} other {deze week kunnen nog # profielen gelezen worden}}",
+      "retirer": "Verwijderen",
+      "sansAdresse": "Onbekend adres",
+      "puces": {
+        "aLire": "Profiel te lezen",
+        "enAttente": "Wacht",
+        "echec": "Mislukt",
+        "profilIntrouvable": "Profiel niet gevonden",
+        "refuse": "Geweigerd"
+      },
+      "motifs": {
+        "aLireAvecPost": "Met een post. Ingeschreven zodra profiel en post gelezen zijn.",
+        "aLire": "Ingeschreven zodra het profiel gelezen is.",
+        "budgetEpuise": "Deze week geen vrije leesbeurten meer. Gaat verder zodra er een vrijkomt.",
+        "session_absente": "Geen LinkedIn-sessie open. Verbind het account opnieuw via Instellingen › LinkedIn.",
+        "profil_introuvable": "LinkedIn geeft op dit adres geen pagina terug.",
+        "adresse_de_profil_absente": "Geen profieladres om te lezen.",
+        "contact_introuvable": "De fiche van deze persoon bestaat niet meer.",
+        "liste_introuvable": "De lijst van deze campagne bestaat niet meer.",
+        "campagne_introuvable": "Deze campagne bestaat niet meer.",
+        "postSeul": "Ingeschreven zodra de post is gelezen.",
+        "essais_epuises": "Het lezen is meerdere keren mislukt. Verwijder de aanvraag en voeg de persoon opnieuw toe.",
+        "enregistrement_refuse": "Het profiel is gelezen, maar het opslaan is geweigerd: een gegeven van deze persoon is ongeldig.",
+        "collecte_illisible": "LinkedIn gaf een pagina terug die de lezer niet begreep. Verwijder de aanvraag en voeg de persoon opnieuw toe.",
+        "prenom_manquant": "Het profiel bevat geen voornaam: deze persoon kan niet worden aangeschreven.",
+        "post_invalide": "Het postadres is geen LinkedIn-post. Verwijder de aanvraag en voeg de persoon opnieuw toe.",
+        "autre": "Lezen is mislukt. Verwijder het verzoek en voeg de persoon opnieuw toe.",
+        "ne_plus_contacter": "Gemarkeerd als „niet meer contacteren”.",
+        "exclusion": "Uitgesloten door een uitsluiting.",
+        "deja_inscrit": "Al ingeschreven in deze campagne.",
+        "deja_ailleurs": "De reeks loopt in een andere campagne.",
+        "refusAutre": "De inschrijving is geweigerd."
+      }
+    }
+  },
   "jobs": {
     "q": {
       "retentionPurge": "Wachtrij voor de bewaartermijnopruiming: wist verzamelde personen die nooit zijn gecontacteerd na afloop van de bewaartermijn.",
       "linkedinFichePost": "Wachtrij voor het aanvullen van postfiches: opent een post opnieuw waarvan de fiche (auteur, tekst, datum) onvolledig bleef.",
       "linkedinReleve": "Wachtrij voor het ophalen van LinkedIn-antwoorden: leest de inbox van het gekoppelde account en registreert de antwoorden van contacten.",
-      "linkedinTaille": "Wachtrij voor het meten van de bedrijfsgrootte van LinkedIn-betrokkenen: bepaalt de werkgever, telt verkopers en sluit personen buiten de doelgroep uit."
+      "linkedinTaille": "Wachtrij voor het meten van de bedrijfsgrootte van LinkedIn-betrokkenen: bepaalt de werkgever, telt verkopers en sluit personen buiten de doelgroep uit.",
+      "linkedinAjoutManuel": "Wachtrij voor handmatig toegevoegde leads: leest de gevraagde LinkedIn-profielen en -posts, vult het contact aan en schrijft het in voor de campagne."
     }
   },
   "motifsPause": {
