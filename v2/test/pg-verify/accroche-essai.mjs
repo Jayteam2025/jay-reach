@@ -17,6 +17,7 @@ import {
   executerCommande,
   lireContexteEssai,
   lireInscriptionsPourEssai,
+  lirePremiereEtapeAMessage,
 } from './_accroche-essai-bundle.mjs';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -105,7 +106,8 @@ function depsEssai(sorties, { texte = SORTIE } = {}) {
   };
   return {
     ecrire: (l) => sorties.push(l),
-    lireInscriptions: (org, n) => lireInscriptionsPourEssai(poolEspion, org, n),
+    lireInscriptions: (org, n, campagneId) => lireInscriptionsPourEssai(poolEspion, org, n, campagneId),
+    lirePremiereEtape: (org, campagneId, locale) => lirePremiereEtapeAMessage(poolEspion, org, campagneId, locale),
     lireContexteEssai: (org, id) => lireContexteEssai(poolEspion, org, id),
     base,
   };
@@ -193,6 +195,41 @@ async function isolation() {
   check('d3. contexte virtuel : pending, 0 tentative, écrivable', ctx?.statut === 'pending' && ctx.tentatives === 0 && ctx.ecrivable === true, JSON.stringify(ctx));
 }
 
+async function campagneDesignee() {
+  console.log('\n# (f) --campagne : brouillon ou pause, sans la variable dans aucun modèle');
+  const org = await nouvelleOrg();
+  const brouillon = await campagne(org, 'Bonjour {{prenom}}, une question sur votre logistique.', 'draft');
+  const pause = await campagne(org, 'Bonjour {{prenom}}', 'paused');
+  const inscrits = [await inscrire(org, brouillon, { minutes: 1 }), await inscrire(org, brouillon, { minutes: 2 })];
+  await inscrire(org, pause, { minutes: 3 });
+  const archivee = await campagne(org, 'Bonjour', 'archived');
+  await inscrire(org, archivee, { minutes: 4 });
+  const sans = [];
+  await executerCommande(['essai', '--organisation', org], depsEssai(sans));
+  check('f1. sans --campagne : ni brouillon ni pause (comportement inchangé)', JSON.parse(sans[0]).total === 0, sans.join(' | '));
+  const avant = await instantane(org);
+  journal.length = 0;
+  const sorties = [];
+  const code = await executerCommande(['essai', '--organisation', org, '--campagne', brouillon.id], depsEssai(sorties));
+  const lignes = sorties.map((s) => JSON.parse(s));
+  check('f2. brouillon, variable dans aucun modèle : les deux leads sont écrits', code === 0 && lignes.length === 3 && lignes.slice(0, 2).every((l) => l.verdict === 'written') && lignes[2].total === 2, sorties.join(' | '));
+  check('f3. seuls les inscrits de cette campagne sont joués', JSON.stringify(lignes.slice(0, 2).map((l) => l.contact_id).sort()) === JSON.stringify(inscrits.map((i) => i.contact).sort()));
+  const apres = await instantane(org);
+  check('f4. aucune écriture hors crédit (instantané et journal)', apres.accroches.h === avant.accroches.h && apres.actions.h === avant.actions.h && ecritures().length === 0, JSON.stringify(ecritures()));
+  const sp = [];
+  await executerCommande(['essai', '--organisation', org, '--campagne', pause.id, '--nombre', '1'], depsEssai(sp));
+  check('f5. campagne en pause : jouée aussi', JSON.parse(sp[0]).verdict === 'written', sp.join(' | '));
+  const sa = [];
+  await executerCommande(['essai', '--organisation', org, '--campagne', archivee.id], depsEssai(sa));
+  check('f6. campagne archivée : rien', JSON.parse(sa[0]).total === 0, sa.join(' | '));
+  const autre = await nouvelleOrg();
+  const sx = [];
+  await executerCommande(['essai', '--organisation', autre, '--campagne', brouillon.id], depsEssai(sx));
+  check('f7. la campagne d\'une autre organisation ne rend rien', JSON.parse(sx[0]).total === 0, sx.join(' | '));
+  const etape = await lirePremiereEtapeAMessage(pool, org, brouillon.id, 'fr');
+  check('f8. première étape à message : corps lu, hors corps pour le plafond', etape?.canal === 'email' && etape.corps.startsWith('Bonjour') && etape.dansLeCorps === false, JSON.stringify(etape));
+}
+
 async function lectureSeule() {
   console.log('\n# (e) le pool de lecture refuse toute écriture');
   const m = await monde();
@@ -206,7 +243,7 @@ async function lectureSeule() {
   check('e2. l\'inscription est inchangée', (await q(`select status from enrollments where id = $1`, [m.recent.enrollment])).rows[0].status === 'active');
 }
 
-await jouer(selection, ecriture, sansTexte, isolation, lectureSeule);
+await jouer(selection, ecriture, sansTexte, isolation, campagneDesignee, lectureSeule);
 await poolLecture.end();
 await pool.end();
 process.exit(failures === 0 ? 0 : 1);

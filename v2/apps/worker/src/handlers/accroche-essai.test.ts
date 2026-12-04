@@ -77,6 +77,7 @@ function montage(opts: { textes?: string[]; credit?: boolean[] } = {}) {
       { enrollmentId: ENR_B, contactId: CT_B },
     ]),
     lireContexteEssai: vi.fn(async (_org, enr) => ({ ...CONTEXTE, enrollmentId: enr })),
+    lirePremiereEtape: vi.fn(async () => ({ position: 0, canal: 'email', corps: 'Bonjour {{prenom}}', dansLeCorps: false })),
     base,
   };
   return { d, base, ecritures, sorties };
@@ -152,7 +153,26 @@ describe('jay-reach accroche essai', () => {
   it('prend le crédit demandé et le nombre par défaut est 20', async () => {
     const { d } = montage();
     await executerCommande(['essai', '--organisation', ORG], d);
-    expect(d.lireInscriptions).toHaveBeenCalledWith(ORG, 20);
+    expect(d.lireInscriptions).toHaveBeenCalledWith(ORG, 20, undefined);
+  });
+
+  it('--campagne : passée à la sélection, et la première étape à message sert de modèle si aucune n\'utilise la variable', async () => {
+    const CAMP = '33333333-3333-4333-8333-333333333333';
+    const { d, ecritures } = montage();
+    d.base.lireEtapes = vi.fn(async () => []);
+    await executerCommande(['essai', '--organisation', ORG, '--campagne', CAMP], d);
+    expect(d.lireInscriptions).toHaveBeenCalledWith(ORG, 20, CAMP);
+    expect(d.lirePremiereEtape).toHaveBeenCalled();
+    expect(d.base.prendreCredit).toHaveBeenCalledTimes(2);
+    for (const f of Object.values(ecritures)) expect(f).not.toHaveBeenCalled();
+  });
+
+  it('sans --campagne : aucune étape avec la variable reste un arrêt sans_modele, la première étape n\'est pas lue', async () => {
+    const { d, sorties } = montage();
+    d.base.lireEtapes = vi.fn(async () => []);
+    await executerCommande(['essai', '--organisation', ORG], d);
+    expect(d.lirePremiereEtape).not.toHaveBeenCalled();
+    expect(JSON.parse(sorties[sorties.length - 1] ?? '')).toMatchObject({ arret: 'sans_modele' });
   });
 
   it.each([

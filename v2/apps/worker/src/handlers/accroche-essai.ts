@@ -1,5 +1,5 @@
 /**
- * Passage à blanc des accroches : `jay-reach accroche essai --organisation <uuid> [--nombre <1..50>]`.
+ * Passage à blanc des accroches : `jay-reach accroche essai --organisation <uuid> [--campagne <uuid>] [--nombre <1..50>]`.
  *
  * Écrit les accroches de N inscriptions écrivables pour les relire. Passe par `traiterEcritureAccroche` avec les
  * VRAIES lectures, le vrai modèle et le vrai crédit Anthropic, mais les six dépendances d'écriture sont remplacées
@@ -12,17 +12,18 @@
  * un module qu'il importe ne doivent importer (le bundle du worker l'inlinerait).
  */
 import { z } from 'zod';
-import { analyserSortie, type Angle, type ContexteEcriture, type Famille } from '@jay-reach/core';
+import { analyserSortie, type Angle, type ContexteEcriture, type EtapeAvecAccroche, type Famille } from '@jay-reach/core';
 import { traiterEcritureAccroche, type DependancesAccroche, type IssueEcriture } from './accroche.js';
 
 export const NOMBRE_ESSAI_DEFAUT = 20;
 export const NOMBRE_ESSAI_MAX = 50;
 
-export const USAGE_ACCROCHE = 'Usage : jay-reach accroche essai --organisation <uuid> [--nombre <1..50, défaut 20>]';
+export const USAGE_ACCROCHE = 'Usage : jay-reach accroche essai --organisation <uuid> [--campagne <uuid>] [--nombre <1..50, défaut 20>]';
 
 const schemaArguments = z
   .object({
     organisation: z.string().uuid(),
+    campagne: z.string().uuid().optional(),
     nombre: z.coerce.number().int().min(1).max(NOMBRE_ESSAI_MAX).default(NOMBRE_ESSAI_DEFAUT),
   })
   .strict();
@@ -34,8 +35,13 @@ export type LecturesAccroche = Omit<DependancesAccroche, EcrituresAccroche>;
 
 export interface DependancesEssai {
   ecrire(ligne: string): void;
-  /** Inscriptions écrivables d'une campagne dont une étape utilise la variable, les plus récentes d'abord. */
-  lireInscriptions(organisationId: string, nombre: number): Promise<{ enrollmentId: string; contactId: string }[]>;
+  /**
+   * Inscriptions écrivables, les plus récentes d'abord : d'une campagne ACTIVE dont une étape utilise la variable, ou,
+   * avec `campagneId`, de cette campagne quel que soit son statut (sauf archivée).
+   */
+  lireInscriptions(organisationId: string, nombre: number, campagneId?: string): Promise<{ enrollmentId: string; contactId: string }[]>;
+  /** Première étape à message de la campagne (modèle de remplacement quand aucune étape n'utilise la variable). */
+  lirePremiereEtape(organisationId: string, campagneId: string, locale: string | null): Promise<EtapeAvecAccroche | null>;
   lireContexteEssai(organisationId: string, enrollmentId: string): Promise<ContexteEcriture | null>;
   /** Lectures, modèle, crédit : le type n'a PAS les six écritures de production, elles ne peuvent pas passer ici. */
   base: LecturesAccroche;
@@ -84,12 +90,19 @@ async function essayer(
   d: DependancesEssai,
   organisationId: string,
   cible: { enrollmentId: string; contactId: string },
+  avecCampagne: boolean,
 ): Promise<{ ligne: LigneEssai; issue: IssueEcriture; creditRefuse: boolean }> {
   const collecte: Collecte = { angle: null, phrase: null, explored: false, statut: null, motif: null };
   let derniereReponse: string | null = null;
   let creditRefuse = false;
   const deps: DependancesAccroche = {
-    lireEtapes: d.base.lireEtapes,
+    // Campagne désignée sans la variable dans aucun modèle : la première étape à message sert de modèle (plafond 280).
+    lireEtapes: async (org, campagneId, locale) => {
+      const etapes = await d.base.lireEtapes(org, campagneId, locale);
+      if (etapes.length > 0 || !avecCampagne) return etapes;
+      const premiere = await d.lirePremiereEtape(org, campagneId, locale);
+      return premiere ? [premiere] : [];
+    },
     longueurSansAccroche: d.base.longueurSansAccroche,
     lireRegles: d.base.lireRegles,
     lireComptes: d.base.lireComptes,
@@ -155,13 +168,13 @@ export async function executerCommande(argv: readonly string[], d: DependancesEs
     d.ecrire(`${args.erreur}\n${USAGE_ACCROCHE}`);
     return 2;
   }
-  const { organisation, nombre } = args.valeur;
-  const cibles = await d.lireInscriptions(organisation, nombre);
+  const { organisation, nombre, campagne } = args.valeur;
+  const cibles = await d.lireInscriptions(organisation, nombre, campagne);
   let arret: string | null = null;
   const bilan = { total: 0, written: 0, refused: 0, guard_failed: 0, failed: 0, reportees: 0 };
   let creditAtteint = false;
   for (const cible of cibles) {
-    const { ligne, issue, creditRefuse } = await essayer(d, organisation, cible);
+    const { ligne, issue, creditRefuse } = await essayer(d, organisation, cible, campagne !== undefined);
     bilan.total += 1;
     if (issue.etat === 'reportee') bilan.reportees += 1;
     else if (issue.etat === 'terminee') bilan[issue.statut] += 1;

@@ -256,7 +256,9 @@ const SQL_SUPPRESSION_ACTIVE = (contact: string, org: string): string => `exists
  * Réutilisé par l'enfilage, l'horloge de 36 h et le contexte de l'écriture : trois lectures du même critère ne
  * peuvent pas diverger. `alias` est celui de la table `accroches` dans la requête appelante.
  */
-export function sqlEcrivable(alias: string): string {
+export function sqlEcrivable(alias: string, opts: { campagneNonArchivee?: boolean } = {}): string {
+  // Passage à blanc sur une campagne désignée : brouillon et pause comptent (rien n'est enregistré ni envoyé).
+  const statutCampagne = opts.campagneNonArchivee ? `camp_w.status <> 'archived'` : `camp_w.status = 'active'`;
   return `exists (
     select 1
       from enrollments e_w
@@ -265,7 +267,7 @@ export function sqlEcrivable(alias: string): string {
       left join signals sig_w on sig_w.id = e_w.signal_id and sig_w.organization_id = e_w.organization_id
       left join linkedin_posts lp_w on lp_w.id = sig_w.linkedin_post_id and lp_w.organization_id = e_w.organization_id
      where e_w.id = ${alias}.enrollment_id and e_w.organization_id = ${alias}.organization_id
-       and e_w.status = 'active' and camp_w.status = 'active'
+       and e_w.status = 'active' and ${statutCampagne}
        and (lp_w.id is null or lp_w.review_status = 'approved')
        and not ${SQL_SUPPRESSION_ACTIVE('c_w', `${alias}.organization_id`)}
   )`;
@@ -331,9 +333,15 @@ const SOURCE_ESSAI = `(select e0.id as id, e0.id as enrollment_id, e0.organizati
                          from enrollments e0
                         where e0.id = $2 and e0.organization_id = $1) acc`;
 
-async function lireContexte(ex: Executeur, organisationId: string, id: string, source: string): Promise<ContexteEcriture | null> {
+async function lireContexte(
+  ex: Executeur,
+  organisationId: string,
+  id: string,
+  source: string,
+  opts: { campagneNonArchivee?: boolean } = {},
+): Promise<ContexteEcriture | null> {
   const res = await ex.query<LigneContexte>(
-    `select acc.status, acc.created_at, acc.attempts, acc.enrollment_id, ${sqlEcrivable('acc')} as ecrivable,
+    `select acc.status, acc.created_at, acc.attempts, acc.enrollment_id, ${sqlEcrivable('acc', opts)} as ecrivable,
             e.campaign_id, org.name as org_name,
             c.locale, c.first_name, c.job_title,
             a.name as company_name, a.taille_tranche_min as taille_min, a.taille_tranche_max as taille_max,
@@ -389,29 +397,64 @@ export async function lireContexteEcriture(ex: Executeur, organisationId: string
  * Sert au passage à blanc, qui n'enregistre rien. `null` si l'inscription n'est pas à l'organisation.
  */
 export async function lireContexteEssai(ex: Executeur, organisationId: string, enrollmentId: string): Promise<ContexteEcriture | null> {
-  return lireContexte(ex, organisationId, enrollmentId, SOURCE_ESSAI);
+  return lireContexte(ex, organisationId, enrollmentId, SOURCE_ESSAI, { campagneNonArchivee: true });
 }
 
 /**
- * Les inscriptions à passer à blanc : écrivables (même prédicat que l'écriture), dans une campagne dont une étape
- * utilise la variable, les plus récentes d'abord. Lecture seule.
+ * Les inscriptions à passer à blanc : écrivables (même prédicat que l'écriture), les plus récentes d'abord. Lecture seule.
+ *
+ * Sans `campagneId` : dans une campagne ACTIVE dont une étape utilise la variable. Avec : dans cette campagne, quel que
+ * soit son statut sauf archivée (brouillon et pause servent à la recette avant l'activation), sans exiger que la variable
+ * soit déjà dans un modèle (le passage à blanc prend alors la première étape à message, voir `lirePremiereEtapeAMessage`).
  */
 export async function lireInscriptionsPourEssai(
   ex: Executeur,
   organisationId: string,
   nombre: number,
+  campagneId?: string,
 ): Promise<{ enrollmentId: string; contactId: string }[]> {
   const res = await ex.query<{ enrollment_id: string; contact_id: string }>(
     `select acc.enrollment_id, acc.contact_id /* jr:accroche_essai_inscriptions */
        from (select e.id as enrollment_id, e.organization_id, e.contact_id, e.campaign_id, e.started_at
                from enrollments e where e.organization_id = $1) acc
-      where ${sqlEcrivable('acc')}
-        and ${sqlCampagneUtiliseAccroche('acc')}
+      where ${campagneId ? `acc.campaign_id = $3::uuid and ${sqlEcrivable('acc', { campagneNonArchivee: true })}` : `${sqlEcrivable('acc')} and ${sqlCampagneUtiliseAccroche('acc')}`}
       order by acc.started_at desc, acc.enrollment_id
       limit $2`,
-    [organisationId, nombre],
+    campagneId ? [organisationId, nombre, campagneId] : [organisationId, nombre],
   );
   return res.rows.map((r) => ({ enrollmentId: r.enrollment_id, contactId: r.contact_id }));
+}
+
+/**
+ * Passage à blanc d'une campagne dont aucune étape n'utilise encore la variable : la première étape à message (email,
+ * message ou invitation LinkedIn), variante de la langue du contact, sert de modèle. `dansLeCorps` reste faux : le
+ * plafond est celui des autres canaux (280), pas celui d'une invitation.
+ */
+export async function lirePremiereEtapeAMessage(
+  ex: Executeur,
+  organisationId: string,
+  campagneId: string,
+  locale: string | null,
+): Promise<EtapeAvecAccroche | null> {
+  const res = await ex.query<{ position: number; channel: string; body: string }>(
+    `select s.position, s.channel::text as channel, t.body /* jr:accroche_premiere_etape */
+       from sequence_steps s
+       join campaigns camp on camp.id = s.campaign_id and camp.organization_id = $1
+       join lateral (
+         select t.body from message_templates t
+          where t.organization_id = $1
+            and (t.id = s.template_parent_id or t.parent_id = s.template_parent_id)
+            and t.is_active
+            and ($3::text is null or t.locale = $3)
+          order by t.version desc limit 1
+       ) t on true
+      where s.campaign_id = $2 and s.channel in ('email', 'linkedin_message', 'linkedin_invite')
+      order by s.position
+      limit 1`,
+    [organisationId, campagneId, locale],
+  );
+  const r = res.rows[0];
+  return r ? { position: r.position, canal: r.channel, corps: r.body, dansLeCorps: false } : null;
 }
 
 /** Une étape de la campagne dont le modèle (variante de la langue du contact) utilise `{{accroche_ia}}`. */
