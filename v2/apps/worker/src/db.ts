@@ -455,3 +455,11 @@ export async function attachSignalsToAccount(
   );
   return res.rowCount ?? 0;
 }
+
+/**
+ * Pool de LECTURE : toute transaction y est ouverte en lecture seule, une écriture oubliée échoue au lieu de passer
+ * (défense en profondeur du passage à blanc des accroches).
+ */
+export function createPoolLecture(connectionString: string): Pool {
+  return new Pool({ connectionString, max: 2, options: '-c default_transaction_read_only=on' });
+}

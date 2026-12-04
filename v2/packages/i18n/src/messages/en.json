@@ -14,6 +14,7 @@
       "ville": "Company city",
       "effectif": "Company headcount",
       "persona_angle": "Persona's angle of approach",
+      "accroche_ia": "Opener written for each contact",
       "signal_date": "Signal date",
       "signal_mois": "Signal month",
       "signal_titre": "Signal title (the job offer, the event)",
@@ -604,6 +605,25 @@
       "actions": {
         "discardFromCampaign": "Discard from campaign",
         "doNotContact": "Do not contact"
+      },
+      "opener": {
+        "title": "Opener written by the AI",
+        "pending": "Being written.",
+        "angle": "Angle: {angle}",
+        "angleInconnu": "unknown angle",
+        "refused": "The model found nothing solid:",
+        "failedTitle": "No opener was written:",
+        "unknownReason": "Unknown reason",
+        "reasons": {
+          "sans_cle": "no model key is saved.",
+          "json_invalide": "the model's answer could not be read.",
+          "erreur_llm": "the model returned an error.",
+          "delai_depasse": "the 36-hour deadline has passed.",
+          "longueur": "the opener was longer than allowed.",
+          "fait_absent": "the opener cited a fact Jay Reach does not know.",
+          "nom_propre": "the opener cited a proper name missing from the data.",
+          "liste_noire": "the opener contained a banned phrase."
+        }
       }
     },
     "file": {
@@ -649,7 +669,8 @@
         "discard": "Discard",
         "findEmail": "Find the email",
         "retry": "Retry",
-        "reviewPost": "Review the post"
+        "reviewPost": "Review the post",
+        "retouch": "Edit"
       },
       "empty": {
         "title": "Nothing to send today",
@@ -695,7 +716,8 @@
           "blocked": "blocked",
           "cancelled": "cancelled",
           "skipped": "skipped"
-        }
+        },
+        "hintOpenerBlocked": "The AI opener could not be written: write the message by hand. It is only sent once approved."
       },
       "awaitingAcceptance": {
         "title": "{n, plural, one {# LinkedIn message waiting for the invitation to be accepted} other {# LinkedIn messages waiting for the invitation to be accepted}}",
@@ -706,7 +728,9 @@
           "invitation": "Invitation sent",
           "deadline": "Accept by"
         }
-      }
+      },
+      "blockedOpenerPending": "The AI opener is being written.",
+      "blockedOpenerMissing": "No opener could be written for this person."
     },
     "sources": {
       "title": "Sources",
@@ -991,7 +1015,9 @@
         "testSent": "Test sent: it will appear soon in Today's queue.",
         "testNote": "\"Send me a test\" enrolls your address as the campaign's test contact: the email goes out through the normal path and appears in Today's queue.",
         "listVariables": "Imported list columns",
-        "listVariablesEmpty": "A campaign fed by an imported file also offers its columns: '{{'liste_nom_de_la_colonne'}}'."
+        "listVariablesEmpty": "A campaign fed by an imported file also offers its columns: '{{'liste_nom_de_la_colonne'}}'.",
+        "openerPreview": "[opener written by the AI for each person]",
+        "errorOpenerTest": "The test cannot show the AI opener: it is written for each person. The preview shows where it goes."
       },
       "avertissements": {
         "messageSansInvitation": "Step {n}: a LinkedIn message only reaches a 1st-degree connection. Add an invitation step before it, or it will never be sent.",
@@ -1287,6 +1313,7 @@
       "providers": "Providers",
       "personas": "Personas",
       "messages": "Messages",
+      "tone": "Message tone",
       "engine": "Engine",
       "account": "Account",
       "linkedin": "LinkedIn"
@@ -1655,7 +1682,8 @@
         "natureHint": "Determines which variables are available in the body (e.g. '{{'signal_titre'}}' only exists for a campaign fed by a signal).",
         "subject": "Subject",
         "body": "Body",
-        "bodyHint": "Variables: click to insert at the cursor."
+        "bodyHint": "Variables: click to insert at the cursor.",
+        "errorOpenerLetter": "The AI opener is not available for a letter: remove it from the body."
       }
     },
     "moteur": {
@@ -2056,6 +2084,76 @@
           "inconnue": "Something went wrong. Try again."
         }
       }
+    },
+    "ton": {
+      "operateur": {
+        "titre": "Your reference messages",
+        "actifs": "{n, plural, =0 {none active} one {# active} other {# active}}",
+        "ajouter": "Add an example",
+        "aide": "Paste three to five messages that got a reply. The AI takes your way of writing from them, never the facts: each opener only mentions what Jay Reach knows about the person.",
+        "vide": "No reference messages yet.",
+        "modifier": "Edit",
+        "desactiver": "Turn off",
+        "reactiver": "Turn on",
+        "inactif": "Turned off",
+        "champ": "Message text",
+        "enregistrer": "Save",
+        "annuler": "Cancel",
+        "compteur": "{n} characters out of {max}"
+      },
+      "mesure": {
+        "titre": "What works",
+        "sousTitre": "openers sent, edited ones excluded",
+        "aide": "An angle is measured from {seuil} sends. Below that, the AI does not use it to choose. {part}% of people get an imposed angle, so measuring can continue.",
+        "vide": "No opener sent yet: nothing to measure.",
+        "familleEnvois": "{n, plural, one {# send} other {# sends}}",
+        "colAngle": "Angle",
+        "colEnvois": "Sends",
+        "colReponses": "Replies",
+        "colTaux": "Reply rate",
+        "taux": "{taux}%",
+        "nonMesure": "not measured yet, {envois} of {seuil}",
+        "limite": "A reply counts whatever it says, refusals included. An angle can therefore rise because it makes people answer \"no thanks\". Openers you edited before sending are not counted.",
+        "familles": {
+          "engageur": "People who reacted to a post",
+          "autre": "Other sources"
+        }
+      },
+      "appris": {
+        "titre": "Learned examples",
+        "sousTitre": "openers that got a reply",
+        "aide": "The most recent ones are added to your reference messages. Turn off the ones that got a refusal as a reply.",
+        "vide": "No learned examples yet: they appear when an opener gets a reply.",
+        "actif": "On",
+        "inactif": "Turned off",
+        "desactiver": "Turn this example off",
+        "reactiver": "Turn this example on",
+        "meta": "{angle}, {date}",
+        "sansAngle": "Unknown angle"
+      },
+      "regles": {
+        "titre": "Style rules",
+        "aide": "What the AI must always do or never do, in a few lines.",
+        "champ": "Your rules",
+        "vide": "No rules yet.",
+        "compteur": "{n} characters out of {max}",
+        "enregistrer": "Save rules",
+        "enregistre": "Rules saved."
+      },
+      "angles": {
+        "post_reagi": "The post the person reacted to",
+        "titre": "Their job title",
+        "nomination": "Their appointment",
+        "offre_emploi": "A job posting from their company",
+        "entreprise": "Their company",
+        "autre": "Another angle"
+      },
+      "erreurs": {
+        "forbidden": "Administrator right required.",
+        "invalid": "Invalid text: it must be 1 to {max} characters long.",
+        "notFound": "This example no longer exists or cannot be edited.",
+        "unknown": "Saving failed. Please try again."
+      }
     }
   },
   "contacts": {
@@ -2324,6 +2422,7 @@
   "jobs": {
     "q": {
       "retentionPurge": "Retention purge queue: deletes collected people who were never contacted once the retention period has elapsed.",
+      "accrocheEcrire": "Opener writing queue: one AI-written opening sentence per enrollment, in the operator's tone.",
       "linkedinFichePost": "Post sheet catch-up queue: reopens a post whose sheet (author, text, date) was left incomplete.",
       "linkedinReleve": "LinkedIn replies polling queue: reads the connected account's inbox and records contacts' replies.",
       "linkedinTaille": "LinkedIn company size measurement queue: identifies each engager's employer, counts salespeople and excludes people outside the target.",

@@ -568,6 +568,55 @@ describe('supprimerEtape', () => {
   });
 });
 
+describe('accroche_ia : courrier et aperçu', () => {
+  it('une étape courrier avec accroche_ia est refusée (accroche_courrier), sans rien écrire', async () => {
+    const { ctx, appelsClient } = fauxConnectable({ 'jr:sequence_extraits': [] });
+    const err = await enregistrerVersionModele(ctx, {
+      nom: 'Lettre',
+      canal: 'letter',
+      locale: 'fr',
+      corps: 'Bonjour {{prenom}}, {{accroche_ia}}',
+      nature: 'list',
+      origin: 'step',
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ErreurEntree);
+    expect(err instanceof ErreurEntree && err.details).toMatchObject({ code: 'accroche_courrier' });
+    expect(appelsClient()).toEqual([]);
+  });
+
+  it('un courrier sans accroche_ia reste accepté', async () => {
+    const { ctx } = fauxConnectable({ 'jr:sequence_extraits': [], 'jr:sequence_modele_creer': [{ id: 'm1' }] });
+    await expect(
+      enregistrerVersionModele(ctx, {
+        nom: 'Lettre',
+        canal: 'letter',
+        locale: 'fr',
+        corps: 'Bonjour {{prenom}}',
+        nature: 'list',
+        origin: 'step',
+      }),
+    ).resolves.toEqual({ id: 'm1' });
+  });
+
+  it('l’aperçu affiche le libellé fourni à la place de l’accroche', async () => {
+    const ctx = faux({
+      'jr:sequence_apercu_etape': [{ campaign_id: campagneId, template_parent_id: templateParentId }],
+      'jr:sequence_apercu_gabarit': [{ subject: 'Objet', body: '{{accroche_ia}} {{prenom}}' }],
+    });
+    const res = await apercuEtape(ctx, { etapeId, libelleAccroche: '[Accroche écrite pour chaque contact]' });
+    expect(res.corps).toBe('[Accroche écrite pour chaque contact] Claire');
+    expect(res.variablesManquantes).toEqual([]);
+  });
+
+  it('sans libellé, l’aperçu signale l’accroche comme manquante', async () => {
+    const ctx = faux({
+      'jr:sequence_apercu_etape': [{ campaign_id: campagneId, template_parent_id: templateParentId }],
+      'jr:sequence_apercu_gabarit': [{ subject: 'Objet', body: '{{accroche_ia}}' }],
+    });
+    expect((await apercuEtape(ctx, { etapeId })).variablesManquantes).toEqual(['accroche_ia']);
+  });
+});
+
 describe('apercuEtape', () => {
   it('remplace {{prenom}}, {{entreprise}} et {{poste}} avec le contact fictif quand aucun contactId n’est fourni', async () => {
     const ctx = faux({
@@ -799,6 +848,27 @@ describe('envoyerTest', () => {
     ]);
     // Aucun appel réseau : seules des requêtes SQL sont émises (mock jamais un fetch).
     expect(texteDesAppels(ctx).every((s) => typeof s === 'string')).toBe(true);
+  });
+});
+
+describe('envoyerTest : accroche IA', () => {
+  it.each([
+    ['le corps', { body: 'Bonjour {{accroche_ia}}', subject: 'Objet', name: 'G' }],
+    ['l\'objet', { body: 'Bonjour', subject: '{{ accroche_ia | x }}', name: 'G' }],
+    ['le nom repli d\'un objet nul', { body: 'Bonjour', subject: null, name: '{{accroche_ia}}' }],
+  ])('refuse accroche_test quand %s l\'utilise : aucune inscription, aucune action', async (_nom, gabarit) => {
+    const ctx = faux({
+      'jr:sequence_test_etape': [{ campaign_id: campagneId, entry_rules: {} }],
+      'jr:sequence_test_accroche': [gabarit],
+      'jr:sequence_test_utilisateur': [{ email: 'operateur@exemple.test' }],
+      'jr:sequence_test_expediteur': [{ id: '77777777-7777-7777-7777-777777777777' }],
+    });
+    const erreur = await envoyerTest(ctx, { etapeId }).catch((e: unknown) => e);
+    expect(erreur).toBeInstanceOf(ErreurEntree);
+    expect(erreur instanceof ErreurEntree && erreur.details).toMatchObject({ code: 'accroche_test' });
+    const sqls = texteDesAppels(ctx).map(String);
+    expect(sqls.some((q) => /sequence_test_(contact|inscrire|action|reactiver)/.test(q))).toBe(false);
+    expect(sqls.some((q) => /accroches/i.test(q) && /insert/i.test(q))).toBe(false);
   });
 });
 

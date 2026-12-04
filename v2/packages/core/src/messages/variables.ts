@@ -36,6 +36,11 @@ export const STANDARD_VARIABLES: Readonly<Record<string, VariableAvailability>> 
   ville: 'always',
   effectif: 'always',
   persona_angle: 'always',
+  /**
+   * Accroche écrite par le modèle pour CETTE inscription (table `accroches`, statut `written`).
+   * Jamais de repli (`NO_FALLBACK_VARIABLES`) ; refusée sur le canal courrier (`sequence.ts`).
+   */
+  accroche_ia: 'always',
   signal_date: 'signal',
   signal_mois: 'signal',
   signal_titre: 'signal',
@@ -75,11 +80,13 @@ export const VARIABLES_DE_POST: ReadonlySet<string> = new Set(['post_auteur', 'p
  * UNE seule liste pour le tiroir d'étape et la table des modèles. Les alias de
  * `VARIABLES_HERITEES` n'y sont pas : ils se tolèrent à la lecture, ils ne se proposent pas.
  * Les variables de post ne sont offertes qu'avec une source de post, pour ne pas tendre un
- * piège : sans fiche, elles bloqueraient chaque envoi.
+ * piège : sans fiche, elles bloqueraient chaque envoi. `accroche_ia` n'est pas offerte pour un courrier.
  */
-export function variablesProposees(nature: CampaignNature, aSourceDePost: boolean): string[] {
+export function variablesProposees(nature: CampaignNature, aSourceDePost: boolean, canal?: string): string[] {
   return Object.entries(STANDARD_VARIABLES)
     .filter(([nom, dispo]) => (dispo === 'always' || dispo === nature) && (aSourceDePost || !VARIABLES_DE_POST.has(nom)))
+    // Une lettre n'a pas d'accroche écrite par le modèle : l'enregistrement la refuse (`accroche_courrier`).
+    .filter(([nom]) => !(nom === 'accroche_ia' && canal === 'letter'))
     .map(([nom]) => nom);
 }
 
@@ -105,9 +112,9 @@ export const VARIABLES_HERITEES: Readonly<Record<string, string>> = {
  * Variables sur lesquelles une valeur de repli est interdite (spec : jamais {{prenom}}).
  * `post_auteur` et `post_sujet` y entrent : un repli (`{{post_sujet|votre secteur}}`) serait un
  * interrupteur silencieux vers le message sans accroche, celui qui ne répond pas (0 % contre
- * 31,1 % mesurés), sans que personne ne le voie.
+ * 31,1 % mesurés), sans que personne ne le voie. Même raison pour `accroche_ia`.
  */
-export const NO_FALLBACK_VARIABLES: ReadonlySet<string> = new Set(['prenom', 'post_auteur', 'post_sujet']);
+export const NO_FALLBACK_VARIABLES: ReadonlySet<string> = new Set(['prenom', 'post_auteur', 'post_sujet', 'accroche_ia']);
 
 /**
  * Variable de colonne importée : `{{liste_<colonne>}}`. Contrairement aux
@@ -391,6 +398,14 @@ export interface RenderResult {
   readonly text: string;
   /** Noms des variables non résolues (distinctes). Non vide → l'envoi est bloqué. */
   readonly missing: string[];
+}
+
+/** Vrai si le corps contient `{{accroche_ia}}` (espaces internes et repli tolérés, comme `renderTemplate`). */
+export function utiliseAccroche(corps: string): boolean {
+  for (const m of corps.matchAll(TOKEN_RE)) {
+    if (m[1]!.toLowerCase() === 'accroche_ia') return true;
+  }
+  return false;
 }
 
 function isBlank(value: string | null | undefined): boolean {

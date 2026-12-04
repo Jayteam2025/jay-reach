@@ -31,6 +31,7 @@ import {
   normalizeVariableSyntax,
   validateTemplateVariables,
   normalizeListColumnName,
+  utiliseAccroche,
   type CampaignNature,
 } from '../messages/index.js';
 import { lireListeSourceCampagne, schemaCampagneId, type ListeSourceResume } from './campagnes.js';
@@ -292,6 +293,43 @@ export const schemaEnregistrerVersionModele = z.object({
  * attendu par les façades (`formErrors`), pour qu'un message de validation
  * s'affiche comme n'importe quelle autre entrée invalide.
  */
+/**
+ * Refus codé `accroche_courrier` : une lettre n'a pas d'accroche écrite par le modèle (ni plafond de
+ * longueur, ni garde adaptés au papier). `code` laisse l'écran traduire sans relire le texte.
+ */
+function refuserAccrocheCourrier(corps: string, canal: CanalModele): void {
+  if (canal === 'letter' && utiliseAccroche(corps)) {
+    throw new ErreurEntree({
+      formErrors: ['L’accroche IA n’est pas disponible pour un courrier.'],
+      fieldErrors: { corps: ['L’accroche IA n’est pas disponible pour un courrier.'] },
+      code: 'accroche_courrier',
+    });
+  }
+}
+
+/**
+ * Refus codé `accroche_test` : l'envoi de test inscrit l'adresse de l'opérateur (un contact « Test » sans poste ni
+ * entreprise). L'accroche est écrite pour chaque personne : rien de réel à lui montrer, et l'inscrire ferait créer
+ * une ligne d'accroche, voire payer un appel au modèle. L'aperçu montre où elle s'insère.
+ */
+async function refuserAccrocheTest(ctx: Contexte, etapeId: string): Promise<void> {
+  const res = await ctx.ex.query<{ body: string; subject: string | null; name: string }>(
+    `select t.body, t.subject, t.name /* jr:sequence_test_accroche */
+       from sequence_steps st
+       join message_templates t on t.organization_id = $2 and (t.id = st.template_parent_id or t.parent_id = st.template_parent_id)
+      where st.id = $1 and t.is_active`,
+    [etapeId, ctx.organisationId],
+  );
+  // L'objet d'un email se replie sur le nom du gabarit quand il est nul (comme à l'envoi).
+  if (res.rows.some((t) => utiliseAccroche(t.body) || utiliseAccroche(t.subject ?? t.name))) {
+    throw new ErreurEntree({
+      formErrors: ['Le test ne peut pas montrer l’accroche IA : elle est écrite pour chaque personne.'],
+      fieldErrors: {},
+      code: 'accroche_test',
+    });
+  }
+}
+
 async function validerVariables(ctx: Contexte, corps: string, nature: CampaignNature): Promise<string> {
   const corpsNormalise = normalizeVariableSyntax(corps);
   const extraitsRes = await ctx.ex.query<{ name: string }>(
@@ -374,6 +412,7 @@ async function inserVersionModele(
 export async function enregistrerVersionModele(ctx: Contexte, entree: unknown): Promise<{ id: string }> {
   exiger(ctx, 'admin');
   const e = valider(schemaEnregistrerVersionModele, entree);
+  refuserAccrocheCourrier(e.corps, e.canal);
   const corpsNormalise = await validerVariables(ctx, e.corps, e.nature);
 
   // M10 (Mineur, revue finale du 14/09) : `inserVersionModele` filtre bien
@@ -565,6 +604,7 @@ export async function enregistrerEtape(ctx: Contexte, entree: unknown): Promise<
   if (!estInvitation && !e.corps.trim()) {
     throw new ErreurEntree({ formErrors: [], fieldErrors: { corps: ['Le message ne peut pas être vide.'] } });
   }
+  refuserAccrocheCourrier(e.corps, canalReel);
   const corpsNormalise = estInvitation ? '' : await validerVariables(ctx, e.corps, nature);
 
   const etapeId = await dansUneTransaction(ctx.ex, async (tx) => {
@@ -772,7 +812,12 @@ export async function variablesDeLaCampagne(ctx: Contexte, entree: unknown): Pro
 // apercuEtape
 // ---------------------------------------------------------------------------
 
-export const schemaApercuEtape = z.object({ etapeId: z.string().uuid(), contactId: z.string().uuid().optional() });
+export const schemaApercuEtape = z.object({
+  etapeId: z.string().uuid(),
+  contactId: z.string().uuid().optional(),
+  /** Libellé (traduit par l'écran) affiché à la place de `{{accroche_ia}}`, qui n'existe pas avant l'écriture. */
+  libelleAccroche: z.string().max(200).optional(),
+});
 
 /**
  * Contact fictif de rendu (aucune personne réelle) utilisé quand aucun
@@ -812,7 +857,7 @@ export interface ApercuEtape {
 
 export async function apercuEtape(ctx: Contexte, entree: unknown): Promise<ApercuEtape> {
   exiger(ctx, 'viewer');
-  const { etapeId, contactId } = valider(schemaApercuEtape, entree);
+  const { etapeId, contactId, libelleAccroche } = valider(schemaApercuEtape, entree);
 
   const etapeRes = await ctx.ex.query<{ campaign_id: string; template_parent_id: string | null }>(
     `select st.campaign_id, st.template_parent_id /* jr:sequence_apercu_etape */
@@ -854,6 +899,10 @@ export async function apercuEtape(ctx: Contexte, entree: unknown): Promise<Aperc
       valeurs = { ...VALEURS_CONTACT_FICTIF, ...placeholders };
     }
   }
+
+  // L'accroche n'existe qu'une fois écrite : l'aperçu montre le libellé fourni par l'écran, sauf si
+  // le contact réel en porte déjà une.
+  if (libelleAccroche && !valeurs.accroche_ia) valeurs = { ...valeurs, accroche_ia: libelleAccroche };
 
   const renduObjet = renderTemplate(gabarit.subject ?? '', valeurs);
   const renduCorps = renderTemplate(gabarit.body, valeurs);
@@ -907,6 +956,7 @@ export async function envoyerTest(ctx: Contexte, entree: unknown): Promise<void>
   );
   const etape = etapeRes.rows[0];
   if (!etape) throw new ErreurIntrouvable('Étape email');
+  await refuserAccrocheTest(ctx, etapeId);
 
   const userRes = await ctx.ex.query<{ email: string | null }>(
     `select email from auth.users /* jr:sequence_test_utilisateur */ where id = $1`,

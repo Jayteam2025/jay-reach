@@ -81,6 +81,22 @@ function motifSqlDesVariables(variables: readonly string[], opts: { repli: boole
 export const MOTIF_SQL_VARIABLE_DE_POST = motifSqlDesVariables([...VARIABLES_DE_POST], { repli: true });
 
 /**
+ * Le motif de la question « cette campagne NOMME-T-ELLE un post ? » : les quatre variables de
+ * post, ET `{{accroche_ia}}`.
+ *
+ * L'accroche IA cite le post que la personne a relevé (angle « post réagi »), donc une campagne qui
+ * l'utilise nomme un post au même titre qu'une campagne qui écrit `{{post_sujet}}`. C'est ce qui
+ * lui ouvre le circuit de relecture : la fiche est demandée (badge Posts, retenue à l'envoi), et sa
+ * validation rend l'accroche écrivable. Sans cela, `sqlEcrivable` attendait une relecture que
+ * personne ne voyait jamais demandée (action bloquée à jamais, en silence).
+ *
+ * Ne sert QUE à cette question : ce que la garde EXIGE de la fiche (`EXIGENCES_VARIABLE_DE_POST`)
+ * ne regarde que les variables de post, puisque l'accroche IA ne lit aucun champ de la fiche à la
+ * place de l'opérateur (seule la relecture est exigée).
+ */
+export const MOTIF_SQL_NOMME_UN_POST = motifSqlDesVariables([...VARIABLES_DE_POST, 'accroche_ia'], { repli: true });
+
+/**
  * Ce que CHAQUE variable de post exige de la fiche pour se résoudre — la condition SQL miroir de
  * ce que `construireValeursContact` lit (`messages/valeurs-contact.ts`).
  *
@@ -156,7 +172,7 @@ function sqlGabaritPorteLeMotif(campagne: string, motif: string): string {
  * @param campagne expression SQL qui donne l'id de la campagne (`c.id`)
  */
 export function sqlCampagneNommeUnPost(campagne: string): string {
-  return sqlGabaritPorteLeMotif(campagne, MOTIF_SQL_VARIABLE_DE_POST);
+  return sqlGabaritPorteLeMotif(campagne, MOTIF_SQL_NOMME_UN_POST);
 }
 
 /**

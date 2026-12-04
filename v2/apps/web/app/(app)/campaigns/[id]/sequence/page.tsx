@@ -39,7 +39,7 @@ export default async function CampagneSequencePage({
       // seulement priver le tiroir de son aperçu.
       let apercu: ApercuEtape | null = null;
       try {
-        const resultat = await apercuEtape(ctx, { etapeId: etape.id });
+        const resultat = await apercuEtape(ctx, { etapeId: etape.id, libelleAccroche: t('drawer.openerPreview') });
         apercu = resultat.corps ? resultat : null;
       } catch (err) {
         if (!(err instanceof ErreurIntrouvable)) throw err;

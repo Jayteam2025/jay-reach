@@ -15,6 +15,9 @@
  */
 import type { Pool } from 'pg';
 import {
+  etatAccrochePour,
+  texteAccrocheEcrite,
+  utiliseAccroche,
   envoiRetenuParUnPost,
   renderTemplate,
   deciderModeEnvoi,
@@ -517,21 +520,38 @@ export async function envoyerEmailSalesBlink(
     console.warn(`[email-salesblink] action ${actionId} bloquée : gabarit introuvable`);
     return;
   }
+  const gabaritObjet = resolved.subject ?? resolved.name ?? '';
+  // Accroche IA : lue ICI, une seule fois, à l'instant du rendu (le texte écrit depuis le chargement de la ligne est
+  // injecté AVANT de compter les manquantes : une valeur périmée ferait un `missing_variable`, cul-de-sac). En attente,
+  // elle n'est pas « manquante » (elle arrive) mais retient l'action. Corps et objet sont jugés séparément pour
+  // qu'une retouche du corps ne retienne pas l'action à cause d'un objet qui n'utilise pas l'accroche.
+  const corpsUtilise = utiliseAccroche(resolved.body);
+  const objetUtilise = utiliseAccroche(gabaritObjet);
+  const etatAccroche = corpsUtilise || objetUtilise ? await etatAccrochePour(pool, job.organizationId, email.enrollmentId) : null;
+  const accrocheEnAttente = etatAccroche?.statut === 'pending';
+  const accrocheCorps = accrocheEnAttente && corpsUtilise;
+  const accrocheObjet = accrocheEnAttente && objetUtilise;
   const valeurs = buildMessageValues(ligne);
+  if (etatAccroche) valeurs['accroche_ia'] = texteAccrocheEcrite(etatAccroche) ?? undefined;
+  const sansAccroche = (manquantes: string[], enAttente: boolean): string[] =>
+    enAttente ? manquantes.filter((v) => v !== 'accroche_ia') : manquantes;
   const renduCorps = renderTemplate(resolved.body, valeurs);
-  const renduObjet = renderTemplate(resolved.subject ?? resolved.name ?? '', valeurs);
-  const manquantes = [...new Set([...renduCorps.missing, ...renduObjet.missing])];
-  if (renduObjet.missing.length > 0) {
+  const renduObjet = renderTemplate(gabaritObjet, valeurs);
+  const missingCorps = sansAccroche(renduCorps.missing, accrocheCorps);
+  const missingObjet = sansAccroche(renduObjet.missing, accrocheObjet);
+  const manquantes = [...new Set([...missingCorps, ...missingObjet])];
+  if (missingObjet.length > 0) {
     // Même motif que pour LinkedIn et le courrier (`sequence.ts`) : jamais un
     // `{{champ}}` littéral envoyé (CLAUDE.md #2). L'objet n'est jamais retouchable : il bloque toujours.
-    await bloquerAction(pool, actionId, 'missing_variable', { missingVariables: manquantes });
+    // `objetManquant` exclut l'action de la retouche (elle ne change que le corps, le départ rebloquerait en boucle).
+    await bloquerAction(pool, actionId, 'missing_variable', { missingVariables: manquantes, objetManquant: true });
     console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s)`);
     return;
   }
   // Variable manquante dans le CORPS : elle ne bloque que si aucune retouche ne remplace le corps (note de
   // concurrence du 02/12). Lecture simple de la retouche, puis blocage CONDITIONNEL (`body_override is null`) :
   // une retouche enregistrée entre les deux n'est jamais suivie d'un blocage pour une variable qu'elle corrige.
-  if (renduCorps.missing.length > 0) {
+  if (missingCorps.length > 0) {
     const lue = await pool.query<{ body_override: string | null }>(
       `select body_override from actions where id = $1 and organization_id = $2`,
       [actionId, job.organizationId],
@@ -540,7 +560,7 @@ export async function envoyerEmailSalesBlink(
       const bloquee = await pool.query(SQL_BLOQUER_CORPS_SANS_RETOUCHE, [
         actionId,
         job.organizationId,
-        JSON.stringify({ missingVariables: manquantes }),
+        JSON.stringify({ missingVariables: manquantes, objetManquant: false }),
       ]);
       if (bloquee.rows.length > 0) {
         console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s)`);
@@ -566,7 +586,7 @@ export async function envoyerEmailSalesBlink(
         await pool.query(SQL_BLOQUER_CORPS_GELE_SANS_RETOUCHE, [
           actionId,
           job.organizationId,
-          JSON.stringify({ missingVariables: manquantes }),
+          JSON.stringify({ missingVariables: manquantes, objetManquant: false }),
         ]);
         console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s), corps déjà gelé sans retouche`);
         return;
@@ -582,6 +602,19 @@ export async function envoyerEmailSalesBlink(
     await bloquerAction(pool, actionId, 'post_a_relire');
     console.warn(`[email-salesblink] action ${actionId} bloquée : le message nomme un post qui n’est pas relu`);
     return;
+  }
+  // Accroche pas encore écrite : l'action attend (et non `missing_variable`, cul-de-sac). Après le post
+  // à relire, comme le tick. L'objet retient toujours ; le corps seulement sans retouche qui le remplace.
+  if (accrocheObjet || accrocheCorps) {
+    const lue = await pool.query<{ body_override: string | null }>(
+      `select body_override from actions where id = $1 and organization_id = $2`,
+      [actionId, job.organizationId],
+    );
+    if (accrocheObjet || (lue.rows[0]?.body_override ?? null) === null) {
+      await bloquerAction(pool, actionId, 'accroche_en_attente');
+      console.warn(`[email-salesblink] action ${actionId} bloquée : l'accroche n'est pas encore écrite`);
+      return;
+    }
   }
   // Une personne collectée sur LinkedIn apprend d'où vient la donnée dès le premier
   // message, dans sa langue. Le texte entre dans le corps rendu : il part, et se
@@ -678,14 +711,25 @@ export async function envoyerEmailSalesBlink(
       return;
     }
     const retoucheGelee = gel.rows[0]?.body_override ?? null;
-    if (retoucheGelee === null && renduCorps.missing.length > 0) {
+    if (retoucheGelee === null && accrocheCorps) {
+      // La retouche qui remplaçait le corps a été retirée entre-temps et l'accroche n'est toujours pas écrite.
+      await pool.query(
+        `update actions set status = 'blocked', block_reason = 'accroche_en_attente'
+          where id = $1 and organization_id = $2 and status in ('scheduled', 'approved')`,
+        [actionId, job.organizationId],
+      );
+      await rendreCredit();
+      console.warn(`[email-salesblink] action ${actionId} bloquée : accroche en attente après gel (retouche retirée)`);
+      return;
+    }
+    if (retoucheGelee === null && missingCorps.length > 0) {
       // La retouche qui corrigeait la variable manquante a été retirée entre-temps (« Revenir au texte du modèle ») :
       // le corps du modèle ne part jamais avec un trou. Crédit rendu (#198) ; aucun appel SalesBlink.
       await pool.query(
         `update actions set status = 'blocked', block_reason = 'missing_variable',
                 payload = coalesce(payload, '{}'::jsonb) || $3::jsonb
           where id = $1 and organization_id = $2 and status in ('scheduled', 'approved')`,
-        [actionId, job.organizationId, JSON.stringify({ missingVariables: manquantes })],
+        [actionId, job.organizationId, JSON.stringify({ missingVariables: manquantes, objetManquant: false })],
       );
       await rendreCredit();
       console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s) après gel (retouche retirée)`);

@@ -25,6 +25,7 @@ import { campaignCreateSchema, campaignStatusSchema, toEntryRules, type Campaign
 import { allocateWithinQuota } from '../sequencer/quota.js';
 import { categorieDeTranche, type CategorieTaille } from './taille-entreprise.js';
 import type { EnvoiPrevu, CanalFil } from './aujourdhui.js';
+import { peutRetoucher } from './retouche-envoi.js';
 import {
   SQL_PROVIDER_ID_AFFICHAGE,
   TYPES_LINKEDIN_COLLECTES,
@@ -1123,6 +1124,10 @@ interface LigneEnvoi {
   sender_id: string | null;
   signal_id: string | null;
   texte_modifie: boolean;
+  /** Une accroche `refused`, `guard_failed` ou `failed` pour l'inscription (voir `peutRetoucher`). */
+  accroche_sans_texte: boolean;
+  /** `payload.missingVariables` contient `accroche_ia` : le `missing_variable` vient de l'accroche. */
+  accroche_manquante: boolean;
   /**
    * Objet du gabarit de l'étape, pour un envoi pas encore parti — `objet`
    * (`a.payload ->> 'subject'`) ne se pose qu'à l'envoi réussi
@@ -1210,6 +1215,11 @@ function versEnvoiPrevu(r: LigneEnvoi, fuseau: string, extraits: ReadonlyMap<str
     raisonEchec: r.block_reason ?? r.error,
     texteModifie: r.texte_modifie,
     canalReel: r.channel,
+    accrocheManquante: r.accroche_manquante,
+    // Seul un blocage retouchable porte le geste : les autres états ont déjà leurs propres entrées.
+    retouchable:
+      r.status === 'blocked' &&
+      peutRetoucher({ statut: 'blocked', canal: r.channel, figeLe: null, motifBlocage: r.block_reason, accrocheSansTexte: r.accroche_sans_texte }),
   };
 }
 
@@ -1318,6 +1328,13 @@ async function lireEnvoisDuJour(
       `select a.id, a.status, a.dispatched_at, a.delivered_at, a.scheduled_for, a.dispatch_after, a.channel,
               a.block_reason, a.error, a.payload ->> 'subject' as objet, a.sender_id,
               (a.body_override is not null) as texte_modifie,
+              -- Une accroche IA sans texte (refusée, garde, échec) : seule cause d'un missing_variable retouchable (peutRetoucher).
+              exists (select 1 from accroches ac /* jr:file_du_jour_accroche */
+                       where ac.enrollment_id = a.enrollment_id and ac.organization_id = a.organization_id
+                         and ac.status in ('refused', 'guard_failed', 'failed'))
+                       and not coalesce((a.payload ->> 'objetManquant')::boolean, false) as accroche_sans_texte,
+              -- Le blocage missing_variable nomme l'accroche : l'écran le dit, au lieu du code brut.
+              coalesce(a.payload -> 'missingVariables' ? 'accroche_ia', false) as accroche_manquante,
               c.first_name, c.last_name, c.linkedin_url, c.job_title, c.source_signal_id as signal_id,
               camp.name as campagne_nom, ${sqlRangEtape('st')} as etape, s.identity as expediteur,
               e.contact_id, lm.raw_row,

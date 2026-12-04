@@ -34,6 +34,7 @@ import { enregistrerHeuresEnvoiLinkedIn, lireHeuresEnvoiLinkedIn } from '../link
 export type ClePlafond =
   | 'scoring_par_jour'
   | 'enrichissements_par_jour'
+  | 'accroches_par_jour'
   | 'linkedin_posts_par_jour'
   | 'linkedin_requetes_par_heure'
   | 'linkedin_personnes_par_passage'
@@ -50,9 +51,14 @@ export type ClePlafond =
   | 'relecture_premiers_envois_defaut'
   | 'fuseau';
 
+/** Clé de `organization_settings` qui porte les règles de style de l'opérateur (écran « Ton des messages »). */
+export const CLE_TON_REGLES = 'ton_regles';
+export const TON_REGLES_MAX = 2000;
+
 const CLE_PLAFOND_VALUES = [
   'scoring_par_jour',
   'enrichissements_par_jour',
+  'accroches_par_jour',
   'linkedin_posts_par_jour',
   'linkedin_requetes_par_heure',
   'linkedin_personnes_par_passage',
@@ -73,6 +79,9 @@ const CLE_PLAFOND_VALUES = [
 export const CLES_REGLAGES: readonly { cle: ClePlafond; defaut: number | string; env?: string }[] = [
   { cle: 'scoring_par_jour', defaut: 300, env: 'SCORE_DAILY_CAP' },
   { cle: 'enrichissements_par_jour', defaut: 30, env: 'ENRICH_DAILY_CAP' },
+  // Les accroches IA ont leur propre crédit du jour (`anthropic_accroche`), distinct de celui de la notation :
+  // elles partageaient `scoring_par_jour`, que le scoring épuise déjà chaque jour. Aucun repli historique.
+  { cle: 'accroches_par_jour', defaut: 50, env: 'ACCROCHE_DAILY_CAP' },
   { cle: 'linkedin_posts_par_jour', defaut: 3, env: 'LINKEDIN_POSTS_DAILY_CAP' },
   { cle: 'linkedin_requetes_par_heure', defaut: 60, env: 'LINKEDIN_REQUESTS_HOURLY_CAP' },
   // 100 : trois posts par jour (plafond ci-dessus) font 300 personnes, soit exactement le plafond
@@ -363,10 +372,30 @@ const ATTENTE_ACCEPTATION_MAX_JOURS = 90;
  */
 export const schemaEcrireReglage = z
   .object({
-    cle: z.enum(CLE_PLAFOND_VALUES),
-    valeur: z.union([z.number().int().min(0), z.string().min(1)]),
+    cle: z.enum([...CLE_PLAFOND_VALUES, CLE_TON_REGLES]),
+    valeur: z.union([z.number().int().min(0), z.string()]),
   })
   .superRefine((entree, ctx) => {
+    // Les règles de style de l'opérateur ne sont pas un plafond : un texte (la chaîne vide veut dire
+    // « aucune règle »), 2000 caractères au plus.
+    if (entree.cle === CLE_TON_REGLES) {
+      if (typeof entree.valeur !== 'string' || entree.valeur.length > TON_REGLES_MAX) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['valeur'],
+          message: `Les règles de ton attendent un texte de ${TON_REGLES_MAX} caractères au plus.`,
+        });
+      }
+      return;
+    }
+    if (entree.valeur === '') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['valeur'],
+        message: `La clé « ${entree.cle} » attend une chaîne non vide, pas une chaîne vide.`,
+      });
+      return;
+    }
     const attendu = TYPE_ATTENDU_PAR_CLE[entree.cle];
     if (typeof entree.valeur !== attendu) {
       ctx.addIssue({
@@ -725,7 +754,7 @@ export async function lirePlafondEnvois(ctx: Contexte): Promise<number | null> {
 export async function lireConsommationDuJour(
   ctx: Contexte,
   reglages?: Awaited<ReturnType<typeof lireReglages>>,
-): Promise<{ scoring: Jauge; enrichissement: Jauge; envois: JaugeEnvois }> {
+): Promise<{ scoring: Jauge; enrichissement: Jauge; accroches: Jauge; envois: JaugeEnvois }> {
   const reglagesResolus = reglages ?? (await lireReglages(ctx));
   const fuseau = String(reglagesResolus.fuseau);
   // Même clé de jour que le worker (`app.consume_provider_credit`, appelé avec
@@ -747,6 +776,13 @@ export async function lireConsommationDuJour(
       where organization_id = $1 and provider_id = 'fullenrich' and usage_date = $2::date`,
     [ctx.organisationId, jour],
   );
+  // Les accroches IA ont leur propre crédit du jour, distinct de `anthropic` (la notation).
+  const accrochesRes = await ctx.ex.query<{ n: number }>(
+    `select coalesce(used, 0)::int as n /* accroches_today */
+       from provider_daily_usage
+      where organization_id = $1 and provider_id = 'anthropic_accroche' and usage_date = $2::date`,
+    [ctx.organisationId, jour],
+  );
   // Même fragment que le menu (`lireResumeCoquille`, `aujourdhui.ts`) : sans
   // définition partagée, les deux écrans ont déjà affiché deux nombres
   // différents pour « envois du jour ».
@@ -763,6 +799,7 @@ export async function lireConsommationDuJour(
     // (`credentials.config.daily_cap`, cf. `lireReglages`) — même valeur que
     // `plafondEnrichissementDuJour(ctx)`, sans le relire.
     enrichissement: { utilise: enrichRes.rows[0]?.n ?? 0, plafond: Number(reglagesResolus.enrichissements_par_jour) },
+    accroches: { utilise: accrochesRes.rows[0]?.n ?? 0, plafond: Number(reglagesResolus.accroches_par_jour) },
     envois: { utilise: envoisUtiliseRes.rows[0]?.n ?? 0, plafond: await lirePlafondEnvois(ctx) },
   };
 }

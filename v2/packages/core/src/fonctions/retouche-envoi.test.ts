@@ -56,6 +56,45 @@ describe('peutRetoucher', () => {
   }
 });
 
+describe('peutRetoucher : action bloquée faute d\'accroche', () => {
+  const bloquee = { statut: 'blocked' as const, canal: 'email', figeLe: null, motifBlocage: 'missing_variable' };
+  it('vrai pour missing_variable avec une accroche sans texte, email ou message LinkedIn', () => {
+    expect(peutRetoucher({ ...bloquee, accrocheSansTexte: true })).toBe(true);
+    expect(peutRetoucher({ ...bloquee, canal: 'linkedin_message', accrocheSansTexte: true })).toBe(true);
+  });
+  it('faux pour un prénom manquant (pas d\'accroche sans texte), un autre motif, ou une invitation', () => {
+    expect(peutRetoucher({ ...bloquee, accrocheSansTexte: false })).toBe(false);
+    expect(peutRetoucher(bloquee)).toBe(false);
+    expect(peutRetoucher({ ...bloquee, motifBlocage: 'post_a_relire', accrocheSansTexte: true })).toBe(false);
+    expect(peutRetoucher({ ...bloquee, canal: 'linkedin_invite', accrocheSansTexte: true })).toBe(false);
+  });
+});
+
+describe('retoucherEnvoi : action bloquée faute d\'accroche (aiguillage, SQL prouvé sur Postgres)', () => {
+  const etatBloque = (accroche: boolean) => ({
+    status: 'blocked', block_reason: 'missing_variable', accroche_sans_texte: accroche, channel: 'email',
+    body_frozen_at: null, body_override_version: 0, file_prise: false,
+  });
+  it('joue le SQL dédié, puis l\'approbation ordinaire pour « retoucher et approuver »', async () => {
+    const ctx = faux({ 'jr:retoucher_relire': [etatBloque(true)], 'jr:retoucher_accroche_absente': [{ id: actionId }], 'jr:approuver_envoi': [{ contact_id: 'c1' }] });
+    await retoucherEnvoi(ctx, { actionId, texte: 'Texte', version: 0, approuver: true });
+    const sqls = appelsDe(ctx).map((a) => String(a[0]));
+    expect(sqls.some((q) => q.includes('jr:retoucher_accroche_absente'))).toBe(true);
+    expect(sqls.some((q) => q.includes('jr:approuver_envoi'))).toBe(true);
+    expect(sqls.some((q) => q.includes('jr:retoucher_et_approuver'))).toBe(false);
+  });
+  it('sans approbation demandée : pas d\'appel à l\'approbation', async () => {
+    const ctx = faux({ 'jr:retoucher_relire': [etatBloque(true)], 'jr:retoucher_accroche_absente': [{ id: actionId }] });
+    await retoucherEnvoi(ctx, { actionId, texte: 'Texte', version: 0 });
+    expect(appelsDe(ctx).some((a) => String(a[0]).includes('jr:approuver_envoi'))).toBe(false);
+  });
+  it('un prénom manquant (aucune accroche sans texte) garde l\'aiguillage ordinaire et reste refusé', async () => {
+    const ctx = faux({ 'jr:retoucher_relire': [etatBloque(false)] });
+    await expect(retoucherEnvoi(ctx, { actionId, texte: 'Texte', version: 0 })).rejects.toMatchObject({ message: 'plus_modifiable' });
+    expect(appelsDe(ctx).some((a) => String(a[0]).includes('jr:retoucher_accroche_absente'))).toBe(false);
+  });
+});
+
 describe('validerTexteRetouche', () => {
   it('refuse une variable', () => {
     expect(validerTexteRetouche('email', 'Bonjour {{prenom}}')).toEqual({ ok: false, motif: 'variable' });

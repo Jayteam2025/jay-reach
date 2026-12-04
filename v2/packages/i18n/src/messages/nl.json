@@ -14,6 +14,7 @@
       "ville": "Stad van het bedrijf",
       "effectif": "Aantal medewerkers van het bedrijf",
       "persona_angle": "Aanpak van de persona",
+      "accroche_ia": "Voor elk contact geschreven opening",
       "signal_date": "Datum van het signaal",
       "signal_mois": "Maand van het signaal",
       "signal_titre": "Titel van het signaal (de vacature, het evenement)",
@@ -604,6 +605,25 @@
       "actions": {
         "discardFromCampaign": "Uit campagne verwijderen",
         "doNotContact": "Niet meer contacteren"
+      },
+      "opener": {
+        "title": "Opener geschreven door de AI",
+        "pending": "Wordt geschreven.",
+        "angle": "Invalshoek: {angle}",
+        "angleInconnu": "onbekende invalshoek",
+        "refused": "Het model vond niets degelijks:",
+        "failedTitle": "Er is geen opener geschreven:",
+        "unknownReason": "Onbekende reden",
+        "reasons": {
+          "sans_cle": "er is geen modelsleutel opgeslagen.",
+          "json_invalide": "het antwoord van het model was onleesbaar.",
+          "erreur_llm": "het model gaf een fout terug.",
+          "delai_depasse": "de termijn van 36 uur is verstreken.",
+          "longueur": "de opener was langer dan toegestaan.",
+          "fait_absent": "de opener noemde een feit dat Jay Reach niet kent.",
+          "nom_propre": "de opener noemde een eigennaam die niet in de gegevens staat.",
+          "liste_noire": "de opener bevatte een verboden formulering."
+        }
       }
     },
     "file": {
@@ -649,7 +669,8 @@
         "discard": "Afwijzen",
         "findEmail": "E-mail zoeken",
         "retry": "Opnieuw proberen",
-        "reviewPost": "Post nalezen"
+        "reviewPost": "Post nalezen",
+        "retouch": "Bewerken"
       },
       "empty": {
         "title": "Niets om vandaag te versturen",
@@ -695,7 +716,8 @@
           "blocked": "geblokkeerd",
           "cancelled": "geannuleerd",
           "skipped": "overgeslagen"
-        }
+        },
+        "hintOpenerBlocked": "De AI-opener kon niet worden geschreven: schrijf het bericht met de hand. Het wordt pas verzonden na goedkeuring."
       },
       "awaitingAcceptance": {
         "title": "{n, plural, one {# LinkedIn-bericht wacht tot de uitnodiging is geaccepteerd} other {# LinkedIn-berichten wachten tot de uitnodiging is geaccepteerd}}",
@@ -706,7 +728,9 @@
           "invitation": "Uitnodiging verstuurd op",
           "deadline": "Uiterlijk geaccepteerd op"
         }
-      }
+      },
+      "blockedOpenerPending": "De AI-opener wordt geschreven.",
+      "blockedOpenerMissing": "Voor deze persoon kon geen opener worden geschreven."
     },
     "sources": {
       "title": "Bronnen",
@@ -991,7 +1015,9 @@
         "testSent": "Test verzonden: hij verschijnt binnenkort in de wachtrij van vandaag.",
         "testNote": "\"Stuur mij een test\" schrijft je adres in als testcontact van de campagne: de e-mail volgt het normale pad en verschijnt in de wachtrij van vandaag.",
         "listVariables": "Kolommen van de geïmporteerde lijst",
-        "listVariablesEmpty": "Een campagne die door een geïmporteerd bestand wordt gevoed, biedt ook zijn kolommen aan: '{{'liste_nom_de_la_colonne'}}'."
+        "listVariablesEmpty": "Een campagne die door een geïmporteerd bestand wordt gevoed, biedt ook zijn kolommen aan: '{{'liste_nom_de_la_colonne'}}'.",
+        "openerPreview": "[opener door de AI geschreven voor elke persoon]",
+        "errorOpenerTest": "De test kan de AI-opener niet tonen: ze wordt voor elke persoon geschreven. Het voorbeeld toont waar ze komt."
       },
       "avertissements": {
         "messageSansInvitation": "Stap {n}: een LinkedIn-bericht bereikt alleen een connectie van de 1e graad. Voeg er een uitnodigingsstap vóór toe, anders wordt het nooit verstuurd.",
@@ -1287,6 +1313,7 @@
       "providers": "Providers",
       "personas": "Persona's",
       "messages": "Berichten",
+      "tone": "Toon van de berichten",
       "engine": "Motor",
       "account": "Account",
       "linkedin": "LinkedIn"
@@ -1655,7 +1682,8 @@
         "natureHint": "Bepaalt welke variabelen beschikbaar zijn in de inhoud (bijv. '{{'signal_titre'}}' bestaat alleen voor een campagne die door een signaal wordt gevoed).",
         "subject": "Onderwerp",
         "body": "Inhoud",
-        "bodyHint": "Variabelen: klik om op de cursorpositie in te voegen."
+        "bodyHint": "Variabelen: klik om op de cursorpositie in te voegen.",
+        "errorOpenerLetter": "De AI-opener is niet beschikbaar voor een brief: haal hem uit de tekst."
       }
     },
     "moteur": {
@@ -2056,6 +2084,76 @@
           "inconnue": "Er is iets misgegaan. Probeer het opnieuw."
         }
       }
+    },
+    "ton": {
+      "operateur": {
+        "titre": "Jouw referentieberichten",
+        "actifs": "{n, plural, =0 {geen actief} one {# actief} other {# actief}}",
+        "ajouter": "Voorbeeld toevoegen",
+        "aide": "Plak drie tot vijf berichten die een antwoord kregen. De AI neemt daaruit jouw schrijfstijl over, nooit de feiten: elke opener noemt alleen wat Jay Reach over de persoon weet.",
+        "vide": "Nog geen referentieberichten.",
+        "modifier": "Bewerken",
+        "desactiver": "Uitschakelen",
+        "reactiver": "Inschakelen",
+        "inactif": "Uitgeschakeld",
+        "champ": "Tekst van het bericht",
+        "enregistrer": "Opslaan",
+        "annuler": "Annuleren",
+        "compteur": "{n} tekens van {max}"
+      },
+      "mesure": {
+        "titre": "Wat werkt",
+        "sousTitre": "verstuurde openers, bewerkte niet meegerekend",
+        "aide": "Een invalshoek wordt gemeten vanaf {seuil} verzendingen. Daaronder gebruikt de AI hem niet om te kiezen. {part} % van de mensen krijgt een opgelegde invalshoek, zodat we kunnen blijven meten.",
+        "vide": "Nog geen opener verstuurd: niets om te meten.",
+        "familleEnvois": "{n, plural, one {# verzending} other {# verzendingen}}",
+        "colAngle": "Invalshoek",
+        "colEnvois": "Verzendingen",
+        "colReponses": "Antwoorden",
+        "colTaux": "Antwoordpercentage",
+        "taux": "{taux} %",
+        "nonMesure": "nog niet gemeten, {envois} van {seuil}",
+        "limite": "Een antwoord telt altijd mee, ook een weigering. Een invalshoek kan dus stijgen omdat hij \"nee bedankt\" uitlokt. Openers die je vóór het versturen hebt aangepast, tellen niet mee.",
+        "familles": {
+          "engageur": "Mensen die op een post reageerden",
+          "autre": "Andere bronnen"
+        }
+      },
+      "appris": {
+        "titre": "Geleerde voorbeelden",
+        "sousTitre": "openers die een antwoord kregen",
+        "aide": "De nieuwste worden aan je referentieberichten toegevoegd. Schakel de voorbeelden uit die een weigering opleverden.",
+        "vide": "Nog geen geleerde voorbeelden: ze verschijnen zodra een opener een antwoord krijgt.",
+        "actif": "Actief",
+        "inactif": "Uitgeschakeld",
+        "desactiver": "Dit voorbeeld uitschakelen",
+        "reactiver": "Dit voorbeeld inschakelen",
+        "meta": "{angle}, {date}",
+        "sansAngle": "Onbekende invalshoek"
+      },
+      "regles": {
+        "titre": "Stijlregels",
+        "aide": "Wat de AI altijd of nooit moet doen, in enkele regels.",
+        "champ": "Jouw regels",
+        "vide": "Nog geen regels.",
+        "compteur": "{n} tekens van {max}",
+        "enregistrer": "Regels opslaan",
+        "enregistre": "Regels opgeslagen."
+      },
+      "angles": {
+        "post_reagi": "De post waarop de persoon reageerde",
+        "titre": "Hun functie",
+        "nomination": "Hun benoeming",
+        "offre_emploi": "Een vacature van hun bedrijf",
+        "entreprise": "Hun bedrijf",
+        "autre": "Een andere invalshoek"
+      },
+      "erreurs": {
+        "forbidden": "Beheerdersrecht vereist.",
+        "invalid": "Ongeldige tekst: 1 tot {max} tekens.",
+        "notFound": "Dit voorbeeld bestaat niet meer of kan niet worden bewerkt.",
+        "unknown": "Opslaan is mislukt. Probeer het opnieuw."
+      }
     }
   },
   "contacts": {
@@ -2324,6 +2422,7 @@
   "jobs": {
     "q": {
       "retentionPurge": "Wachtrij voor de bewaartermijnopruiming: wist verzamelde personen die nooit zijn gecontacteerd na afloop van de bewaartermijn.",
+      "accrocheEcrire": "Wachtrij voor AI-openingszinnen: één openingszin per inschrijving, in de toon van de operator.",
       "linkedinFichePost": "Wachtrij voor het aanvullen van postfiches: opent een post opnieuw waarvan de fiche (auteur, tekst, datum) onvolledig bleef.",
       "linkedinReleve": "Wachtrij voor het ophalen van LinkedIn-antwoorden: leest de inbox van het gekoppelde account en registreert de antwoorden van contacten.",
       "linkedinTaille": "Wachtrij voor het meten van de bedrijfsgrootte van LinkedIn-betrokkenen: bepaalt de werkgever, telt verkopers en sluit personen buiten de doelgroep uit.",

@@ -519,3 +519,17 @@ worker importent `@anthropic-ai/sdk` directement : `apps/worker/src/scorer-anthr
 **Décision prise.** Hors du périmètre de l'ajout manuel, aucun déplacement dans ce lot.
 **Impact si l'arbitrage humain diffère.** Déplacer les deux implémentations dans `packages/providers` derrière un contrat
 commun, puis les injecter dans le worker comme les autres providers.
+
+## Ouvert : Accroche IA : écarts reportés [04/12/2026, carte 500]
+
+**Rappels des écarts déjà notés ci-dessus.** Les adaptateurs Anthropic du worker (`scorer-anthropic.ts`, `sujet-post-anthropic.ts`) restent
+hors de `packages/providers` ; seule l'accroche passe par le premier adaptateur `LLMProvider` (`createAnthropicLLM`). Le seuil de relecture des premiers
+envois (`relecture_premiers_envois_defaut`, `packages/core/src/fonctions/plafonds.ts`) vaut 0 par défaut : ce lot n'y change rien.
+
+- **Garde et déductions reformulées.** La garde vérifie les faits cités, pas une déduction reformulée (« il pilote une équipe » tiré d'un titre). Choix conservateur : le filet est le passage à blanc avant activation.
+- **Mesure par angle et modèle édité.** La mesure lit le modèle COURANT de l'étape, pas le corps réellement envoyé (pas d'instantané) : un modèle édité après envoi fausse les comptes. Choix : pas d'instantané dans ce lot.
+- **Liste blanche des noms propres.** Elle se limite au nom de l'organisation : une marque ou une ville citée légitimement hors des entrées donne `guard_failed`. Choix : refuser plutôt que laisser passer un nom inventé.
+- **Fiche de post rejetée.** Elle laisse l'accroche `pending` non écrivable sans alerte ; l'action reste bloquée `post_a_relire`. Choix : ne rien dépenser pour qui ne part pas.
+- **Relâche des attentes résolues.** `relacherAttentesResolues` balaie toutes les organisations (chaque jointure porte l'organisation). Choix : un seul balayage, sans fuite entre organisations.
+- **Passage à blanc.** `jay-reach accroche essai` prend de vrais crédits Anthropic et lit la base de production par un pool en lecture seule. Choix : la seule façon de mesurer la garde sur de vrais leads.
+

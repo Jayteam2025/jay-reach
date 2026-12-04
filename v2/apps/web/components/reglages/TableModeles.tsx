@@ -109,8 +109,13 @@ function TiroirModele({
       if (res.ok) {
         onFermer();
       } else {
-        setErreur(res.error);
-        setIssues(res.issues);
+        if (res.code === 'accroche_courrier') {
+          setErreur(null);
+          setIssues([tDrawer('errorOpenerLetter')]);
+        } else {
+          setErreur(res.error);
+          setIssues(res.issues);
+        }
       }
     });
   }
@@ -198,7 +203,7 @@ function TiroirModele({
           {/* Un modèle n'est rattaché à aucune campagne : pour la nature signal on offre les variables
               de post, que l'enregistrement accepte dans toute campagne de signal. */}
           <PucesVariables
-            variables={variablesProposees(etat.nature, etat.nature === 'signal')}
+            variables={variablesProposees(etat.nature, etat.nature === 'signal', etat.canal)}
             onInserer={inserVariable}
             libelle={(nom) => tRacine(`common.variables.${nom}`)}
           />

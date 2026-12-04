@@ -98,6 +98,35 @@ describe('composeTick', () => {
     expect(r.action?.blockReason).toBe('missing_variable');
   });
 
+  it('composeTick bloque post_a_relire avant accroche_en_attente', () => {
+    const r = composeTick({ ...base, postARelire: true, accrocheEnAttente: true });
+    expect(r.action?.blockReason).toBe('post_a_relire');
+  });
+
+  it('composeTick bloque accroche_en_attente sans avancer', () => {
+    const r = composeTick({ ...base, accrocheEnAttente: true });
+    expect(r.action?.status).toBe('blocked');
+    expect(r.action?.blockReason).toBe('accroche_en_attente');
+    expect(r.nextStep).toBe(0);
+    expect(r.nextStatus).toBe('active');
+    expect(r.dispatch).toBe(false);
+  });
+
+  it('composeTick ne nomme pas accroche_ia manquante quand elle est en attente', () => {
+    const r = composeTick({ ...base, accrocheEnAttente: true, unresolvedVariables: ['accroche_ia'] });
+    expect(r.action?.blockReason).toBe('accroche_en_attente');
+  });
+
+  it('composeTick garde missing_variable pour les autres variables, même avec une accroche en attente', () => {
+    const r = composeTick({ ...base, accrocheEnAttente: true, unresolvedVariables: ['accroche_ia', 'prenom'] });
+    expect(r.action?.blockReason).toBe('missing_variable');
+  });
+
+  it('composeTick nomme accroche_ia manquante quand elle n’est pas en attente (refusée, en échec)', () => {
+    const r = composeTick({ ...base, unresolvedVariables: ['accroche_ia'] });
+    expect(r.action?.blockReason).toBe('missing_variable');
+  });
+
   it('variante de langue absente → bloqué missing_locale', () => {
     const r = composeTick({ ...base, missingLocale: true });
     expect(r.action?.blockReason).toBe('missing_locale');

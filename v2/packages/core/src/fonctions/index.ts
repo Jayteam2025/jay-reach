@@ -26,6 +26,8 @@ export * from './linkedin-sortie.js';
 export * from './linkedin-canal.js';
 export * from './linkedin-connexion.js';
 export * from './posts.js';
+export * from './accroches.js';
+export * from './ton.js';
 export type { CanalEtapeLu, CanalEtapeSequence } from './etapes-sql.js';
 export * from './ajout-manuel-source.js';
 export * from './ajout-manuel.js';

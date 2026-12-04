@@ -43,6 +43,7 @@ function ligne(overrides: Partial<DueRow> = {}): DueRow {
     post_url: null,
     post_posted_at: null,
     raw_row: null,
+    accroche_text: null,
     ...overrides,
   };
 }

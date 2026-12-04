@@ -27,6 +27,18 @@ function ligne(overrides: Partial<LigneValeursContact> = {}): LigneValeursContac
   };
 }
 
+describe('accroche_ia dans construireValeursContact', () => {
+  it('prend le texte de l’accroche written, rogné', () => {
+    expect(construireValeursContact(ligne({ accroche_text: '  Une accroche.  ' })).accroche_ia).toBe('Une accroche.');
+  });
+
+  it('reste absente sans texte (nul, vide ou non fourni)', () => {
+    expect(construireValeursContact(ligne({ accroche_text: null })).accroche_ia).toBeUndefined();
+    expect(construireValeursContact(ligne({ accroche_text: '   ' })).accroche_ia).toBeUndefined();
+    expect(construireValeursContact(ligne()).accroche_ia).toBeUndefined();
+  });
+});
+
 describe('construireValeursContact', () => {
   it('assemble les valeurs standard depuis la ligne', () => {
     const v = construireValeursContact(ligne());

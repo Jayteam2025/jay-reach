@@ -53,6 +53,8 @@ export interface LigneValeursContact {
    * repli sur une autre liste.
    */
   readonly raw_row?: Record<string, unknown> | null;
+  /** Texte de l'accroche `written` de l'inscription (table `accroches`). Absent ou nul : variable non résolue. */
+  readonly accroche_text?: string | null;
 }
 
 /**
@@ -90,6 +92,9 @@ export function construireValeursContact(
     post_auteur: row.post_author_display_name?.trim() || undefined,
     post_sujet: row.post_subject?.trim() || undefined,
     post_url: row.post_url ?? undefined,
+    // Seule une accroche `written` arrive ici (jointure de `lireValeursContact`) : en attente,
+    // refusée ou absente, la valeur reste manquante et l'envoi est retenu.
+    accroche_ia: row.accroche_text?.trim() || undefined,
   };
   // Colonnes du CSV importé : chaque clé de `raw_row` devient
   // `liste_<colonne normalisée>` (même règle que `validateTemplateVariables`,
@@ -199,7 +204,8 @@ export async function lireValeursContact(
             lp.author_display_name as post_author_display_name, lp.subject as post_subject,
             lp.url as post_url, lp.posted_at as post_posted_at,
             lst.context_note,
-            lm.raw_row
+            lm.raw_row,
+            acc.text as accroche_text
        from contacts c /* jr:valeurs_contact */
        left join accounts a on a.id = c.account_id
        left join personas p on p.id = c.persona_id
@@ -217,6 +223,11 @@ export async function lireValeursContact(
        -- nul, sans repli. Même règle que la requête du worker (message-values.ts) :
        -- l'aperçu ne doit jamais diverger de l'email réellement envoyé.
        left join list_members lm on lm.list_id = e.list_id and lm.contact_id = e.contact_id
+       -- Accroche écrite de l'inscription de CE contact dans CETTE campagne : sans campagne ($3 nul)
+       -- la jointure ne rend rien, et pending/refused/guard_failed/failed ne se résolvent jamais.
+       left join accroches acc on acc.enrollment_id = e.id and acc.contact_id = c.id
+                              and acc.campaign_id = $3::uuid and acc.organization_id = c.organization_id
+                              and acc.status = 'written'
       where c.id = $1 and c.organization_id = $2
       order by e.started_at desc nulls last
       limit 1`,

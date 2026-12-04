@@ -85,6 +85,8 @@ async function construireLibellesTiroir(
       }
     : null;
 
+  // Un envoi bloqué faute d'accroche : l'opérateur écrit le message, il n'y a rien à « envoyer tel quel ».
+  const blocageAccroche = apercu.statut === 'blocked' && apercu.retouchable;
   const premierPrenom = apercu.contactNom.split(' ')[0] ?? apercu.contactNom;
 
   // Le texte réellement ajouté à l'email est dans la langue du CONTACT, pas celle de l'opérateur.
@@ -110,7 +112,9 @@ async function construireLibellesTiroir(
       apercu.variablesManquantes.length > 0
         ? t('file.drawer.missingVariables', { liste: apercu.variablesManquantes.join(', ') })
         : null,
-    aide: t('file.drawer.hint', { n: apercu.etapePosition, prenom: premierPrenom }),
+    aide: blocageAccroche
+      ? t('file.drawer.hintOpenerBlocked')
+      : t('file.drawer.hint', { n: apercu.etapePosition, prenom: premierPrenom }),
     ecarter: t('file.actions.discard'),
     modifierLeTexte: t('file.drawer.editText'),
     envoyerTelQuel: t('file.drawer.sendAsIs'),
@@ -124,7 +128,8 @@ async function construireLibellesTiroir(
     revenirAuModele: t('file.drawer.revert'),
     texteEnregistre: t('file.drawer.saved'),
     texteModifie: t('file.textEdited'),
-    dejaTraite: STATUTS_A_RELIRE.has(etatEffectif)
+    blocageAccroche,
+    dejaTraite: STATUTS_A_RELIRE.has(etatEffectif) || blocageAccroche
       ? null
       : t('file.drawer.alreadyProcessed', { statut: t(`file.drawer.notReviewable.${etatEffectif}`) }),
   };
@@ -260,6 +265,9 @@ export default async function CampagneFileDuJourPage({
               chercherEmail: t('file.actions.findEmail'),
               postARelire: t('file.blockedPostToReview'),
               relirePost: t('file.actions.reviewPost'),
+              accrocheEnAttente: t('file.blockedOpenerPending'),
+              accrocheManquante: t('file.blockedOpenerMissing'),
+              retoucher: t('file.actions.retouch'),
               lienLinkedin: (nom: string) => t('common.linkedinProfile', { nom }),
               coutChercherEmail: t('contacts.actions.enrichCost'),
               aucunePlaceholder: '—',

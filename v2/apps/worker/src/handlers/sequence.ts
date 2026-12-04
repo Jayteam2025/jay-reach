@@ -13,8 +13,10 @@ import type { Pool } from 'pg';
 import {
   actionIdempotencyKey,
   campagneNommeUnPost,
+  etatAccrochePour,
   envoiRetenuParUnPost,
   composeTick,
+  utiliseAccroche,
   postRetientLaPersonne,
   ecrireEvenement,
   placesRestantes,
@@ -44,6 +46,7 @@ import {
   REQUETE_LIGNE_INSCRIPTION,
   construireEntreeGate,
   rendreCorpsDeLEtape,
+  resolveTemplate,
   loadSnippets,
   type DueRow,
 } from './message-values.js';
@@ -1342,6 +1345,7 @@ export async function tickDueEnrollments(pool: Pool, now: Date = new Date(), lim
     let templateId: string | null = null;
     let unresolvedVariables: string[] = [];
     let missingLocale = false;
+    let accrocheEnAttente = false;
     if (step) {
       const ch = step.channel;
       // Le canal `letter` et la politique viennent de `approbationExigeeHorsRelecture`, miroir
@@ -1399,6 +1403,16 @@ export async function tickDueEnrollments(pool: Pool, now: Date = new Date(), lim
         templateId = corps.templateId;
         messageBody = corps.texte;
         unresolvedVariables = corps.variablesManquantes;
+        accrocheEnAttente = corps.accrocheEnAttente;
+      } else if (ch === 'email' && step.template_parent_id) {
+        // L'email est rendu à l'envoi, pas ici : on ne lit que le gabarit (corps ET objet) pour savoir
+        // si l'étape attend une accroche. Même fonction que le rendu au départ.
+        const gabarit = await resolveTemplate(pool, step.template_parent_id, row.locale);
+        if (gabarit.body !== null) {
+          if (utiliseAccroche(`${gabarit.body}\n${gabarit.subject ?? gabarit.name ?? ''}`)) {
+            accrocheEnAttente = (await etatAccrochePour(pool, row.organization_id, row.id))?.statut === 'pending';
+          }
+        }
       }
     }
     const suppressed = await hasActiveSuppression(pool, row);
@@ -1506,6 +1520,7 @@ export async function tickDueEnrollments(pool: Pool, now: Date = new Date(), lim
       unresolvedVariables,
       missingLocale,
       postARelire,
+      accrocheEnAttente,
     });
 
     // Attribution de l'expéditeur (docs/04), UNIQUEMENT quand un envoi va vraiment
@@ -1562,7 +1577,7 @@ export async function tickDueEnrollments(pool: Pool, now: Date = new Date(), lim
       // `scheduled` et elle SAUTERAIT la file d'attente humaine. Ce n'est pas qu'une affaire de
       // courrier : une politique de campagne, ou les trois premiers envois d'un couple
       // gabarit+version, l'exigent aussi en email (règle non négociable #1).
-      if (a.blockReason === 'post_a_relire') payload.requiresApproval = requiresApproval;
+      if (a.blockReason === 'post_a_relire' || a.blockReason === 'accroche_en_attente') payload.requiresApproval = requiresApproval;
       const ins = await pool.query<{ id: string }>(
         `insert into actions
            (organization_id, enrollment_id, step_id, channel, status, block_reason, scheduled_for, dispatch_after, payload, idempotency_key, template_id, sender_id)

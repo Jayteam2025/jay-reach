@@ -183,7 +183,7 @@ export function TiroirEtape({ campagneId, etape, apercu, variablesListe, nature,
     startTransition(async () => {
       const res = await actionEnvoyerTest(campagneId, etape.id);
       if (res.ok) setTestMessage(t('drawer.testSent'));
-      else setErreur(res.error);
+      else setErreur(res.code === 'accroche_test' ? t('drawer.errorOpenerTest') : res.error);
     });
   }
 

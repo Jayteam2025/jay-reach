@@ -25,6 +25,7 @@ import {
   type Contexte,
 } from './traitements.js';
 import { enqueueLinkedInTours } from './producer.js';
+import { balayerAccroches } from './handlers/accroche.js';
 import { enqueueFichesPostALire } from './handlers/fiche-post.js';
 import { enqueueReleveLinkedIn } from './handlers/releve-linkedin.js';
 import { enqueueAjoutManuelLinkedIn } from './handlers/ajout-manuel-linkedin.js';
@@ -50,6 +51,8 @@ const REQUESTED_RUN_POLL_MS = Number(process.env.REQUESTED_RUN_POLL_MS ?? 10_000
  * `enqueueReleveSalesBlink` déduplique lui-même par fenêtre.
  */
 const RELEVE_SALESBLINK_POLL_MS = 60_000;
+/** Balayage des accroches IA : création des lignes manquantes, enfilage, garde de temps, relâche. */
+const ACCROCHE_BALAYAGE_POLL_MS = 5 * 60_000;
 
 /** Même raison que `RELEVE_SALESBLINK_POLL_MS` : `produire()` est trop lâche pour un `sync_interval_min` Graph par défaut de cinq minutes. */
 const RELEVE_GRAPH_POLL_MS = 60_000;
@@ -195,6 +198,17 @@ async function main(): Promise<void> {
     });
   };
   enfilerReleveGraph();
+  let balayageAccroches: NodeJS.Timeout | null = null;
+  if (!filesIgnorees.includes('accroche.ecrire')) {
+    const balayer = (): void => {
+      void balayerAccroches(pool, boss).catch(() => {
+        console.error('[accroche] balayage impossible (accroche_balayage)');
+      });
+    };
+    balayer();
+    balayageAccroches = setInterval(balayer, ACCROCHE_BALAYAGE_POLL_MS);
+    balayageAccroches.unref();
+  }
   const releveGraph = setInterval(enfilerReleveGraph, RELEVE_GRAPH_POLL_MS);
   releveGraph.unref();
 
@@ -337,6 +351,7 @@ async function main(): Promise<void> {
     clearInterval(ticker);
     clearInterval(releveSalesBlink);
     clearInterval(releveGraph);
+    if (balayageAccroches) clearInterval(balayageAccroches);
     clearInterval(purge);
     if (envoiLinkedIn) clearInterval(envoiLinkedIn);
     if (purgeConnexions) clearInterval(purgeConnexions);

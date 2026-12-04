@@ -885,3 +885,45 @@ a.jr-puce, button.jr-puce { min-height: 24px; }
 .jr-depot label.jr-bouton { cursor: pointer; flex: none; }
 .jr-depot label.jr-bouton:focus-within { outline: 2px solid var(--jr-accent); outline-offset: 2px; }
 .jr-masque { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Réglages › Ton des messages (maquette ton-des-messages.html, accroche IA tâche 10). */
+.jr-ton-aide { margin: 0 0 6px; color: var(--jr-secondaire); }
+.jr-ton-exemples { display: grid; gap: 0; }
+.jr-ton-exemple { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: start; padding: 14px 0; border-top: 1px solid var(--jr-filet); }
+.jr-ton-exemple:first-child { border-top: 0; padding-top: 4px; }
+.jr-ton-exemple p { margin: 0; font-size: 15px; line-height: 1.5; }
+.jr-ton-exemple.inactif p { color: var(--jr-secondaire); }
+.jr-ton-exemple .jr-actions { flex-wrap: nowrap; }
+.jr-ton-saisie { display: grid; gap: 8px; margin-bottom: 8px; }
+.jr-ton-saisie textarea, .jr-ton-regles textarea { width: 100%; min-height: 96px; resize: vertical; font: inherit; color: var(--jr-encre); border: 1px solid var(--jr-filet); border-radius: var(--jr-rayon-controle); padding: 10px 12px; background: var(--jr-surface); }
+.jr-ton-saisie textarea:focus-visible, .jr-ton-regles textarea:focus-visible { outline: 2px solid var(--jr-accent); outline-offset: 2px; }
+.jr-ton-pied { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; }
+.jr-ton-famille { margin: 18px 0 6px; font-size: 13.5px; font-weight: 600; }
+.jr-ton-famille:first-of-type { margin-top: 14px; }
+.jr-ton-famille small { font-weight: 400; color: var(--jr-secondaire); margin-left: 6px; }
+.jr-ton-table { table-layout: fixed; }
+.jr-ton-table th:nth-child(2), .jr-ton-table th:nth-child(3) { width: 96px; }
+.jr-ton-table th:nth-child(4) { width: 260px; padding-left: 28px; }
+.jr-ton-table td:nth-child(4) { padding-left: 28px; }
+.jr-ton-num { font-family: var(--jr-police-mono); text-align: right; white-space: nowrap; }
+.jr-table th.jr-ton-num { font-family: var(--jr-police); text-align: right; }
+.jr-ton-taux { font-family: var(--jr-police-mono); font-weight: 600; color: var(--jr-encre); }
+.jr-ton-seuil { color: var(--jr-secondaire); font-size: var(--jr-petit); white-space: nowrap; }
+.jr-ton-barre { display: inline-block; vertical-align: middle; width: 64px; height: 4px; border-radius: 999px; background: var(--jr-filet); margin-right: 8px; position: relative; overflow: hidden; }
+.jr-ton-barre i { position: absolute; inset: 0 auto 0 0; background: var(--jr-secondaire); border-radius: 999px; }
+.jr-ton-limite { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--jr-filet); color: var(--jr-secondaire); font-size: var(--jr-petit); }
+.jr-ton-appris { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 16px; align-items: center; padding: 12px 0; border-top: 1px solid var(--jr-filet); }
+.jr-ton-appris:first-child { border-top: 0; padding-top: 4px; }
+.jr-ton-appris p { margin: 0; }
+.jr-ton-appris .jr-ton-meta { color: var(--jr-secondaire); font-size: var(--jr-petit); margin-top: 3px; }
+.jr-ton-appris.inactif p { color: var(--jr-secondaire); }
+.jr-interrupteur:focus-visible, .jr-bouton:focus-visible { outline: 2px solid var(--jr-accent); outline-offset: 2px; }
+.jr-ton-regles-texte { margin: 0; white-space: pre-wrap; }
+.jr-ton-erreur { margin: 0; color: var(--jr-erreur); font-size: var(--jr-petit); }
+/* Les onglets de Réglages restent visibles au défilement, sur toutes les pages de Réglages. */
+@media (min-width: 901px) {
+  .jr-nav-reglages { position: sticky; top: 16px; align-self: start; }
+}
+@media (max-width: 900px) {
+  .jr-ton-exemple, .jr-ton-appris { grid-template-columns: minmax(0, 1fr); }
+}

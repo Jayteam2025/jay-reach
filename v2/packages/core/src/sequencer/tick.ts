@@ -58,6 +58,13 @@ export interface ComposeTickInput {
    * là enverrait l'opérateur chercher ce qui ne manque pas.
    */
   readonly postARelire?: boolean;
+  /**
+   * Le message utilise `{{accroche_ia}}` et l'accroche de l'inscription n'est pas encore écrite
+   * (`pending`) → action bloquée `accroche_en_attente`. Elle n'est pas « manquante » : elle arrive, et
+   * son écriture relâche l'action. `accroche_ia` est donc RETIRÉE des variables non résolues ici ;
+   * une accroche refusée ou en échec, elle, reste nommée par `missing_variable`.
+   */
+  readonly accrocheEnAttente?: boolean;
 }
 
 export interface EmittedAction {
@@ -138,7 +145,10 @@ export function composeTick(input: ComposeTickInput): ComposeTickResult {
 
   // Variable(s) non résolue(s) → bloqué, en attente de complétion du contact.
   // Jamais d'envoi avec un champ vide (CLAUDE.md #2).
-  if (input.unresolvedVariables && input.unresolvedVariables.length > 0) {
+  const manquantes = input.accrocheEnAttente
+    ? (input.unresolvedVariables ?? []).filter((v) => v !== 'accroche_ia')
+    : (input.unresolvedVariables ?? []);
+  if (manquantes.length > 0) {
     return {
       action: { ...base, status: 'blocked', blockReason: 'missing_variable' },
       nextStatus: 'active',
@@ -154,6 +164,18 @@ export function composeTick(input: ComposeTickInput): ComposeTickResult {
   if (input.postARelire) {
     return {
       action: { ...base, status: 'blocked', blockReason: 'post_a_relire' },
+      nextStatus: 'active',
+      nextStep: currentStep,
+      nextActionAtMs: null,
+      stopReason: null,
+      dispatch: false,
+    };
+  }
+
+  // L'accroche arrive : après le post, car relire un post est un geste humain qui débloque l'écriture.
+  if (input.accrocheEnAttente) {
+    return {
+      action: { ...base, status: 'blocked', blockReason: 'accroche_en_attente' },
       nextStatus: 'active',
       nextStep: currentStep,
       nextActionAtMs: null,

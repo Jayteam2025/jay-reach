@@ -28,6 +28,12 @@ Le système connaît les variables disponibles selon la nature de la campagne :
 | `{{signal_date}}` `{{signal_mois}}` `{{signal_titre}}` `{{signal_zone}}` | oui | **non** |
 | `{{contexte}}` | non | oui |
 | `{{persona_angle}}` | oui | oui |
+| `{{accroche_ia}}` | oui | oui |
+
+`{{accroche_ia}}` est une phrase écrite par l'IA pour chaque inscription (corps ou objet), jamais pour un courrier : l'enregistrement
+d'un modèle de courrier qui l'utilise est refusé. Elle n'a **aucune valeur de repli** : une accroche refusée ne laisse jamais un texte
+littéral à sa place, l'envoi se bloque et se retouche en File du jour. L'envoi de test d'une étape qui l'utilise est refusé (elle est
+écrite pour chaque personne) ; l'aperçu montre seulement où elle s'insère.
 
 Enregistrer un message contenant une variable indisponible est **refusé**, avec un message explicite : « `{{signal_date}}` n'existe pas pour une campagne alimentée par une liste. »
 
