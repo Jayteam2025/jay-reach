@@ -679,7 +679,8 @@ export async function apercuEnvoi(ctx: Contexte, entree: unknown): Promise<Aperc
             a.body_override, a.body_override_version, a.body_frozen_at, a.payload ->> 'messageBody' as message_body,
             a.block_reason,
             exists (select 1 from accroches ac where ac.enrollment_id = a.enrollment_id and ac.organization_id = a.organization_id
-                      and ac.status in ('refused', 'guard_failed', 'failed')) as accroche_sans_texte,
+                      and ac.status in ('refused', 'guard_failed', 'failed'))
+                       and not coalesce((a.payload ->> 'objetManquant')::boolean, false) as accroche_sans_texte,
             exists (select 1 from linkedin_action_queue q where q.action_id = a.id and q.organization_id = a.organization_id
                       and (q.status in ('processing','sent') or (q.status = 'failed' and q.error_code = 'resultat_indetermine'))) as file_prise
        from actions a /* jr:apercu_lire */

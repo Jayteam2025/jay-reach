@@ -1331,7 +1331,8 @@ async function lireEnvoisDuJour(
               -- Une accroche IA sans texte (refusée, garde, échec) : seule cause d'un missing_variable retouchable (peutRetoucher).
               exists (select 1 from accroches ac /* jr:file_du_jour_accroche */
                        where ac.enrollment_id = a.enrollment_id and ac.organization_id = a.organization_id
-                         and ac.status in ('refused', 'guard_failed', 'failed')) as accroche_sans_texte,
+                         and ac.status in ('refused', 'guard_failed', 'failed'))
+                       and not coalesce((a.payload ->> 'objetManquant')::boolean, false) as accroche_sans_texte,
               -- Le blocage missing_variable nomme l'accroche : l'écran le dit, au lieu du code brut.
               coalesce(a.payload -> 'missingVariables' ? 'accroche_ia', false) as accroche_manquante,
               c.first_name, c.last_name, c.linkedin_url, c.job_title, c.source_signal_id as signal_id,

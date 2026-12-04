@@ -55,7 +55,9 @@ Une campagne dont aucune étape n'utilise la variable ne lit ni n'écrit rien. L
 - `refused`, `guard_failed`, `failed` : la variable reste vide, l'action se bloque `missing_variable` avec `accroche_ia` nommée et
   apparaît en File du jour, où l'opérateur retouche le message : « Retoucher » ouvre le tiroir, la retouche pose `body_override` ET
   passe l'action en `pending_approval`, et « Enregistrer et envoyer » l'approuve par `approuverEnvoi`, comme toute approbation. Seul
-  ce cas ouvre la retouche à une action bloquée : un prénom manquant, ou un motif autre que `missing_variable`, reste non retouchable.
+  ce cas ouvre la retouche à une action bloquée : un motif autre que `missing_variable`, ou une variable manquante dans l'OBJET
+  (le blocage pose `objetManquant: true` : la retouche ne change que le corps, le départ rebloquerait), reste non retouchable ; une
+  variable `{{accroche_ia}}` refusée dans le seul corps reste retouchable.
   L'envoi d'une action portant `body_override` ne re-résout pas les variables. `accroche_ia` est dans `NO_FALLBACK_VARIABLES` : aucun
   repli littéral.
 

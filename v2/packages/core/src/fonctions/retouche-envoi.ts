@@ -100,6 +100,7 @@ export const SQL_RETOUCHER_ACCROCHE_ABSENTE = `update actions a /* jr:retoucher_
    and a.channel in ('email', 'linkedin_message')
    and a.status = 'blocked' and a.block_reason = 'missing_variable'
    and a.dispatched_at is null
+   and not coalesce((a.payload ->> 'objetManquant')::boolean, false)  -- l'objet manque : la retouche ne le corrige pas
    and a.body_override_version = $5                      -- version vue par le tiroir (deux opérateurs)
    and exists (select 1 from enrollments e
                 where e.id = a.enrollment_id and e.organization_id = a.organization_id and e.status = 'active')
@@ -134,7 +135,8 @@ async function lireEtat(ctx: Contexte, actionId: string): Promise<LigneEtat | un
     `select a.status, a.block_reason, a.channel, a.body_frozen_at, a.body_override_version,
             exists (select 1 from accroches ac
                      where ac.enrollment_id = a.enrollment_id and ac.organization_id = a.organization_id
-                       and ac.status in ('refused', 'guard_failed', 'failed')) as accroche_sans_texte,
+                       and ac.status in ('refused', 'guard_failed', 'failed'))
+                       and not coalesce((a.payload ->> 'objetManquant')::boolean, false) as accroche_sans_texte,
             exists (select 1 from linkedin_action_queue q
                      where q.action_id = a.id and q.organization_id = a.organization_id
                        and (q.status in ('processing','sent') or (q.status = 'failed' and q.error_code = 'resultat_indetermine'))) as file_prise

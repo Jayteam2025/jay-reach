@@ -543,7 +543,8 @@ export async function envoyerEmailSalesBlink(
   if (missingObjet.length > 0) {
     // Même motif que pour LinkedIn et le courrier (`sequence.ts`) : jamais un
     // `{{champ}}` littéral envoyé (CLAUDE.md #2). L'objet n'est jamais retouchable : il bloque toujours.
-    await bloquerAction(pool, actionId, 'missing_variable', { missingVariables: manquantes });
+    // `objetManquant` exclut l'action de la retouche (elle ne change que le corps, le départ rebloquerait en boucle).
+    await bloquerAction(pool, actionId, 'missing_variable', { missingVariables: manquantes, objetManquant: true });
     console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s)`);
     return;
   }
@@ -559,7 +560,7 @@ export async function envoyerEmailSalesBlink(
       const bloquee = await pool.query(SQL_BLOQUER_CORPS_SANS_RETOUCHE, [
         actionId,
         job.organizationId,
-        JSON.stringify({ missingVariables: manquantes }),
+        JSON.stringify({ missingVariables: manquantes, objetManquant: false }),
       ]);
       if (bloquee.rows.length > 0) {
         console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s)`);
@@ -585,7 +586,7 @@ export async function envoyerEmailSalesBlink(
         await pool.query(SQL_BLOQUER_CORPS_GELE_SANS_RETOUCHE, [
           actionId,
           job.organizationId,
-          JSON.stringify({ missingVariables: manquantes }),
+          JSON.stringify({ missingVariables: manquantes, objetManquant: false }),
         ]);
         console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s), corps déjà gelé sans retouche`);
         return;
@@ -728,7 +729,7 @@ export async function envoyerEmailSalesBlink(
         `update actions set status = 'blocked', block_reason = 'missing_variable',
                 payload = coalesce(payload, '{}'::jsonb) || $3::jsonb
           where id = $1 and organization_id = $2 and status in ('scheduled', 'approved')`,
-        [actionId, job.organizationId, JSON.stringify({ missingVariables: manquantes })],
+        [actionId, job.organizationId, JSON.stringify({ missingVariables: manquantes, objetManquant: false })],
       );
       await rendreCredit();
       console.warn(`[email-salesblink] action ${actionId} bloquée : variable(s) manquante(s) après gel (retouche retirée)`);
