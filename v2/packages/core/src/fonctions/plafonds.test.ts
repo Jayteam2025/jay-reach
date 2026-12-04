@@ -390,6 +390,17 @@ describe('schemaEcrireReglage', () => {
     expect(schemaEcrireReglage.safeParse({ cle: 'scoring_par_jour', valeur: 10 }).success).toBe(true);
   });
 
+  it('ton_regles : texte de 2000 caractères au plus, chaîne vide permise, nombre refusé', () => {
+    expect(schemaEcrireReglage.safeParse({ cle: 'ton_regles', valeur: '' }).success).toBe(true);
+    expect(schemaEcrireReglage.safeParse({ cle: 'ton_regles', valeur: 'x'.repeat(2000) }).success).toBe(true);
+    expect(schemaEcrireReglage.safeParse({ cle: 'ton_regles', valeur: 'x'.repeat(2001) }).success).toBe(false);
+    expect(schemaEcrireReglage.safeParse({ cle: 'ton_regles', valeur: 5 }).success).toBe(false);
+  });
+
+  it('refuse toujours une chaîne vide pour la clé texte fuseau', () => {
+    expect(schemaEcrireReglage.safeParse({ cle: 'fuseau', valeur: '' }).success).toBe(false);
+  });
+
   it('accepte une chaîne pour la clé texte (fuseau)', () => {
     expect(schemaEcrireReglage.safeParse({ cle: 'fuseau', valeur: 'Europe/Paris' }).success).toBe(true);
   });

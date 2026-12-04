@@ -7,6 +7,8 @@
  */
 import type { Executeur } from '../executeur.js';
 import { sqlEtatApresDeblocage } from '../sequencer/approbation.js';
+import type { Angle, Famille } from '../accroche/types.js';
+import type { CompteAngle } from '../accroche/apprentissage.js';
 
 /** Statuts réels de la colonne `accroches.status`. */
 export type StatutAccroche = 'pending' | 'written' | 'refused' | 'guard_failed' | 'failed';
@@ -111,4 +113,116 @@ export async function relacherAttentesResolues(ex: Executeur): Promise<number> {
         and acc.status <> 'pending'`,
   );
   return res.rowCount ?? 0;
+}
+
+/**
+ * Les inscriptions COMPTÉES, une ligne par accroche : une inscription compte dès qu'une action dont
+ * le modèle (corps ou objet, toute langue de l'étape) utilise `{{accroche_ia}}` est partie
+ * (`dispatched_at` non nul) SANS `body_override` (un message retouché à la main ne mesure plus
+ * l'accroche) et que l'accroche est `written`. `premier_depart` borne les réponses : une réponse
+ * antérieure n'est pas celle de ce message. Même tolérance aux espaces que `utiliseAccroche`.
+ * Paramètre `$1` : l'organisation.
+ */
+const SQL_ACCROCHES_COMPTEES = `
+  select acc.id as accroche_id, acc.famille, acc.angle, acc.text, p.enrollment_id,
+         exists (
+           select 1
+             from actions a2
+             join outcomes o on o.action_id = a2.id
+            where a2.enrollment_id = p.enrollment_id
+              and a2.organization_id = $1
+              and o.type = 'replied'
+              and o.occurred_at > p.premier_depart
+         ) as repondu
+    from (
+      select a.enrollment_id, min(a.dispatched_at) as premier_depart
+        from actions a
+        join sequence_steps s on s.id = a.step_id
+       where a.organization_id = $1
+         and a.dispatched_at is not null
+         and a.body_override is null
+         and exists (
+           select 1
+             from message_templates t
+            where t.organization_id = $1
+              and (t.id = s.template_parent_id or t.parent_id = s.template_parent_id)
+              and (t.body ~* '\\{\\{\\s*accroche_ia\\s*(\\|[^}]*)?\\}\\}'
+                   or coalesce(t.subject, '') ~* '\\{\\{\\s*accroche_ia\\s*(\\|[^}]*)?\\}\\}')
+         )
+       group by a.enrollment_id
+    ) p
+    join accroches acc on acc.enrollment_id = p.enrollment_id
+                      and acc.organization_id = $1
+                      and acc.status = 'written'
+                      and acc.famille is not null
+                      and acc.angle is not null`;
+
+/**
+ * Envois et réponses par famille et par angle, pour l'apprentissage du choix de l'angle et pour
+ * l'écran « Ton des messages ». Une inscription distincte compte une fois ; les accroches
+ * d'exploration comptent comme les autres.
+ */
+export async function lireComptesAngles(ex: Executeur, organisationId: string): Promise<CompteAngle[]> {
+  const res = await ex.query<{ famille: Famille; angle: Angle; envois: number; reponses: number }>(
+    `select c.famille, c.angle, count(*)::int as envois, (count(*) filter (where c.repondu))::int as reponses
+       from (${SQL_ACCROCHES_COMPTEES}) c /* jr:comptes_angles */
+      group by c.famille, c.angle
+      order by c.famille, c.angle`,
+    [organisationId],
+  );
+  return res.rows.map((r) => ({ famille: r.famille, angle: r.angle, envois: r.envois, reponses: r.reponses }));
+}
+
+/**
+ * Fait de chaque accroche comptée qui a obtenu une réponse un exemple appris. `accroche_id` est
+ * unique : rejouer ne crée rien de plus. Un texte vide ou plus long que la colonne (1000) est écarté
+ * plutôt que de faire échouer tout le lot. Rend le nombre d'exemples créés.
+ */
+export async function apprendreExemples(ex: Executeur, organisationId: string): Promise<number> {
+  const res = await ex.query(
+    `insert into ton_exemples (organization_id, body, origin, accroche_id) /* jr:apprendre_exemples */
+     select $1, btrim(c.text), 'learned', c.accroche_id
+       from (${SQL_ACCROCHES_COMPTEES}) c
+      where c.repondu
+        and btrim(coalesce(c.text, '')) <> ''
+        and char_length(btrim(c.text)) <= 1000
+     on conflict (accroche_id) do nothing`,
+    [organisationId],
+  );
+  return res.rowCount ?? 0;
+}
+
+/** Les exemples qui nourrissent la consigne du modèle : ceux de l'opérateur et ceux appris dans la famille. */
+export interface ExemplesPourConsigne {
+  /** Corps des exemples de l'opérateur actifs, du plus ancien au plus récent (toutes familles). */
+  operateur: string[];
+  /** Exemples appris actifs de cette famille, du plus récent au plus ancien. */
+  appris: { body: string; angle: Angle; famille: Famille }[];
+}
+
+export async function lireExemplesPourConsigne(
+  ex: Executeur,
+  organisationId: string,
+  famille: Famille,
+): Promise<ExemplesPourConsigne> {
+  const [operateur, appris] = await Promise.all([
+    ex.query<{ body: string }>(
+      `select body from ton_exemples /* jr:exemples_operateur */
+        where organization_id = $1 and origin = 'operator' and active
+        order by created_at asc, id asc`,
+      [organisationId],
+    ),
+    ex.query<{ body: string; angle: Angle; famille: Famille }>(
+      `select e.body, acc.angle, acc.famille from ton_exemples e /* jr:exemples_appris */
+         join accroches acc on acc.id = e.accroche_id and acc.organization_id = e.organization_id
+        where e.organization_id = $1 and e.origin = 'learned' and e.active
+          and acc.famille = $2 and acc.angle is not null
+        order by e.created_at desc, e.id desc`,
+      [organisationId, famille],
+    ),
+  ]);
+  return {
+    operateur: operateur.rows.map((r) => r.body),
+    appris: appris.rows.map((r) => ({ body: r.body, angle: r.angle, famille: r.famille })),
+  };
 }

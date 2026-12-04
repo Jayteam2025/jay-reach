@@ -50,6 +50,10 @@ export type ClePlafond =
   | 'relecture_premiers_envois_defaut'
   | 'fuseau';
 
+/** Clé de `organization_settings` qui porte les règles de style de l'opérateur (écran « Ton des messages »). */
+export const CLE_TON_REGLES = 'ton_regles';
+export const TON_REGLES_MAX = 2000;
+
 const CLE_PLAFOND_VALUES = [
   'scoring_par_jour',
   'enrichissements_par_jour',
@@ -363,10 +367,30 @@ const ATTENTE_ACCEPTATION_MAX_JOURS = 90;
  */
 export const schemaEcrireReglage = z
   .object({
-    cle: z.enum(CLE_PLAFOND_VALUES),
-    valeur: z.union([z.number().int().min(0), z.string().min(1)]),
+    cle: z.enum([...CLE_PLAFOND_VALUES, CLE_TON_REGLES]),
+    valeur: z.union([z.number().int().min(0), z.string()]),
   })
   .superRefine((entree, ctx) => {
+    // Les règles de style de l'opérateur ne sont pas un plafond : un texte (la chaîne vide veut dire
+    // « aucune règle »), 2000 caractères au plus.
+    if (entree.cle === CLE_TON_REGLES) {
+      if (typeof entree.valeur !== 'string' || entree.valeur.length > TON_REGLES_MAX) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['valeur'],
+          message: `Les règles de ton attendent un texte de ${TON_REGLES_MAX} caractères au plus.`,
+        });
+      }
+      return;
+    }
+    if (entree.valeur === '') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['valeur'],
+        message: `La clé « ${entree.cle} » attend une chaîne non vide, pas une chaîne vide.`,
+      });
+      return;
+    }
     const attendu = TYPE_ATTENDU_PAR_CLE[entree.cle];
     if (typeof entree.valeur !== attendu) {
       ctx.addIssue({
