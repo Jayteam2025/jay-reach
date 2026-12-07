@@ -71,6 +71,7 @@ describe('actionVoirExempleAccroche', () => {
     const demande = vi.mocked(ecrireExempleAccroche).mock.calls[0]?.[1];
     expect(demande?.organisationId).toBe(ORG);
     expect(demande?.campagneId).toBe(CAMPAGNE);
+    expect(demande?.locale).toBe('fr');
   });
 
   it('une exception du worker rend le code erreur sans son message', async () => {

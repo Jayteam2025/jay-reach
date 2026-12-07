@@ -54,14 +54,17 @@ const DEMANDE: DemandeExemple = {
   canal: 'email',
   corps: 'Bonjour {{prenom}}\n\n{{accroche_ia}}\n\nBonne journée.',
   sujet: null,
+  locale: null,
   exclure: [],
 };
 
 function montage(opts: { textes?: string[]; credit?: boolean; candidat?: CandidatExemple | null; cle?: boolean } = {}) {
   const textes = [...(opts.textes ?? [BONNE])];
   const requetes: string[] = [];
-  const complete = vi.fn(async (req: { user: string }) => {
+  const systemes: string[] = [];
+  const complete = vi.fn(async (req: { user: string; system: string }) => {
     requetes.push(req.user);
+    systemes.push(req.system);
     return { text: textes.shift() ?? BONNE, usage: { input_tokens: 1, output_tokens: 1 } };
   });
   const base: LecturesAccroche = {
@@ -85,7 +88,7 @@ function montage(opts: { textes?: string[]; credit?: boolean; candidat?: Candida
       manquantes: [],
     })),
   };
-  return { d, base, complete, requetes };
+  return { d, base, complete, requetes, systemes };
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -98,6 +101,21 @@ describe('ecrireExempleAccroche', () => {
     expect(requetes[0]).toContain('Bonne journée.');
     expect(requetes[0]).not.toContain('corps de la campagne de la personne');
     expect(base.lireEtapes).not.toHaveBeenCalled();
+  });
+
+  it("écrit dans la langue de l'étape, pas dans celle du contact", async () => {
+    const { d, base, systemes } = montage();
+    base.lireContexte = vi.fn(async () => ({ ...CONTEXTE, locale: 'en' }));
+    await ecrireExempleAccroche(d, { ...DEMANDE, locale: 'fr' });
+    expect(systemes[0]).toContain('Langue de la phrase : français.');
+    expect(systemes[0]).not.toContain('Langue de la phrase : English.');
+  });
+
+  it("sans langue d'étape, garde celle du contact", async () => {
+    const { d, base, systemes } = montage();
+    base.lireContexte = vi.fn(async () => ({ ...CONTEXTE, locale: 'en' }));
+    await ecrireExempleAccroche(d, DEMANDE);
+    expect(systemes[0]).toContain('Langue de la phrase : English.');
   });
 
   it('prend une seule unité de crédit même avec deux appels au modèle', async () => {

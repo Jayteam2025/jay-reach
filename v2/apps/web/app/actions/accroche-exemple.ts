@@ -39,20 +39,21 @@ export async function actionVoirExempleAccroche(campagneId: string, input: unkno
     exiger(ctx, 'admin');
     const entree = schemaExemple.safeParse(input);
     if (!entree.success || !z.string().uuid().safeParse(campagneId).success) return { ok: false, code: 'entree' };
-    await lireCampagnePourEtape(ctx, campagneId);
+    const campagne = await lireCampagnePourEtape(ctx, campagneId);
     const resultat = await ecrireExempleAccroche(dependancesExempleReelles(getPool(), process.env.ENCRYPTION_KEY), {
       organisationId: ctx.organisationId,
       campagneId,
       canal: entree.data.canal,
       corps: entree.data.corps,
       sujet: entree.data.sujet,
+      locale: campagne.locale,
       exclure: entree.data.exclure,
     });
     return { ok: true, resultat };
   } catch (err) {
     if (err instanceof ForbiddenError) return { ok: false, code: 'droits' };
     if (err instanceof ErreurIntrouvable) return { ok: false, code: 'introuvable' };
-    console.error('[accroche-exemple] action_failed');
+    console.error(`[accroche-exemple] action_failed ${err instanceof Error ? err.name : typeof err}`);
     return { ok: false, code: 'erreur' };
   }
 }

@@ -39,6 +39,8 @@ export interface DemandeExemple {
   readonly corps: string;
   /** Objet de l'email en cours d'édition ; nul hors email. */
   readonly sujet: string | null;
+  /** Langue de l'étape (celle de l'organisation) ; nulle : la langue du contact. */
+  readonly locale: string | null;
   /** Inscriptions déjà montrées (« Un autre »). */
   readonly exclure: readonly string[];
 }
@@ -82,6 +84,11 @@ export interface DependancesExemple {
 
 const ID = z.string().uuid();
 
+/** La classe de l'erreur seulement : son message peut porter une clé ou une URL en `?api_key=`. */
+function nomErreur(err: unknown): string {
+  return err instanceof Error ? err.name : typeof err;
+}
+
 export async function ecrireExempleAccroche(d: DependancesExemple, demande: DemandeExemple): Promise<ResultatExemple> {
   const org = demande.organisationId;
   // L'écran valide déjà ses entrées ; ici, tout ce qui n'est pas un uuid est écarté (`$n::uuid[]` lèverait sinon).
@@ -102,7 +109,11 @@ export async function ecrireExempleAccroche(d: DependancesExemple, demande: Dema
     lireComptes: d.base.lireComptes,
     lireExemples: d.base.lireExemples,
     alea: d.base.alea,
-    lireContexte: (o, id) => d.base.lireContexte(o, id),
+    // Le canal ET la langue de l'étape : la langue du contact n'est pas celle du texte qu'on édite.
+    lireContexte: async (o, id) => {
+      const ctx = await d.base.lireContexte(o, id);
+      return ctx && demande.locale !== null ? { ...ctx, locale: demande.locale } : ctx;
+    },
     modelePour: (o) => d.base.modelePour(o),
     // Une seule prise, mémorisée : le second appel du modèle (JSON invalide) ne reprend rien.
     prendreCredit: async (o) => {
@@ -128,8 +139,8 @@ export async function ecrireExempleAccroche(d: DependancesExemple, demande: Dema
   let issue: IssueEcriture;
   try {
     issue = await traiterEcritureAccroche(deps, { organisationId: org, accrocheId: personne.enrollmentId });
-  } catch {
-    console.error(`[accroche-exemple] ${JSON.stringify({ etat: 'indisponible', organisationId: org })}`);
+  } catch (err) {
+    console.error(`[accroche-exemple] ${JSON.stringify({ etat: 'indisponible', organisationId: org, erreur: nomErreur(err) })}`);
     return { etat: 'indisponible' };
   }
   // Le crédit refusé est testé AVANT l'issue : `traiterEcritureAccroche` rend alors `reportee`.
@@ -147,8 +158,8 @@ export async function ecrireExempleAccroche(d: DependancesExemple, demande: Dema
   let rendu: Awaited<ReturnType<DependancesExemple['rendre']>>;
   try {
     rendu = await d.rendre(org, personne.enrollmentId, demande.corps, demande.sujet, accroche);
-  } catch {
-    console.error(`[accroche-exemple] ${JSON.stringify({ etat: 'indisponible', organisationId: org })}`);
+  } catch (err) {
+    console.error(`[accroche-exemple] ${JSON.stringify({ etat: 'indisponible', organisationId: org, erreur: nomErreur(err) })}`);
     return { etat: 'indisponible' };
   }
   return {
