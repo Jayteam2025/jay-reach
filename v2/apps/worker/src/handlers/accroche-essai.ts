@@ -1,5 +1,5 @@
 /**
- * Passage à blanc des accroches : `jay-reach accroche essai --organisation <uuid> [--campagne <uuid>] [--nombre <1..50>]`.
+ * Passage à blanc des accroches : `jay-reach accroche essai --organisation <uuid> [--campagne <uuid>] [--nombre <1..50>] [--corps <texte>]`.
  *
  * Écrit les accroches de N inscriptions écrivables pour les relire. Passe par `traiterEcritureAccroche` avec les
  * VRAIES lectures, le vrai modèle et le vrai crédit Anthropic, mais les six dépendances d'écriture sont remplacées
@@ -12,21 +12,30 @@
  * un module qu'il importe ne doivent importer (le bundle du worker l'inlinerait).
  */
 import { z } from 'zod';
-import { analyserSortie, type Angle, type ContexteEcriture, type EtapeAvecAccroche, type Famille } from '@jay-reach/core';
+import { analyserSortie, utiliseAccroche, type Angle, type ContexteEcriture, type EtapeAvecAccroche, type Famille } from '@jay-reach/core';
 import { traiterEcritureAccroche, type DependancesAccroche, type IssueEcriture } from './accroche.js';
 
 export const NOMBRE_ESSAI_DEFAUT = 20;
 export const NOMBRE_ESSAI_MAX = 50;
 
-export const USAGE_ACCROCHE = 'Usage : jay-reach accroche essai --organisation <uuid> [--campagne <uuid>] [--nombre <1..50, défaut 20>]';
+export const CORPS_ESSAI_MAX = 5000;
+
+export const USAGE_ACCROCHE =
+  'Usage : jay-reach accroche essai --organisation <uuid> [--campagne <uuid>] [--nombre <1..50, défaut 20>] [--corps "<texte contenant {{accroche_ia}}>" (avec --campagne : remplace le corps de l\'étape de référence, sans rien écrire)]';
 
 const schemaArguments = z
   .object({
     organisation: z.string().uuid(),
     campagne: z.string().uuid().optional(),
     nombre: z.coerce.number().int().min(1).max(NOMBRE_ESSAI_MAX).default(NOMBRE_ESSAI_DEFAUT),
+    corps: z
+      .string()
+      .max(CORPS_ESSAI_MAX)
+      .refine(utiliseAccroche, { message: 'doit contenir {{accroche_ia}}' })
+      .optional(),
   })
-  .strict();
+  .strict()
+  .refine((a) => a.corps === undefined || a.campagne !== undefined, { message: '--corps exige --campagne', path: ['corps'] });
 export type ArgumentsEssai = z.infer<typeof schemaArguments>;
 
 /** Les écritures de `DependancesAccroche`, que l'essai remplace toutes par des collecteurs. */
@@ -77,6 +86,8 @@ export interface LigneEssai {
   phrase: string | null;
   explored: boolean;
   verdict: string;
+  /** Jetons du modèle pour ce lead (somme des appels) ; `null` si aucun appel. */
+  jetons: { entree: number; sortie: number } | null;
 }
 
 function verdictDe(issue: IssueEcriture): string {
@@ -91,17 +102,26 @@ async function essayer(
   organisationId: string,
   cible: { enrollmentId: string; contactId: string },
   avecCampagne: boolean,
-): Promise<{ ligne: LigneEssai; issue: IssueEcriture; creditRefuse: boolean }> {
+  corps: string | undefined,
+): Promise<{ ligne: LigneEssai; issue: IssueEcriture; creditRefuse: boolean; modeleVu: string | null }> {
   const collecte: Collecte = { angle: null, phrase: null, explored: false, statut: null, motif: null };
   let derniereReponse: string | null = null;
   let creditRefuse = false;
+  let modeleVu: string | null = null;
+  let jetons: { entree: number; sortie: number } | null = null;
   const deps: DependancesAccroche = {
     // Campagne désignée sans la variable dans aucun modèle : la première étape à message sert de modèle (plafond 280).
     lireEtapes: async (org, campagneId, locale) => {
-      const etapes = await d.base.lireEtapes(org, campagneId, locale);
-      if (etapes.length > 0 || !avecCampagne) return etapes;
-      const premiere = await d.lirePremiereEtape(org, campagneId, locale);
-      return premiere ? [premiere] : [];
+      const lues = await d.base.lireEtapes(org, campagneId, locale);
+      let etapes = lues;
+      if (lues.length === 0 && avecCampagne) {
+        const premiere = await d.lirePremiereEtape(org, campagneId, locale);
+        etapes = premiere ? [premiere] : [];
+      }
+      if (corps === undefined) return etapes;
+      // `--corps` : l'étape de référence garde position et canal, son corps est remplacé EN MÉMOIRE (rien n'est écrit).
+      const reference = etapes.find((e) => e.dansLeCorps) ?? etapes[0];
+      return etapes.map((e) => (e === reference ? { position: e.position, canal: e.canal, corps, dansLeCorps: true } : e));
     },
     longueurSansAccroche: d.base.longueurSansAccroche,
     lireRegles: d.base.lireRegles,
@@ -113,11 +133,16 @@ async function essayer(
     modelePour: async (org) => {
       const modele = await d.base.modelePour(org);
       if (!modele) return null;
+      modeleVu = modele.modele;
       return {
         modele: modele.modele,
         complete: async (req) => {
           const reponse = await modele.complete(req);
           derniereReponse = reponse.text;
+          jetons = {
+            entree: (jetons?.entree ?? 0) + reponse.usage.input_tokens,
+            sortie: (jetons?.sortie ?? 0) + reponse.usage.output_tokens,
+          };
           return reponse;
         },
       };
@@ -153,7 +178,8 @@ async function essayer(
   return {
     issue,
     creditRefuse,
-    ligne: { contact_id: cible.contactId, angle: collecte.angle, phrase: collecte.phrase, explored: collecte.explored, verdict: verdictDe(issue) },
+    modeleVu,
+    ligne: { contact_id: cible.contactId, angle: collecte.angle, phrase: collecte.phrase, explored: collecte.explored, verdict: verdictDe(issue), jetons },
   };
 }
 
@@ -168,13 +194,19 @@ export async function executerCommande(argv: readonly string[], d: DependancesEs
     d.ecrire(`${args.erreur}\n${USAGE_ACCROCHE}`);
     return 2;
   }
-  const { organisation, nombre, campagne } = args.valeur;
+  const { organisation, nombre, campagne, corps } = args.valeur;
   const cibles = await d.lireInscriptions(organisation, nombre, campagne);
   let arret: string | null = null;
   const bilan = { total: 0, written: 0, refused: 0, guard_failed: 0, failed: 0, reportees: 0 };
   let creditAtteint = false;
+  let jetonsEntree = 0;
+  let jetonsSortie = 0;
+  let modele: string | null = null;
   for (const cible of cibles) {
-    const { ligne, issue, creditRefuse } = await essayer(d, organisation, cible, campagne !== undefined);
+    const { ligne, issue, creditRefuse, modeleVu } = await essayer(d, organisation, cible, campagne !== undefined, corps);
+    jetonsEntree += ligne.jetons?.entree ?? 0;
+    jetonsSortie += ligne.jetons?.sortie ?? 0;
+    modele = modeleVu ?? modele;
     bilan.total += 1;
     if (issue.etat === 'reportee') bilan.reportees += 1;
     else if (issue.etat === 'terminee') bilan[issue.statut] += 1;
@@ -196,6 +228,6 @@ export async function executerCommande(argv: readonly string[], d: DependancesEs
     }
   }
   const evalues = bilan.total - bilan.reportees;
-  d.ecrire(JSON.stringify({ ...bilan, taux_guard_failed: evalues === 0 ? 0 : bilan.guard_failed / evalues, credit_atteint: creditAtteint, arret }));
+  d.ecrire(JSON.stringify({ ...bilan, taux_guard_failed: evalues === 0 ? 0 : bilan.guard_failed / evalues, credit_atteint: creditAtteint, arret, jetons_entree: jetonsEntree, jetons_sortie: jetonsSortie, modele }));
   return 0;
 }
