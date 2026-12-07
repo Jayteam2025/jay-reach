@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { VariablesDeListe } from './TiroirEtape';
+import { VariablesDeListe, type EtapeAModifier } from './TiroirEtape';
 
 const LIBELLES = {
   listVariables: 'Colonnes de la liste importée',
@@ -80,5 +80,51 @@ describe('TiroirEtape : variables proposées', () => {
   it('campagne de signal avec une source de post : les quatre variables du post', async () => {
     const html = await rendre('signal', true);
     for (const v of ['post_auteur', 'post_sujet', 'post_url', 'post_date']) expect(html).toContain(`{{${v}}}`);
+  });
+});
+
+// « Voir un exemple » : le bloc suit le texte en cours, et n'existe pas sans accroche ni pour une invitation.
+describe('TiroirEtape : exemple d’accroche', () => {
+  async function rendre(canal: EtapeAModifier['canal'], corps: string): Promise<string> {
+    vi.resetModules();
+    vi.doMock('next-intl', () => ({ useTranslations: () => (cle: string) => cle }));
+    vi.doMock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+    vi.doMock('../../app/actions/step-message', () => ({
+      actionEnregistrerEtape: vi.fn(),
+      actionEnvoyerTest: vi.fn(),
+      actionSupprimerEtape: vi.fn(),
+    }));
+    vi.doMock('../../app/actions/accroche-exemple', () => ({ actionVoirExempleAccroche: vi.fn() }));
+    const { TiroirEtape } = await import('./TiroirEtape');
+    const etape: EtapeAModifier = {
+      id: 'etape-1',
+      position: 1,
+      titre: 'Premier message',
+      canal,
+      sujet: '',
+      corps,
+      delaiHeures: 0,
+      passes: 0,
+      repondusTotal: 0,
+    };
+    return renderToStaticMarkup(
+      <TiroirEtape campagneId="camp-1" etape={etape} apercu={null} variablesListe={[]} nature="signal" aSourceDePost />,
+    );
+  }
+
+  it('message LinkedIn avec {{accroche_ia}} : le bloc est là', async () => {
+    expect(await rendre('linkedin_message', 'Bonjour {{prenom}},\n{{accroche_ia}}')).toContain('data-testid="exemple-accroche"');
+  });
+
+  it('email avec {{ accroche_ia }} espacée : le bloc est là', async () => {
+    expect(await rendre('email', '{{ accroche_ia }}\nSuite')).toContain('data-testid="exemple-accroche"');
+  });
+
+  it('sans la variable : pas de bloc', async () => {
+    expect(await rendre('linkedin_message', 'Bonjour {{prenom}}')).not.toContain('exemple-accroche');
+  });
+
+  it('invitation : pas de bloc, même si un corps ancien contient la variable', async () => {
+    expect(await rendre('linkedin_invite', '{{accroche_ia}}')).not.toContain('exemple-accroche');
   });
 });

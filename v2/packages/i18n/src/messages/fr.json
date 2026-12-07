@@ -1037,6 +1037,31 @@
         "courrier": "Courrier",
         "appel": "Appel",
         "etape": "Étape"
+      },
+      "example": {
+        "title": "Exemple sur un vrai contact",
+        "caption": "écrit avec le texte ci-dessus, rien n’est enregistré ni envoyé",
+        "see": "Voir un exemple",
+        "again": "Réécrire l’exemple",
+        "another": "Un autre contact",
+        "writing": "Écriture de l’exemple…",
+        "someone": "Une personne",
+        "whoTitleCompany": "{nom}, {titre} chez {entreprise}",
+        "whoTitle": "{nom}, {titre}",
+        "whoCompany": "{nom}, chez {entreprise}",
+        "fromThisCampaign": "contact de cette campagne",
+        "fromCampaign": "contact de la campagne « {campagne} »",
+        "writtenFor": "Écrit pour {qui}, {origine}.",
+        "angle": "Angle choisi : {angle}.",
+        "length": "{longueur} caractères sur {limite}.",
+        "stale": "Le texte a changé depuis cet exemple : réécrivez-le pour voir la nouvelle version.",
+        "noOpener": "Pas d’accroche pour {qui} :",
+        "tryAnother": "Essayez un autre contact.",
+        "capReached": "Le plafond d’exemples du jour est atteint. Il se règle dans Réglages, Limites.",
+        "noKey": "Ajoutez une clé Anthropic dans Réglages, Fournisseurs pour écrire des accroches.",
+        "noContact": "Aucun contact pour écrire un exemple : il en faut au moins un dans une campagne.",
+        "noMoreContact": "Plus d’autre contact à essayer.",
+        "unavailable": "L’exemple n’a pas pu être écrit. Réessayez dans un instant."
       }
     },
     "activite": {
@@ -1421,6 +1446,7 @@
         "scoring": "Scorings (Anthropic)",
         "enrichissement": "Enrichissements demandés (FullEnrich)",
         "accroches": "Accroches écrites (Anthropic)",
+        "exemplesAccroche": "Exemples d’accroche (Anthropic)",
         "envois": "Envois",
         "aide": "Les compteurs se remettent à zéro à minuit, heure de l'organisation ({fuseau}), envois compris. Un plafond atteint met la tâche en attente jusqu'au lendemain, rien n'est perdu.",
         "valeur": "{etat, select, pause {{utilise} · plafond à 0 (en pause)} sansLimite {{utilise} · aucune limite réglée} other {{utilise} / {plafond}}}"
@@ -1463,6 +1489,10 @@
         "accrochesParJour": {
           "nom": "Accroches par jour",
           "description": "appels au modèle pour écrire les accroches, à part de la notation"
+        },
+        "exemplesAccrocheParJour": {
+          "nom": "Exemples d’accroche par jour",
+          "description": "exemples écrits depuis l’éditeur d’étape, à part des vraies accroches"
         },
         "linkedinPostsParJour": {
           "nom": "Posts LinkedIn par jour",

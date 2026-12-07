@@ -931,3 +931,10 @@ a.jr-puce, button.jr-puce { min-height: 24px; }
 @media (max-width: 900px) {
   .jr-ton-exemple, .jr-ton-appris { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Exemple d'accroche IA dans le tiroir d'étape : l'accroche est repérable dans le message sans le recolorer. */
+.jr-exemple-accroche { display: flex; flex-direction: column; gap: 10px; }
+.jr-exemple-accroche h4 { margin-bottom: 0; flex-direction: column; align-items: flex-start; gap: 2px; }
+.jr-exemple-accroche .jr-aide { margin: 0; }
+.jr-exemple-accroche .jr-message { margin: 0; }
+.jr-accroche-exemple { background: var(--jr-accent-doux); color: inherit; border-radius: 3px; padding: 0 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }

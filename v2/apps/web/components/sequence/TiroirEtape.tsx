@@ -3,10 +3,11 @@
 import { useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { variablesProposees, type CampaignNature, type CanalEtape } from '@jay-reach/core';
+import { utiliseAccroche, variablesProposees, type CampaignNature, type CanalEtape } from '@jay-reach/core';
 import { Bouton, Champ, Puce, Tiroir, TuileLogo } from '../ui';
 import { actionEnregistrerEtape, actionEnvoyerTest, actionSupprimerEtape } from '../../app/actions/step-message';
 import { ApercuMessage } from './ApercuMessage';
+import { ExempleAccroche } from './ExempleAccroche';
 import { PucesVariables } from '../messages/PucesVariables';
 
 /** Valeur du select, ramenée au type : tout ce qui n'est pas un canal connu retombe sur l'email. */
@@ -315,6 +316,10 @@ export function TiroirEtape({ campagneId, etape, apercu, variablesListe, nature,
             onInserer={inserVariable}
             libelles={{ listVariables: t('drawer.listVariables'), listVariablesEmpty: t('drawer.listVariablesEmpty') }}
           />
+          {/* L'accroche est écrite pour chaque personne : seul un exemple sur un vrai contact montre ce qu'elle donne. */}
+          {utiliseAccroche(corps) && (
+            <ExempleAccroche campagneId={campagneId} canal={canal} corps={corps} sujet={sujet} />
+          )}
         </div>
         )}
 
