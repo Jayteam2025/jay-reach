@@ -35,6 +35,7 @@ export type ClePlafond =
   | 'scoring_par_jour'
   | 'enrichissements_par_jour'
   | 'accroches_par_jour'
+  | 'exemples_accroche_par_jour'
   | 'linkedin_posts_par_jour'
   | 'linkedin_requetes_par_heure'
   | 'linkedin_personnes_par_passage'
@@ -59,6 +60,7 @@ const CLE_PLAFOND_VALUES = [
   'scoring_par_jour',
   'enrichissements_par_jour',
   'accroches_par_jour',
+  'exemples_accroche_par_jour',
   'linkedin_posts_par_jour',
   'linkedin_requetes_par_heure',
   'linkedin_personnes_par_passage',
@@ -82,6 +84,8 @@ export const CLES_REGLAGES: readonly { cle: ClePlafond; defaut: number | string;
   // Les accroches IA ont leur propre crédit du jour (`anthropic_accroche`), distinct de celui de la notation :
   // elles partageaient `scoring_par_jour`, que le scoring épuise déjà chaque jour. Aucun repli historique.
   { cle: 'accroches_par_jour', defaut: 50, env: 'ACCROCHE_DAILY_CAP' },
+  // « Voir un exemple » : un crédit à part (`anthropic_accroche_exemple`), pour qu'essayer un texte ne mange pas les accroches réelles.
+  { cle: 'exemples_accroche_par_jour', defaut: 30, env: 'ACCROCHE_EXAMPLE_DAILY_CAP' },
   { cle: 'linkedin_posts_par_jour', defaut: 3, env: 'LINKEDIN_POSTS_DAILY_CAP' },
   { cle: 'linkedin_requetes_par_heure', defaut: 60, env: 'LINKEDIN_REQUESTS_HOURLY_CAP' },
   // 100 : trois posts par jour (plafond ci-dessus) font 300 personnes, soit exactement le plafond
@@ -754,7 +758,7 @@ export async function lirePlafondEnvois(ctx: Contexte): Promise<number | null> {
 export async function lireConsommationDuJour(
   ctx: Contexte,
   reglages?: Awaited<ReturnType<typeof lireReglages>>,
-): Promise<{ scoring: Jauge; enrichissement: Jauge; accroches: Jauge; envois: JaugeEnvois }> {
+): Promise<{ scoring: Jauge; enrichissement: Jauge; accroches: Jauge; exemplesAccroche: Jauge; envois: JaugeEnvois }> {
   const reglagesResolus = reglages ?? (await lireReglages(ctx));
   const fuseau = String(reglagesResolus.fuseau);
   // Même clé de jour que le worker (`app.consume_provider_credit`, appelé avec
@@ -783,6 +787,12 @@ export async function lireConsommationDuJour(
       where organization_id = $1 and provider_id = 'anthropic_accroche' and usage_date = $2::date`,
     [ctx.organisationId, jour],
   );
+  const exemplesAccrocheRes = await ctx.ex.query<{ n: number }>(
+    `select coalesce(used, 0)::int as n /* exemples_accroche_today */
+       from provider_daily_usage
+      where organization_id = $1 and provider_id = 'anthropic_accroche_exemple' and usage_date = $2::date`,
+    [ctx.organisationId, jour],
+  );
   // Même fragment que le menu (`lireResumeCoquille`, `aujourdhui.ts`) : sans
   // définition partagée, les deux écrans ont déjà affiché deux nombres
   // différents pour « envois du jour ».
@@ -800,6 +810,7 @@ export async function lireConsommationDuJour(
     // `plafondEnrichissementDuJour(ctx)`, sans le relire.
     enrichissement: { utilise: enrichRes.rows[0]?.n ?? 0, plafond: Number(reglagesResolus.enrichissements_par_jour) },
     accroches: { utilise: accrochesRes.rows[0]?.n ?? 0, plafond: Number(reglagesResolus.accroches_par_jour) },
+    exemplesAccroche: { utilise: exemplesAccrocheRes.rows[0]?.n ?? 0, plafond: Number(reglagesResolus.exemples_accroche_par_jour) },
     envois: { utilise: envoisUtiliseRes.rows[0]?.n ?? 0, plafond: await lirePlafondEnvois(ctx) },
   };
 }

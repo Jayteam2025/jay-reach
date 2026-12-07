@@ -429,6 +429,72 @@ export async function lireInscriptionsPourEssai(
   return res.rows.map((r) => ({ enrollmentId: r.enrollment_id, contactId: r.contact_id }));
 }
 
+/** La personne choisie pour « Voir un exemple » : de quoi l'afficher, jamais le nom de famille entier. */
+export interface CandidatExemple {
+  readonly enrollmentId: string;
+  readonly prenom: string | null;
+  /** Première lettre de `last_name`, majuscule. */
+  readonly initialeNom: string | null;
+  readonly titre: string | null;
+  readonly entreprise: string | null;
+  readonly campagneNom: string;
+  readonly memeCampagne: boolean;
+}
+
+interface LigneCandidat {
+  enrollment_id: string;
+  first_name: string | null;
+  initiale_nom: string | null;
+  job_title: string | null;
+  company_name: string | null;
+  campaign_name: string;
+}
+
+/**
+ * Une personne réelle pour l'exemple d'accroche : écrivable (même prédicat que l'écriture, campagne non archivée),
+ * hors `exclure`, tirée au hasard parmi les 50 inscriptions les plus récentes. D'abord la campagne éditée ; si elle
+ * n'en offre aucune, les autres campagnes de l'organisation. Lecture seule, toujours filtrée par organisation.
+ */
+export async function lireCandidatExemple(
+  ex: Executeur,
+  organisationId: string,
+  campagneId: string,
+  exclure: readonly string[],
+  alea: () => number,
+): Promise<CandidatExemple | null> {
+  const lire = async (memeCampagne: boolean): Promise<CandidatExemple | null> => {
+    const res = await ex.query<LigneCandidat>(
+      `select acc.enrollment_id, c.first_name, upper(left(c.last_name, 1)) as initiale_nom,
+              c.job_title, a.name as company_name, camp.name as campaign_name /* jr:accroche_exemple_candidat */
+         from (select e.id as enrollment_id, e.organization_id, e.contact_id, e.campaign_id, e.started_at
+                 from enrollments e
+                where e.organization_id = $1
+                  and not (e.id = any($2::uuid[]))
+                  and e.campaign_id ${memeCampagne ? '=' : '<>'} $3::uuid) acc
+         join campaigns camp on camp.id = acc.campaign_id and camp.organization_id = acc.organization_id
+         join contacts c on c.id = acc.contact_id and c.organization_id = acc.organization_id
+         left join accounts a on a.id = c.account_id and a.organization_id = acc.organization_id
+        where ${sqlEcrivable('acc', { campagneNonArchivee: true })}
+        order by acc.started_at desc, acc.enrollment_id
+        limit 50`,
+      [organisationId, [...exclure], campagneId],
+    );
+    if (res.rows.length === 0) return null;
+    const r = res.rows[Math.min(res.rows.length - 1, Math.floor(alea() * res.rows.length))];
+    if (!r) return null;
+    return {
+      enrollmentId: r.enrollment_id,
+      prenom: r.first_name,
+      initialeNom: r.initiale_nom || null,
+      titre: r.job_title,
+      entreprise: r.company_name,
+      campagneNom: r.campaign_name,
+      memeCampagne,
+    };
+  };
+  return (await lire(true)) ?? (await lire(false));
+}
+
 /**
  * Passage à blanc d'une campagne dont aucune étape n'utilise encore la variable : la première étape à message (email,
  * message ou invitation LinkedIn), variante de la langue du contact, sert de modèle. `dansLeCorps` reste faux : le
