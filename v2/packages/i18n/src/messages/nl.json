@@ -968,7 +968,7 @@
         "delayHours": "{n, plural, one {# uur later} other {# uur later}}",
         "endTitle": "Einde van de sequentie",
         "endText": "{n, plural, one {# contact heeft de sequentie doorlopen zonder te reageren en blijft} other {# contacten hebben de sequentie doorlopen zonder te reageren en blijven}} in de campagne: ze worden niet opnieuw gecontacteerd.",
-        "orderLocked": "De volgorde ligt vast zodra er een contact is ingeschreven."
+        "orderLocked": "De volgorde ligt vast zodra de campagne is gestart."
       },
       "card": {
         "step": "Stap {n}",

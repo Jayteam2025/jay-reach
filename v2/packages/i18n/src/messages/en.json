@@ -968,7 +968,7 @@
         "delayHours": "{n, plural, one {# hour after} other {# hours after}}",
         "endTitle": "End of sequence",
         "endText": "{n, plural, one {# contact went through without replying and remains} other {# contacts went through without replying and remain}} in the campaign: they aren't recontacted.",
-        "orderLocked": "The order is locked once a contact is enrolled."
+        "orderLocked": "The order is locked once the campaign has started."
       },
       "card": {
         "step": "Step {n}",
