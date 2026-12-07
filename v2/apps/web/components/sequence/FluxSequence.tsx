@@ -42,6 +42,11 @@ export function FluxSequence({ campagneId, vue }: FluxSequenceProps) {
           ))}
         </div>
       )}
+      {vue.ordreFige && vue.etapes.length > 1 && (
+        <div className="jr-avertissement">
+          <p>{t('flow.orderLocked')}</p>
+        </div>
+      )}
       {vue.listeSource ? (
         // Campagne à liste (point 2, issue #120 ; revue F5, constat bloquant 1) : même texte
         // que la carte Sources de la vue d'ensemble, jamais « 0 source alimente cette
@@ -91,7 +96,13 @@ export function FluxSequence({ campagneId, vue }: FluxSequenceProps) {
               <span className="jr-delai">{delaiLibelle(t, etape.delaiHeures)}</span>
             </div>
           )}
-          <CarteEtape campagneId={campagneId} etape={etape} />
+          <CarteEtape
+            campagneId={campagneId}
+            etape={etape}
+            index={index}
+            total={vue.etapes.length}
+            ordreFige={vue.ordreFige}
+          />
         </Fragment>
       ))}
 

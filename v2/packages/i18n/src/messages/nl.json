@@ -967,7 +967,8 @@
         "delayDays": "{n, plural, one {# dag later} other {# dagen later}}",
         "delayHours": "{n, plural, one {# uur later} other {# uur later}}",
         "endTitle": "Einde van de sequentie",
-        "endText": "{n, plural, one {# contact heeft de sequentie doorlopen zonder te reageren en blijft} other {# contacten hebben de sequentie doorlopen zonder te reageren en blijven}} in de campagne: ze worden niet opnieuw gecontacteerd."
+        "endText": "{n, plural, one {# contact heeft de sequentie doorlopen zonder te reageren en blijft} other {# contacten hebben de sequentie doorlopen zonder te reageren en blijven}} in de campagne: ze worden niet opnieuw gecontacteerd.",
+        "orderLocked": "De volgorde ligt vast zodra er een contact is ingeschreven."
       },
       "card": {
         "step": "Stap {n}",
@@ -979,7 +980,9 @@
         "channelLinkedinInvite": "LinkedIn-uitnodiging",
         "channelLinkedinMessage": "LinkedIn-bericht",
         "inviteSansNote": "Uitnodiging om te connecteren, zonder notitie.",
-        "salesblinkNotice": "De SalesBlink-sequentie wordt aangemaakt bij de eerste verzending."
+        "salesblinkNotice": "De SalesBlink-sequentie wordt aangemaakt bij de eerste verzending.",
+        "moveUp": "Stap omhoog",
+        "moveDown": "Stap omlaag"
       },
       "preview": {
         "missing": "{n, plural, one {Variabele zonder waarde: {liste}.} other {Variabelen zonder waarde: {liste}.}} De verzending blijft geblokkeerd tot ze zijn ingevuld."
