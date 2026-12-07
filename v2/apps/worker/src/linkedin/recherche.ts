@@ -44,6 +44,29 @@ export interface PersonneTrouvee {
   readonly intitule: string;
 }
 
+export const MSG_RECHERCHE_SANS_REPONSE =
+  'La recherche LinkedIn n’a pas répondu : la source est mise en pause par précaution. Réactivez-la depuis l’écran Sources.';
+/** Code de l'`ErreurCollecte` rendue quand le navigateur ne répond plus : le handler met la source en pause. */
+export const RECHERCHE_SANS_REPONSE = 'RechercheSansReponse';
+
+/**
+ * Un appel au navigateur resté sans réponse (Puppeteer abandonne après son `protocolTimeout`
+ * avec une `ProtocolError`, ou une `TimeoutError` à la navigation) devient une erreur à nous.
+ * Le nom seul est comparé : pas d'import de puppeteer ici. Elle n'engage pas le compte : rien
+ * n'est revenu de LinkedIn, donc rien à compter pour le disjoncteur, qui bloquerait la session
+ * et imposerait une reconnexion. Toute autre erreur repart telle quelle.
+ */
+async function ouSansReponse<T>(appel: () => Promise<T>): Promise<T> {
+  try {
+    return await appel();
+  } catch (err) {
+    if (err instanceof Error && (err.name === 'ProtocolError' || err.name === 'TimeoutError')) {
+      throw new ErreurCollecte(MSG_RECHERCHE_SANS_REPONSE, RECHERCHE_SANS_REPONSE, false);
+    }
+    throw err;
+  }
+}
+
 /** Au-delà, LinkedIn ne sert plus de résultats nouveaux : garde-fou, pas une cible. */
 export const PAGES_MAX_RECHERCHE = 10;
 
@@ -138,7 +161,7 @@ export async function chercherPersonnes(
     if (page > 1) await pause(delai);
     await surRequete();
 
-    const rep = await pilote.requete(urlRecherche(motsCles, page));
+    const rep = await ouSansReponse(() => pilote.requete(urlRecherche(motsCles, page)));
     if (rep.statut < 200 || rep.statut >= 300) {
       const friction = frictionDuStatut(rep.statut);
       // `post_introuvable` est exclu À DESSEIN : son message dit « Page ou post introuvable,
@@ -187,6 +210,6 @@ export async function arriverSurLaRecherche(
   surRequete: () => Promise<void>,
 ): Promise<Exclude<ArretCollecte, 'fini' | 'plafond'> | null> {
   await surRequete();
-  await pilote.aller(urlRecherche(motsCles, 1));
+  await ouSansReponse(() => pilote.aller(urlRecherche(motsCles, 1)));
   return frictionDeLUrl(await pilote.url()) ?? null;
 }

@@ -26,6 +26,12 @@
 //  11. collecte-linkedin.ts, `lireContactsARelire` : ordonner par `c.id` seul — 94b rougit.
 //  12. collecte-linkedin.ts : ne plus appeler `marquerContactVerifie` pour un profil illisible —
 //      94b ou 96 rougit (la rotation reste collée sur le profil fermé).
+//  13. recherche.ts, `ouSansReponse` : ne plus convertir ProtocolError/TimeoutError (rendre l'erreur
+//      brute) — les contrôles 120 à 123 rougissent (verdict vrai, message « Collecte interrompue »,
+//      et trois passages d'affilée bloquent la session).
+//  14. collecte-linkedin.ts : retirer l'appel à `mettreLaSourceEnPause` — le contrôle 120 rougit
+//      (la source reste active).
+//  15. collecte-linkedin.ts : poser `engageLeCompte` à vrai dans `ouSansReponse` — 122 et 123 rougissent.
 import pg from 'pg';
 import {
   DUREE_VERROU_COLLECTE_MS,
@@ -1812,13 +1818,62 @@ async function changementDePoste() {
   check('99. sans contact lisible, le passage est à vide, le dit, et ne lit rien', passageVide.status === 'success' && passageVide.error === MSG.aucun_a_relire && pilVide.requetes.length === 0, JSON.stringify(passageVide));
 }
 
+/**
+ * Une recherche par mots-clés restée sans réponse (ProtocolError de Puppeteer après son délai) met
+ * la SOURCE en pause : elle ne compte pas pour le disjoncteur, qui bloquerait la session du compte.
+ */
+async function rechercheSansReponse() {
+  console.log('\n17. une recherche mots-clés sans réponse met la source en pause');
+  const m = await monde();
+  const { id: src } = await creerSource(m.ctx, {
+    campagneId: m.campagne,
+    providerId: 'linkedin_keywords',
+    nom: 'Mots-clés',
+    config: { sujets: ['crm', 'erp'], personaId: m.persona },
+  });
+  const autre = await sourceDePost(m, POST.replace('0001/', '0002/'));
+  const erreurNommee = (nom) => Object.assign(new Error('Runtime.callFunctionOn timed out'), { name: nom });
+  const passages = [];
+  for (let i = 0; i < 3; i += 1) {
+    const r = await startSourceRun(pool, src);
+    const { p, requetes } = pilote({
+      reponse: () => {
+        throw erreurNommee('ProtocolError');
+      },
+    });
+    await traiterCollecteLinkedIn(deps({ p }), { organizationId: m.org, sourceId: src, sourceRunId: r }).catch(() => undefined);
+    passages.push({ passage: await lirePassage(r), requetes: requetes.length });
+  }
+  const actif = (id) => q(`select is_active from sources where id = $1`, [id]).then((x) => x.rows[0].is_active);
+  const [{ passage: un, requetes: n1 }] = passages;
+  check('120. la source est désactivée', (await actif(src)) === false);
+  check('120b. et une autre source de l’organisation reste active', (await actif(autre)) === true);
+  check('121. le passage est clos en erreur avec le message de pause',
+    un.status === 'error' && un.error === 'La recherche LinkedIn n’a pas répondu : la source est mise en pause par précaution. Réactivez-la depuis l’écran Sources.', `${un.status} ${un.error}`);
+  check('122. il ne porte aucun verdict sur le compte', passages.every((x) => x.passage.verdict_linkedin === false), JSON.stringify(passages.map((x) => x.passage.verdict_linkedin)));
+  check('122b. un seul essai par passage : le second sujet n’est pas tenté', n1 === 1, String(n1));
+  const s = await lireSessionLinkedIn(m.ctx);
+  check('123. trois passages sans réponse d’affilée ne bloquent PAS la session', s.etat === 'active', `${s.etat}/${s.motif}`);
+
+  // Une erreur quelconque garde son comportement : elle porte un verdict.
+  const r4 = await startSourceRun(pool, src);
+  const g = pilote({
+    reponse: () => {
+      throw new Error('réseau');
+    },
+  });
+  await traiterCollecteLinkedIn(deps({ p: g.p }), { organizationId: m.org, sourceId: src, sourceRunId: r4 }).catch(() => undefined);
+  const p4 = await lirePassage(r4);
+  check('124. une erreur quelconque porte toujours un verdict', p4.verdict_linkedin === true && /Collecte interrompue/.test(p4.error ?? ''), `${p4.verdict_linkedin} ${p4.error}`);
+}
+
 async function main() {
   await jouer(nominal, profilIncomplet, plafondHoraire, plafondPosts, frictions, gardes, disjoncteur, producteur,
     memeTour, disjoncteurRefusLocaux, disjoncteurReleveSortie, fusionDesObjets, profondeur,
     fusionEntreReponses, navigateurInjoignable, postIntrouvableNeDisjonctePas,
     disjoncteurBorneParLaReconnexion, panneDeBaseApresLeTrafic, sortieInattendueNeDisjonctePas,
     messagesDesPannesDeLecture, ecranEtBilan, oppositionDeuxGraphies, repriseDuJob, memoireDesPosts, sourceConcurrent, lancementSansCollecteur, tourLinkedInAutomatique, interrupteurCollecteAuto,
-    changementDePoste);
+    changementDePoste, rechercheSansReponse);
   console.log(`\n[linkedin-collecte] ${failures === 0 ? 'TOUT VERT' : `${failures} ÉCHEC(S)`}`);
   await pool.end();
   process.exit(failures === 0 ? 0 : 1);

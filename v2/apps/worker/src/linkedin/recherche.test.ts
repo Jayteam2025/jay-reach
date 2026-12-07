@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ErreurCollecte } from './engageurs.js';
 import type { Pilote } from './navigateur.js';
-import { chercherPersonnes, extrairePersonnes, urlRecherche } from './recherche.js';
+import { arriverSurLaRecherche, chercherPersonnes, extrairePersonnes, MSG_RECHERCHE_SANS_REPONSE, urlRecherche } from './recherche.js';
 
 /** Pilote complet, dérivé du type réel : toute méthode non fournie lève au lieu de rendre `undefined`. */
 function pilote(partiel: Partial<Pilote>): Pilote {
@@ -229,5 +229,49 @@ describe('chercherPersonnes', () => {
     const o = { ...options(50, 10), pause };
     await chercherPersonnes(pages([[['ada-lemercier', 'Ada']], [['bruno-valtier', 'Bruno']], []]), 'x', o);
     expect(pause).toHaveBeenCalledTimes(2); // avant la page 2 et la page 3, pas avant la 1
+  });
+});
+
+describe('un appel au navigateur resté sans réponse', () => {
+  const nomme = (nom: string) => Object.assign(new Error('délai dépassé'), { name: nom });
+  const options = {
+    dejaVus: new Set<string>(),
+    personnesMax: 10,
+    requetesRestantes: () => 10,
+    surRequete: async () => undefined,
+    pause: async () => undefined,
+  };
+
+  for (const nom of ['ProtocolError', 'TimeoutError']) {
+    it(`${nom} sur la requête devient une ErreurCollecte qui n'engage pas le compte`, async () => {
+      const p = pilote({
+        requete: async () => {
+          throw nomme(nom);
+        },
+      });
+      const err = await chercherPersonnes(p, 'crm', options).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ErreurCollecte);
+      expect(err).toMatchObject({ name: 'RechercheSansReponse', message: MSG_RECHERCHE_SANS_REPONSE, engageLeCompte: false });
+    });
+
+    it(`${nom} à la navigation d'arrivée est converti de même`, async () => {
+      const p = pilote({
+        aller: async () => {
+          throw nomme(nom);
+        },
+      });
+      const err = await arriverSurLaRecherche(p, 'crm', async () => undefined).catch((e: unknown) => e);
+      expect(err).toMatchObject({ name: 'RechercheSansReponse', engageLeCompte: false });
+    });
+  }
+
+  it('une erreur quelconque n’est pas convertie', async () => {
+    const origine = new Error('réseau');
+    const p = pilote({
+      requete: async () => {
+        throw origine;
+      },
+    });
+    await expect(chercherPersonnes(p, 'crm', options)).rejects.toBe(origine);
   });
 });
