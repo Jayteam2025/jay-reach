@@ -51,15 +51,17 @@ const CANAUX_AFFICHES = CANAUX_ETAPE_AFFICHES;
 
 /**
  * Critère UNIQUE de « ordre figé » (lu par `lireSequence`, appliqué par `deplacerEtape`) : la campagne est
- * `active`, OU une de ses inscriptions porte au moins une action réelle (`idempotency_key` hors `test:%`, tout
- * statut d'action). Brouillon ou pause sans action réelle : réordonnable, même avec des inscrits, car le worker
- * ne crée ni n'expédie d'action que pour une campagne `active` (personne n'est déplacé). Le statut `active` est
- * dans le critère pour fermer la course avec le tick du worker, qui peut créer une action à tout instant ; le
- * passage à `active` (`lancerCampagne`) est un UPDATE de la ligne `campaigns`, sérialisé avec le FOR UPDATE de
- * `deplacerEtape`. `$1` = l'id de la campagne.
+ * `active`, OU elle a déjà été lancée une fois (`activated_at`, posé par `lancerCampagne` et jamais effacé), OU une
+ * de ses inscriptions porte au moins une action réelle (`idempotency_key` hors `test:%`, tout statut d'action).
+ * Brouillon jamais lancé : réordonnable même avec des inscrits, car le worker ne crée ni n'expédie d'action que
+ * pour une campagne `active` (personne n'est déplacé). Le lancement est un UPDATE de la ligne `campaigns`,
+ * sérialisé avec le FOR UPDATE de `deplacerEtape`. `activated_at` ferme la course d'une campagne lancée puis mise
+ * en pause avant sa première action : un tick qui l'a lue `active` juste avant la pause peut encore créer une
+ * action APRÈS un réordonnancement, avec une étape choisie selon l'ancien ordre. `status = 'active'` reste pour
+ * une campagne active sans `activated_at`. `$1` = l'id de la campagne.
  */
 const SQL_ORDRE_FIGE = `(
-  exists (select 1 from campaigns c where c.id = $1 and c.status = 'active')
+  exists (select 1 from campaigns c where c.id = $1 and (c.status = 'active' or c.activated_at is not null))
   or exists (
     select 1 from actions a join enrollments en on en.id = a.enrollment_id
      where en.campaign_id = $1 and a.idempotency_key not like 'test:%'
@@ -119,8 +121,8 @@ export interface VueSequence {
    */
   readonly listeSource: ListeSourceResume | null;
   /**
-   * L'ordre des étapes ne bouge plus : la campagne est active ou a déjà une action réelle (hors envoi de
-   * test). Le worker repère l'étape d'une personne par son rang, réordonner décalerait les contacts en cours.
+   * L'ordre des étapes ne bouge plus : la campagne est active, a déjà été lancée ou a une action réelle
+   * (hors envoi de test). Le worker repère l'étape d'une personne par son rang, réordonner décalerait les contacts en cours.
    */
   readonly ordreFige: boolean;
 }
@@ -715,7 +717,7 @@ export const schemaDeplacerEtape = z.object({
  * Monte ou descend une étape en l'échangeant avec sa voisine (par rang : les `position` peuvent avoir des
  * trous). Seul l'échange de `position` voyage : délai, canal et message restent attachés à leur étape.
  *
- * Refus porté ICI, pas seulement par l'écran : dès que la campagne est active ou a une action réelle, le
+ * Refus porté ICI, pas seulement par l'écran : dès que la campagne est active, a été lancée ou a une action réelle, le
  * worker repère l'étape d'une personne par son rang (`order by position offset current_step`), donc
  * réordonner déplacerait les contacts en cours (voir `SQL_ORDRE_FIGE`). Le verrou de la campagne sérialise deux déplacements entre eux ; ce qui ferme la course avec
  * les producteurs d'inscriptions (import CSV, ajout de liste, envoi de test, tick du worker), qui ne prennent pas

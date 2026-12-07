@@ -12,6 +12,7 @@
 //   9. sequence.ts, SQL_ORDRE_FIGE : retirer la branche « action réelle » — 4, 4b, 4d, 8b, 8c et 10a rougissent.
 //  10. sequence.ts, SQL_ORDRE_FIGE : ajouter une branche « une inscription existe » — 4e, 4f, 10d et 10e (inscrit sans action) rougissent.
 //  11. sequence.ts, SQL_ORDRE_FIGE : remplacer `a.idempotency_key not like` par `like` — 8, 8a, 4, 4b, 4d et 10a rougissent.
+//  12. sequence.ts, SQL_ORDRE_FIGE : retirer `or c.activated_at is not null` — 10f et 10g rougissent.
 //   7. sequence.ts, deplacerEtape : retirer le filtre de canal des voisines — 9 rougit.
 //   5. sequence.ts, lireSequence : `ordreFige` toujours false — 4d, 8c, 10a et 10b rougissent.
 import pg from 'pg';
@@ -168,6 +169,12 @@ async function statutDeCampagne() {
   await q(`update campaigns set status = 'active' where id = $1`, [m3.campagne]);
   check('10b active sans inscription ni action : ErreurConflit', await echoue(() => deplacerEtape(m3.ctx, { campagneId: m3.campagne, etapeId: a3, sens: 'bas' }), ErreurConflit));
   check('10c ... ordreFige true, ordre inchangé', (await lireSequence(m3.ctx, { campagneId: m3.campagne })).ordreFige === true && ordre(await lire(m3.campagne)) === '24,48');
+  const m4 = await monde();
+  const [a4] = await sequence(m4.campagne, [[1, 'email', 24], [3, 'email', 48]]);
+  await q(`update campaigns set status = 'paused', activated_at = now() where id = $1`, [m4.campagne]);
+  await inscrire(m4);
+  check('10f lancée puis en pause, sans action réelle : ErreurConflit', await echoue(() => deplacerEtape(m4.ctx, { campagneId: m4.campagne, etapeId: a4, sens: 'bas' }), ErreurConflit));
+  check('10g ... ordreFige true, ordre inchangé', (await lireSequence(m4.ctx, { campagneId: m4.campagne })).ordreFige === true && ordre(await lire(m4.campagne)) === '24,48');
 }
 
 async function voisineCanalCache() {
