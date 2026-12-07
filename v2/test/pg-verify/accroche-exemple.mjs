@@ -131,6 +131,7 @@ const demande = (m, extra = {}) => ({
   canal: 'email',
   corps: 'Bonjour {{prenom}},\n\n{{accroche_ia}}\n\nBonne journée.',
   sujet: 'Une question, {{prenom}}',
+  locale: null,
   exclure: [],
   ...extra,
 });
