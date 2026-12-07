@@ -50,17 +50,20 @@ import { echeanceEtapeSuivante } from '../sequencer/scheduling.js';
 const CANAUX_AFFICHES = CANAUX_ETAPE_AFFICHES;
 
 /**
- * Critère UNIQUE de « ordre figé » (lu par `lireSequence`, appliqué par `deplacerEtape`) : une inscription de la
- * campagne compte, SAUF celle que seul un envoi de test a créée (au moins une action `test:%` et aucune autre
- * action). Une inscription sans aucune action compte toujours. `$1` = l'id de la campagne.
+ * Critère UNIQUE de « ordre figé » (lu par `lireSequence`, appliqué par `deplacerEtape`) : la campagne est
+ * `active`, OU une de ses inscriptions porte au moins une action réelle (`idempotency_key` hors `test:%`, tout
+ * statut d'action). Brouillon ou pause sans action réelle : réordonnable, même avec des inscrits, car le worker
+ * ne crée ni n'expédie d'action que pour une campagne `active` (personne n'est déplacé). Le statut `active` est
+ * dans le critère pour fermer la course avec le tick du worker, qui peut créer une action à tout instant ; le
+ * passage à `active` (`lancerCampagne`) est un UPDATE de la ligne `campaigns`, sérialisé avec le FOR UPDATE de
+ * `deplacerEtape`. `$1` = l'id de la campagne.
  */
-const SQL_ORDRE_FIGE = `exists (
-  select 1 from enrollments en
-   where en.campaign_id = $1
-     and not (
-       exists (select 1 from actions a where a.enrollment_id = en.id and a.idempotency_key like 'test:%')
-       and not exists (select 1 from actions a where a.enrollment_id = en.id and a.idempotency_key not like 'test:%')
-     )
+const SQL_ORDRE_FIGE = `(
+  exists (select 1 from campaigns c where c.id = $1 and c.status = 'active')
+  or exists (
+    select 1 from actions a join enrollments en on en.id = a.enrollment_id
+     where en.campaign_id = $1 and a.idempotency_key not like 'test:%'
+  )
 )`;
 type CanalAffiche = 'email' | 'linkedin';
 /**
@@ -116,8 +119,8 @@ export interface VueSequence {
    */
   readonly listeSource: ListeSourceResume | null;
   /**
-   * L'ordre des étapes ne bouge plus : la campagne a au moins une inscription (tout statut). Le worker
-   * repère l'étape d'une personne par son rang, réordonner décalerait les contacts en cours.
+   * L'ordre des étapes ne bouge plus : la campagne est active ou a déjà une action réelle (hors envoi de
+   * test). Le worker repère l'étape d'une personne par son rang, réordonner décalerait les contacts en cours.
    */
   readonly ordreFige: boolean;
 }
@@ -712,10 +715,9 @@ export const schemaDeplacerEtape = z.object({
  * Monte ou descend une étape en l'échangeant avec sa voisine (par rang : les `position` peuvent avoir des
  * trous). Seul l'échange de `position` voyage : délai, canal et message restent attachés à leur étape.
  *
- * Refus porté ICI, pas seulement par l'écran : dès que la campagne a une inscription (tout statut), le
+ * Refus porté ICI, pas seulement par l'écran : dès que la campagne est active ou a une action réelle, le
  * worker repère l'étape d'une personne par son rang (`order by position offset current_step`), donc
- * réordonner déplacerait les contacts en cours (sauf l'inscription créée par un simple envoi de test : voir
- * `SQL_ORDRE_FIGE`). Le verrou de la campagne sérialise deux déplacements entre eux ; ce qui ferme la course avec
+ * réordonner déplacerait les contacts en cours (voir `SQL_ORDRE_FIGE`). Le verrou de la campagne sérialise deux déplacements entre eux ; ce qui ferme la course avec
  * les producteurs d'inscriptions (import CSV, ajout de liste, envoi de test, tick du worker), qui ne prennent pas
  * ce verrou, est la clé étrangère `enrollments.campaign_id -> campaigns` : son contrôle prend un FOR KEY SHARE sur
  * la campagne, en conflit avec ce FOR UPDATE. Ne jamais le remplacer par FOR NO KEY UPDATE, sinon la course rouvre.
@@ -739,7 +741,7 @@ export async function deplacerEtape(ctx: Contexte, entree: unknown): Promise<voi
       [campagneId],
     );
     if (figee.rows[0]?.fige) {
-      throw new ErreurConflit("L'ordre de la séquence est figé : des contacts sont déjà inscrits dans cette campagne.");
+      throw new ErreurConflit("L'ordre de la séquence est figé : la campagne a commencé.");
     }
 
     const etapeRes = await tx.query<{ position: number; channel: string }>(
