@@ -48,6 +48,20 @@ import { echeanceEtapeSuivante } from '../sequencer/scheduling.js';
 
 /** Canaux affichés dans l'onglet (R19) : courrier et appel n'y figurent jamais. */
 const CANAUX_AFFICHES = CANAUX_ETAPE_AFFICHES;
+
+/**
+ * Critère UNIQUE de « ordre figé » (lu par `lireSequence`, appliqué par `deplacerEtape`) : une inscription de la
+ * campagne compte, SAUF celle que seul un envoi de test a créée (au moins une action `test:%` et aucune autre
+ * action). Une inscription sans aucune action compte toujours. `$1` = l'id de la campagne.
+ */
+const SQL_ORDRE_FIGE = `exists (
+  select 1 from enrollments en
+   where en.campaign_id = $1
+     and not (
+       exists (select 1 from actions a where a.enrollment_id = en.id and a.idempotency_key like 'test:%')
+       and not exists (select 1 from actions a where a.enrollment_id = en.id and a.idempotency_key not like 'test:%')
+     )
+)`;
 type CanalAffiche = 'email' | 'linkedin';
 /**
  * Le canal tel qu'il est en base. `canal` le collapse en « linkedin » pour l'icône et le
@@ -198,7 +212,7 @@ export async function lireSequence(ctx: Contexte, entree: unknown): Promise<VueS
       [campagneId],
     ),
     ctx.ex.query<{ fige: boolean }>(
-      `select exists (select 1 from enrollments where campaign_id = $1) as fige /* jr:sequence_ordre_fige */`,
+      `select ${SQL_ORDRE_FIGE} as fige /* jr:sequence_ordre_fige */`,
       [campagneId],
     ),
   ]);
@@ -700,7 +714,11 @@ export const schemaDeplacerEtape = z.object({
  *
  * Refus porté ICI, pas seulement par l'écran : dès que la campagne a une inscription (tout statut), le
  * worker repère l'étape d'une personne par son rang (`order by position offset current_step`), donc
- * réordonner déplacerait les contacts en cours. Le verrou de la campagne sérialise deux déplacements.
+ * réordonner déplacerait les contacts en cours (sauf l'inscription créée par un simple envoi de test : voir
+ * `SQL_ORDRE_FIGE`). Le verrou de la campagne sérialise deux déplacements entre eux ; ce qui ferme la course avec
+ * les producteurs d'inscriptions (import CSV, ajout de liste, envoi de test, tick du worker), qui ne prennent pas
+ * ce verrou, est la clé étrangère `enrollments.campaign_id -> campaigns` : son contrôle prend un FOR KEY SHARE sur
+ * la campagne, en conflit avec ce FOR UPDATE. Ne jamais le remplacer par FOR NO KEY UPDATE, sinon la course rouvre.
  * Contrainte unique `(campaign_id, position)` non déférable : échange par position temporaire (-1),
  * comme `app.move_sequence_step`.
  */
@@ -717,7 +735,7 @@ export async function deplacerEtape(ctx: Contexte, entree: unknown): Promise<voi
     if (!camp.rows[0]) throw new ErreurIntrouvable('Campagne');
 
     const figee = await tx.query<{ fige: boolean }>(
-      `select exists (select 1 from enrollments where campaign_id = $1) as fige /* jr:sequence_deplacer_inscrits */`,
+      `select ${SQL_ORDRE_FIGE} as fige /* jr:sequence_deplacer_inscrits */`,
       [campagneId],
     );
     if (figee.rows[0]?.fige) {
@@ -726,8 +744,8 @@ export async function deplacerEtape(ctx: Contexte, entree: unknown): Promise<voi
 
     const etapeRes = await tx.query<{ position: number; channel: string }>(
       `select position, channel from sequence_steps /* jr:sequence_deplacer_etape */
-        where id = $1 and campaign_id = $2`,
-      [etapeId, campagneId],
+        where id = $1 and campaign_id = $2 and channel::text = any($3::text[])`,
+      [etapeId, campagneId, [...CANAUX_AFFICHES]],
     );
     const etape = etapeRes.rows[0];
     if (!etape) throw new ErreurIntrouvable('Étape');
@@ -735,10 +753,12 @@ export async function deplacerEtape(ctx: Contexte, entree: unknown): Promise<voi
     const voisineRes = await tx.query<{ id: string; position: number; channel: string }>(
       sens === 'haut'
         ? `select id, position, channel from sequence_steps /* jr:sequence_deplacer_voisine_haut */
-            where campaign_id = $1 and position < $2 order by position desc limit 1`
+            where campaign_id = $1 and position < $2 and channel::text = any($3::text[])
+            order by position desc limit 1`
         : `select id, position, channel from sequence_steps /* jr:sequence_deplacer_voisine_bas */
-            where campaign_id = $1 and position > $2 order by position asc limit 1`,
-      [campagneId, etape.position],
+            where campaign_id = $1 and position > $2 and channel::text = any($3::text[])
+            order by position asc limit 1`,
+      [campagneId, etape.position, [...CANAUX_AFFICHES]],
     );
     const voisine = voisineRes.rows[0];
     if (!voisine) return false; // déjà en bout de séquence

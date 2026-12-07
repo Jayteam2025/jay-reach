@@ -7,7 +7,9 @@
 //      (rang au lieu de voisine) — 1 et 2 rougissent (positions 1, 3, 7 : trous).
 //   3. sequence.ts, deplacerEtape : retirer le filtre `campaign_id = $2` de la recherche d'étape — 5 rougit.
 //   4. sequence.ts, deplacerEtape : retirer la garde invitation/message — 6 et 6b rougissent.
-//   5. sequence.ts, lireSequence : `ordreFige` toujours false — 4c rougit.
+//   6. sequence.ts, SQL_ORDRE_FIGE : retirer l'exclusion des inscriptions de test — 8 rougit.
+//   7. sequence.ts, deplacerEtape : retirer le filtre de canal des voisines — 9 rougit.
+//   5. sequence.ts, lireSequence : `ordreFige` toujours false — 4d rougit.
 import pg from 'pg';
 import { deplacerEtape, lireSequence, ErreurConflit, ErreurIntrouvable, ForbiddenError } from './_sequence-reordonner-bundle.mjs';
 
@@ -109,6 +111,44 @@ async function ordreFige() {
   check('4d avec inscription : ordreFige true', apres.ordreFige === true);
 }
 
+async function inscriptionAvecActions(m, cles) {
+  const contact = (await q(`insert into contacts (organization_id, first_name) values ($1, 'Test') returning id`, [m.org])).rows[0].id;
+  const enr = (await q(`insert into enrollments (organization_id, campaign_id, contact_id, status, current_step) values ($1, $2, $3, 'active', 0) returning id`, [m.org, m.campagne, contact])).rows[0].id;
+  for (const cle of cles) {
+    await q(`insert into actions (organization_id, enrollment_id, channel, status, idempotency_key) values ($1, $2, 'email', 'scheduled', $3)`, [m.org, enr, `${cle}:${m.campagne}:${Math.random()}`]);
+  }
+}
+
+async function ordreFigeEtTests() {
+  console.log('\n# 8. un envoi de test ne fige pas l\'ordre');
+  const m = await monde();
+  const [a] = await sequence(m.campagne, [[1, 'email', 24], [3, 'email', 48]]);
+  await inscriptionAvecActions(m, ['test']);
+  const lue = await lireSequence(m.ctx, { campagneId: m.campagne });
+  check('8 inscription ne portant qu\'une action test : ordreFige false', lue.ordreFige === false);
+  await deplacerEtape(m.ctx, { campagneId: m.campagne, etapeId: a, sens: 'bas' });
+  check('8a le déplacement passe', ordre(await lire(m.campagne)) === '48,24', ordre(await lire(m.campagne)));
+  const m2 = await monde();
+  const [a2] = await sequence(m2.campagne, [[1, 'email', 24], [3, 'email', 48]]);
+  await inscriptionAvecActions(m2, ['test', 'reel']);
+  const refus = await echoue(() => deplacerEtape(m2.ctx, { campagneId: m2.campagne, etapeId: a2, sens: 'bas' }), ErreurConflit);
+  check('8b test + action non-test : ErreurConflit', refus);
+  const lue2 = await lireSequence(m2.ctx, { campagneId: m2.campagne });
+  check('8c test + action non-test : ordreFige true', lue2.ordreFige === true);
+  check('8d positions inchangées', ordre(await lire(m2.campagne)) === '24,48');
+}
+
+async function voisineCanalCache() {
+  console.log('\n# 9. la voisine est cherchée parmi les canaux affichés');
+  const m = await monde();
+  const [a, , c] = await sequence(m.campagne, [[1, 'email', 24], [2, 'letter', 48], [3, 'email', 72]]);
+  await deplacerEtape(m.ctx, { campagneId: m.campagne, etapeId: a, sens: 'bas' });
+  const rows = await lire(m.campagne);
+  check('9 descendre le premier email : échange avec l\'email en 3', ordre(rows) === '72,48,24', ordre(rows));
+  check('9a la ligne cachée garde sa position', rows[1].channel === 'letter' && rows[1].position === 2, positions(rows));
+  void c;
+}
+
 async function etapeEtrangere() {
   console.log('\n# 5. étape d\'une autre campagne ou d\'une autre organisation');
   const m = await monde();
@@ -150,7 +190,7 @@ async function droits() {
 }
 
 async function main() {
-  await jouer(echangeBasEtHaut, boutsDeSequence, ordreFige, etapeEtrangere, gardeInvitation, droits);
+  await jouer(echangeBasEtHaut, boutsDeSequence, ordreFige, ordreFigeEtTests, voisineCanalCache, etapeEtrangere, gardeInvitation, droits);
   console.log(`\n[sequence-reordonner] ${failures === 0 ? 'TOUT VERT' : `${failures} ÉCHEC(S)`}`);
   await pool.end();
   process.exit(failures === 0 ? 0 : 1);
