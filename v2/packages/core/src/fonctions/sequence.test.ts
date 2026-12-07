@@ -11,6 +11,7 @@ import {
   enregistrerEtape,
   enregistrerVersionModele,
   supprimerEtape,
+  deplacerEtape,
   apercuEtape,
   envoyerTest,
   verserDansBibliotheque,
@@ -565,6 +566,21 @@ describe('supprimerEtape', () => {
       'admin',
     );
     await expect(supprimerEtape(ctx, { campagneId, etapeId })).resolves.toBeUndefined();
+  });
+});
+
+// Le SQL de `deplacerEtape` ne se prouve pas sur un pool factice : voir test/pg-verify/sequence-reordonner.sh.
+describe('deplacerEtape : entrée et droits', () => {
+  it('refuse un opérateur (rôle admin requis)', async () => {
+    const ctx = faux({}, 'operator');
+    await expect(deplacerEtape(ctx, { campagneId, etapeId, sens: 'haut' })).rejects.toThrow(ForbiddenError);
+    expect(appelsDe(ctx)).toHaveLength(0);
+  });
+
+  it('refuse un sens inconnu (ErreurEntree) sans toucher la base', async () => {
+    const ctx = faux({}, 'admin');
+    await expect(deplacerEtape(ctx, { campagneId, etapeId, sens: 'gauche' })).rejects.toThrow(ErreurEntree);
+    expect(appelsDe(ctx)).toHaveLength(0);
   });
 });
 

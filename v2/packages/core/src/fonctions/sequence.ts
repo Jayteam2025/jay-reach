@@ -34,7 +34,7 @@ import {
   utiliseAccroche,
   type CampaignNature,
 } from '../messages/index.js';
-import { lireListeSourceCampagne, schemaCampagneId, type ListeSourceResume } from './campagnes.js';
+import { lireListeSourceCampagne, schemaCampagneId, ErreurConflit, type ListeSourceResume } from './campagnes.js';
 import { SQL_PROVIDER_ID_AFFICHAGE, TYPES_SOURCES_DE_POST } from './sources.js';
 import { dansUneTransaction } from '../transaction.js';
 import { CANAUX_ETAPE_AFFICHES } from './etapes-sql.js';
@@ -101,6 +101,11 @@ export interface VueSequence {
    * campagne à liste avant ce correctif.
    */
   readonly listeSource: ListeSourceResume | null;
+  /**
+   * L'ordre des étapes ne bouge plus : la campagne a au moins une inscription (tout statut). Le worker
+   * repère l'étape d'une personne par son rang, réordonner décalerait les contacts en cours.
+   */
+  readonly ordreFige: boolean;
 }
 
 interface LigneEtapeBrute {
@@ -159,7 +164,7 @@ export async function lireSequence(ctx: Contexte, entree: unknown): Promise<VueS
   // `listeSource` porte alors l'information réelle pour le nœud Sources du flux.
   const { listeSource } = await lireListeSourceCampagne(ctx, campagneId);
 
-  const [sourcesRes, qualifiesRes, etapesRes, finRes] = await Promise.all([
+  const [sourcesRes, qualifiesRes, etapesRes, finRes, figeRes] = await Promise.all([
     ctx.ex.query<{ provider_id: string | null }>(
       `select distinct ${SQL_PROVIDER_ID_AFFICHAGE} as provider_id /* jr:sequence_sources */
          from campaign_sources cs join sources so on so.id = cs.source_id
@@ -190,6 +195,10 @@ export async function lireSequence(ctx: Contexte, entree: unknown): Promise<VueS
             select 1 from enrollments r
              where r.campaign_id = e.campaign_id and r.contact_id = e.contact_id and r.status = 'replied'
           )`,
+      [campagneId],
+    ),
+    ctx.ex.query<{ fige: boolean }>(
+      `select exists (select 1 from enrollments where campaign_id = $1) as fige /* jr:sequence_ordre_fige */`,
       [campagneId],
     ),
   ]);
@@ -263,6 +272,7 @@ export async function lireSequence(ctx: Contexte, entree: unknown): Promise<VueS
     etapes,
     finDeSequence: { termines: finRes.rows[0]?.n ?? 0 },
     listeSource,
+    ordreFige: figeRes.rows[0]?.fige === true,
   };
 }
 
@@ -678,9 +688,86 @@ export async function supprimerEtape(ctx: Contexte, entree: unknown): Promise<vo
   await ecrireEvenementEtape(ctx, 'step.deleted', campagneId, 'Étape de séquence supprimée.');
 }
 
+export const schemaDeplacerEtape = z.object({
+  campagneId: z.string().uuid(),
+  etapeId: z.string().uuid(),
+  sens: z.enum(['haut', 'bas']),
+});
+
+/**
+ * Monte ou descend une étape en l'échangeant avec sa voisine (par rang : les `position` peuvent avoir des
+ * trous). Seul l'échange de `position` voyage : délai, canal et message restent attachés à leur étape.
+ *
+ * Refus porté ICI, pas seulement par l'écran : dès que la campagne a une inscription (tout statut), le
+ * worker repère l'étape d'une personne par son rang (`order by position offset current_step`), donc
+ * réordonner déplacerait les contacts en cours. Le verrou de la campagne sérialise deux déplacements.
+ * Contrainte unique `(campaign_id, position)` non déférable : échange par position temporaire (-1),
+ * comme `app.move_sequence_step`.
+ */
+export async function deplacerEtape(ctx: Contexte, entree: unknown): Promise<void> {
+  exiger(ctx, 'admin');
+  const { campagneId, etapeId, sens } = valider(schemaDeplacerEtape, entree);
+
+  const deplacee = await dansUneTransaction(ctx.ex, async (tx) => {
+    const camp = await tx.query<{ id: string }>(
+      `select id from campaigns /* jr:sequence_deplacer_verrou */
+        where id = $1 and organization_id = $2 for update`,
+      [campagneId, ctx.organisationId],
+    );
+    if (!camp.rows[0]) throw new ErreurIntrouvable('Campagne');
+
+    const figee = await tx.query<{ fige: boolean }>(
+      `select exists (select 1 from enrollments where campaign_id = $1) as fige /* jr:sequence_deplacer_inscrits */`,
+      [campagneId],
+    );
+    if (figee.rows[0]?.fige) {
+      throw new ErreurConflit("L'ordre de la séquence est figé : des contacts sont déjà inscrits dans cette campagne.");
+    }
+
+    const etapeRes = await tx.query<{ position: number; channel: string }>(
+      `select position, channel from sequence_steps /* jr:sequence_deplacer_etape */
+        where id = $1 and campaign_id = $2`,
+      [etapeId, campagneId],
+    );
+    const etape = etapeRes.rows[0];
+    if (!etape) throw new ErreurIntrouvable('Étape');
+
+    const voisineRes = await tx.query<{ id: string; position: number; channel: string }>(
+      sens === 'haut'
+        ? `select id, position, channel from sequence_steps /* jr:sequence_deplacer_voisine_haut */
+            where campaign_id = $1 and position < $2 order by position desc limit 1`
+        : `select id, position, channel from sequence_steps /* jr:sequence_deplacer_voisine_bas */
+            where campaign_id = $1 and position > $2 order by position asc limit 1`,
+      [campagneId, etape.position],
+    );
+    const voisine = voisineRes.rows[0];
+    if (!voisine) return false; // déjà en bout de séquence
+
+    // Une invitation LinkedIn précède toujours le message qui la suit : après l'échange, un message
+    // LinkedIn ne doit pas se retrouver juste devant une invitation.
+    const [avant, apres] = sens === 'haut' ? [etape, voisine] : [voisine, etape];
+    if (avant.channel === 'linkedin_message' && apres.channel === 'linkedin_invite') {
+      throw new ErreurConflit("Un message LinkedIn ne peut pas passer avant l'invitation qui le précède.");
+    }
+
+    await tx.query(`update sequence_steps /* jr:sequence_deplacer_temp */ set position = -1 where id = $1`, [etapeId]);
+    await tx.query(`update sequence_steps /* jr:sequence_deplacer_voisine */ set position = $2 where id = $1`, [
+      voisine.id,
+      etape.position,
+    ]);
+    await tx.query(`update sequence_steps /* jr:sequence_deplacer_etape_pos */ set position = $2 where id = $1`, [
+      etapeId,
+      voisine.position,
+    ]);
+    return true;
+  });
+
+  if (deplacee) await ecrireEvenementEtape(ctx, 'step.moved', campagneId, 'Étape de séquence déplacée.');
+}
+
 async function ecrireEvenementEtape(
   ctx: Contexte,
-  action: 'step.saved' | 'step.deleted' | 'step.test_sent',
+  action: 'step.saved' | 'step.deleted' | 'step.moved' | 'step.test_sent',
   campagneId: string,
   libelle: string,
 ): Promise<void> {
