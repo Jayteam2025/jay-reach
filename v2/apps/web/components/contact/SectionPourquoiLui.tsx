@@ -21,7 +21,7 @@ const NOM_FOURNISSEUR: Record<string, string> = {
 };
 
 /** Codes de motif de l'accroche qui ont une traduction (`campagne.fiche.opener.reasons`). */
-const MOTIFS_ACCROCHE_CONNUS: ReadonlySet<string> = new Set([
+export const MOTIFS_ACCROCHE_CONNUS: ReadonlySet<string> = new Set([
   'sans_cle',
   'json_invalide',
   'erreur_llm',
@@ -32,7 +32,7 @@ const MOTIFS_ACCROCHE_CONNUS: ReadonlySet<string> = new Set([
   'liste_noire',
 ]);
 
-const ANGLES_ACCROCHE_CONNUS: ReadonlySet<string> = new Set(['post_reagi', 'titre', 'nomination', 'offre_emploi', 'entreprise', 'autre']);
+export const ANGLES_ACCROCHE_CONNUS: ReadonlySet<string> = new Set(['post_reagi', 'titre', 'nomination', 'offre_emploi', 'entreprise', 'autre']);
 
 function nomFournisseur(providerId: string | null): string | null {
   if (!providerId) return null;

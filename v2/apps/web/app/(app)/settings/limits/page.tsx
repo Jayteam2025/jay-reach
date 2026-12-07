@@ -22,11 +22,12 @@ import { TablePlafonds, type LignePlafond } from '../../../../components/reglage
 
 export const revalidate = 0;
 
-/** Les onze lignes éditables de cet écran (spec lot 2 §7) — dans l'ordre de la maquette `reglages-plafonds.html`. `fuseau` (6ᵉ clé de `CLES_REGLAGES`) se règle dans Réglages › Compte (tâche 23), pas ici. */
+/** Les douze lignes éditables de cet écran (spec lot 2 §7) — dans l'ordre de la maquette `reglages-plafonds.html`. `fuseau` (6ᵉ clé de `CLES_REGLAGES`) se règle dans Réglages › Compte (tâche 23), pas ici. */
 const ORDRE_LIGNES: readonly ClePlafond[] = [
   'scoring_par_jour',
   'enrichissements_par_jour',
   'accroches_par_jour',
+  'exemples_accroche_par_jour',
   'linkedin_posts_par_jour',
   'linkedin_requetes_par_heure',
   'linkedin_personnes_par_passage',
@@ -48,6 +49,7 @@ const PLAFONDS_DE_VOLUME: ReadonlySet<string> = new Set<ClePlafond>([
   'scoring_par_jour',
   'enrichissements_par_jour',
   'accroches_par_jour',
+  'exemples_accroche_par_jour',
   'linkedin_posts_par_jour',
   'linkedin_requetes_par_heure',
   'linkedin_personnes_par_passage',
@@ -82,6 +84,10 @@ export default async function PlafondsPage() {
     accroches_par_jour: {
       nom: t('lignes.accrochesParJour.nom'),
       description: t('lignes.accrochesParJour.description'),
+    },
+    exemples_accroche_par_jour: {
+      nom: t('lignes.exemplesAccrocheParJour.nom'),
+      description: t('lignes.exemplesAccrocheParJour.description'),
     },
     linkedin_posts_par_jour: {
       nom: t('lignes.linkedinPostsParJour.nom'),
@@ -126,6 +132,7 @@ export default async function PlafondsPage() {
     scoring_par_jour: consommation.scoring.utilise,
     enrichissements_par_jour: consommation.enrichissement.utilise,
     accroches_par_jour: consommation.accroches.utilise,
+    exemples_accroche_par_jour: consommation.exemplesAccroche.utilise,
     linkedin_posts_par_jour: postsDuJour,
     linkedin_requetes_par_heure: requetesDeLHeure,
   };
@@ -198,6 +205,14 @@ export default async function PlafondsPage() {
           <BarreProgression
             valeur={pourcentageJauge(consommation.accroches.utilise, consommation.accroches.plafond)}
             ton={tonJauge(consommation.accroches.utilise, consommation.accroches.plafond)}
+          />
+          <div className="jr-cle-valeur">
+            <span>{t('consommation.exemplesAccroche')}</span>
+            <b>{t('consommation.valeur', parametresValeurConsommation(consommation.exemplesAccroche.utilise, consommation.exemplesAccroche.plafond))}</b>
+          </div>
+          <BarreProgression
+            valeur={pourcentageJauge(consommation.exemplesAccroche.utilise, consommation.exemplesAccroche.plafond)}
+            ton={tonJauge(consommation.exemplesAccroche.utilise, consommation.exemplesAccroche.plafond)}
           />
           <div className="jr-cle-valeur">
             <span>{t('consommation.envois')}</span>
