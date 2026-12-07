@@ -6,6 +6,8 @@ import {
   lireCampagnePourEtape,
   enregistrerEtape,
   supprimerEtape,
+  deplacerEtape,
+  ErreurConflit,
   envoyerTest,
   ErreurEntree,
   ErreurIntrouvable,
@@ -42,7 +44,7 @@ function resultatDErreur(err: unknown): { ok: false; error: string; issues?: str
     const code = typeof details.code === 'string' ? details.code : undefined;
     return { ok: false, error: 'Entrée invalide.', issues: issues.length > 0 ? issues : undefined, code };
   }
-  if (err instanceof ErreurIntrouvable) {
+  if (err instanceof ErreurIntrouvable || err instanceof ErreurConflit) {
     return { ok: false, error: err.message };
   }
   return { ok: false, error: err instanceof Error ? err.message : 'Erreur inconnue.' };
@@ -126,6 +128,17 @@ export async function actionEnregistrerEtape(campagneId: string, input: unknown)
     const { etapeId } = await enregistrerEtape(ctx, entree);
     revaliderOngletSequence(campagneId);
     return { ok: true, etapeId };
+  } catch (err) {
+    return resultatDErreur(err);
+  }
+}
+
+export async function actionDeplacerEtape(campagneId: string, etapeId: string, sens: 'haut' | 'bas'): Promise<SimpleResult> {
+  try {
+    const ctx = await contexteCourant();
+    await deplacerEtape(ctx, { campagneId, etapeId, sens });
+    revaliderOngletSequence(campagneId);
+    return { ok: true };
   } catch (err) {
     return resultatDErreur(err);
   }

@@ -55,6 +55,7 @@ export type ActionJournal =
   // `listerActivite` (campagnes.ts).
   | 'step.saved'
   | 'step.deleted'
+  | 'step.moved'
   | 'step.test_sent'
   // Réponse envoyée depuis la Réception (tâche 16, `fonctions/reception.ts`) —
   // distinct de `reply_received` (une réponse REÇUE, posée par la relève).

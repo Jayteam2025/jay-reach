@@ -29,6 +29,7 @@ const vue = (etapes: EtapeVue[]): VueSequence => ({
   etapes,
   finDeSequence: { termines: 0 },
   listeSource: null,
+  ordreFige: false,
 });
 
 /**
