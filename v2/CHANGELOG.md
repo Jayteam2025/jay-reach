@@ -27,6 +27,7 @@ Versionnement sémantique.
   À traiter ; marquer un fil intéressé pose un drapeau qui le garde visible sous Intéressés sans l'y enfermer.
 
 ### Ajouté
+- **Passage à blanc des accroches : `--corps` et jetons relevés.** `jay-reach accroche essai --campagne <uuid> --corps "<texte avec {{accroche_ia}}>"` essaie un corps fourni à la place de celui de l'étape de référence (rien n'est enregistré), pour mesurer un message où l'accroche remplace la phrase d'ouverture. Chaque ligne par lead et le bilan donnent les jetons consommés et le modèle utilisé, sans coût en argent.
 - **Jay Reach est en français seul : en et nl se replient sur fr** (fusion profonde des catalogues dans `apps/web/lib/messages-repli.ts`) ; le test de parité n'exige plus que en/nl couvrent fr, il garde « aucune clé hors fr » et les variables ICU identiques.
 - **Une accroche écrite par l'IA, dans le ton de l'opérateur, pour chaque personne : la variable `{{accroche_ia}}`.** L'opérateur la
   place où il veut dans un modèle d'étape (sauf courrier). L'IA choisit l'angle (post réagi, titre, nomination, offre d'emploi,

@@ -98,9 +98,11 @@ describe('jay-reach accroche essai', () => {
       phrase: 'Comment organisez-vous la logistique au quotidien ?',
       explored: false,
       verdict: 'written',
+      jetons: { entree: 1, sortie: 1 },
     });
     expect(JSON.parse(sorties[2] ?? '')).toEqual({
       total: 2, written: 2, refused: 0, guard_failed: 0, failed: 0, reportees: 0, taux_guard_failed: 0, credit_atteint: false, arret: null,
+      jetons_entree: 2, jetons_sortie: 2, modele: 'modele-test',
     });
   });
 
@@ -173,6 +175,87 @@ describe('jay-reach accroche essai', () => {
     await executerCommande(['essai', '--organisation', ORG], d);
     expect(d.lirePremiereEtape).not.toHaveBeenCalled();
     expect(JSON.parse(sorties[sorties.length - 1] ?? '')).toMatchObject({ arret: 'sans_modele' });
+  });
+
+  describe('--corps', () => {
+    const CAMP = '33333333-3333-4333-8333-333333333333';
+    const CORPS = 'Bonjour {{prenom}},\n\n{{ accroche_ia }}\n\nBonne journée.';
+
+    it.each([
+      [['essai', '--organisation', ORG, '--corps', CORPS]],
+      [['essai', '--organisation', ORG, '--campagne', CAMP, '--corps', 'Bonjour {{prenom}}']],
+      [['essai', '--organisation', ORG, '--campagne', CAMP, '--corps', `${'a'.repeat(5000)}{{accroche_ia}}`]],
+    ])('--corps refusé %j : code 2, usage, rien lu', async (argv) => {
+      const { d, sorties } = montage();
+      expect(await executerCommande(argv, d)).toBe(2);
+      expect(sorties.join('\n')).toContain('Usage');
+      expect(d.lireInscriptions).not.toHaveBeenCalled();
+      expect(d.base.prendreCredit).not.toHaveBeenCalled();
+    });
+
+    it("le corps fourni remplace celui de l'étape de référence, sans rien écrire", async () => {
+      const { d, ecritures } = montage();
+      const lireEtapesBase = vi.fn(async () => []);
+      d.base.lireEtapes = lireEtapesBase;
+      const requetes: string[] = [];
+      d.base.modelePour = vi.fn(async () => ({
+        modele: 'modele-test',
+        complete: async (req: { user: string }) => {
+          requetes.push(req.user);
+          return { text: BONNE, usage: { input_tokens: 1, output_tokens: 1 } };
+        },
+      }));
+      await executerCommande(['essai', '--organisation', ORG, '--campagne', CAMP, '--corps', CORPS, '--nombre', '2'], d);
+      expect(requetes).toHaveLength(2);
+      for (const u of requetes) {
+        expect(u).toContain('{{ accroche_ia }}\n\nBonne journée.');
+        expect(u).not.toContain('Bonjour {{prenom}}"');
+      }
+      for (const f of Object.values(ecritures)) expect(f).not.toHaveBeenCalled();
+    });
+
+    it("l'étape qui utilise déjà la variable est celle dont le corps change", async () => {
+      const { d } = montage();
+      d.base.lireEtapes = vi.fn(async () => [{ position: 3, canal: 'email', corps: 'ancien texte {{accroche_ia}}', dansLeCorps: true }]);
+      const requetes: string[] = [];
+      d.base.modelePour = vi.fn(async () => ({
+        modele: 'modele-test',
+        complete: async (req: { user: string }) => {
+          requetes.push(req.user);
+          return { text: BONNE, usage: { input_tokens: 1, output_tokens: 1 } };
+        },
+      }));
+      await executerCommande(['essai', '--organisation', ORG, '--campagne', CAMP, '--corps', CORPS, '--nombre', '2'], d);
+      expect(requetes[0]).toContain('Bonne journée.');
+      expect(requetes[0]).not.toContain('ancien texte');
+      expect(d.lirePremiereEtape).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('jetons', () => {
+    it('somme par lead, totaux et modèle au bilan', async () => {
+      const { d, sorties } = montage();
+      const usages = [
+        { input_tokens: 100, output_tokens: 10 },
+        { input_tokens: 200, output_tokens: 20 },
+      ];
+      d.base.modelePour = vi.fn(async () => ({
+        modele: 'modele-test',
+        complete: async () => ({ text: BONNE, usage: usages.shift() ?? { input_tokens: 0, output_tokens: 0 } }),
+      }));
+      await executerCommande(['essai', '--organisation', ORG], d);
+      expect(JSON.parse(sorties[0] ?? '')).toMatchObject({ jetons: { entree: 100, sortie: 10 } });
+      expect(JSON.parse(sorties[1] ?? '')).toMatchObject({ jetons: { entree: 200, sortie: 20 } });
+      expect(JSON.parse(sorties[2] ?? '')).toMatchObject({ jetons_entree: 300, jetons_sortie: 30, modele: 'modele-test' });
+    });
+
+    it('un lead sans appel au modèle a jetons null ; sans modèle, modele null', async () => {
+      const { d, sorties } = montage();
+      d.base.lireEtapes = vi.fn(async () => []);
+      await executerCommande(['essai', '--organisation', ORG], d);
+      expect(JSON.parse(sorties[0] ?? '')).toMatchObject({ verdict: 'rien:sans_modele', jetons: null });
+      expect(JSON.parse(sorties[1] ?? '')).toMatchObject({ jetons_entree: 0, jetons_sortie: 0, modele: null });
+    });
   });
 
   it.each([
