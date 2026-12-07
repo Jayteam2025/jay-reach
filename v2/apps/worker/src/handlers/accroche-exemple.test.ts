@@ -2,9 +2,10 @@
  * « Voir un exemple » : écriture d'une accroche sans rien enregistrer, dépendances factices. Le SQL (choix de la
  * personne, crédit, absence d'écriture) n'est PAS prouvé ici : c'est le rôle de `test/pg-verify/accroche-exemple.sh`.
  */
+import { Pool } from 'pg';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CandidatExemple, ContexteEcriture } from '@jay-reach/core';
-import { ecrireExempleAccroche, type DemandeExemple, type DependancesExemple } from './accroche-exemple.js';
+import { dependancesExempleReelles, ecrireExempleAccroche, type DemandeExemple, type DependancesExemple } from './accroche-exemple.js';
 import type { LecturesAccroche } from './accroche-essai.js';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
@@ -165,5 +166,22 @@ describe('ecrireExempleAccroche', () => {
     expect(await ecrireExempleAccroche(d, DEMANDE)).toEqual({ etat: 'indisponible' });
     for (const e of espions) expect(JSON.stringify(e.mock.calls)).not.toContain(secret);
     expect(base.prendreCredit).not.toHaveBeenCalled();
+  });
+
+  it("rendu impossible : indisponible, et son message n'apparaît dans aucun journal", async () => {
+    const { d } = montage();
+    const secret = 'detail-interne-du-rendu';
+    d.rendre = vi.fn(async () => {
+      throw new Error(secret);
+    });
+    const espions = [vi.spyOn(console, 'error'), vi.spyOn(console, 'log'), vi.spyOn(console, 'warn')].map((s) => s.mockImplementation(() => undefined));
+    expect(await ecrireExempleAccroche(d, DEMANDE)).toEqual({ etat: 'indisponible' });
+    for (const e of espions) expect(JSON.stringify(e.mock.calls)).not.toContain(secret);
+  });
+
+  it("la vraie dépendance `rendre` lève quand l'inscription est introuvable", async () => {
+    const pool: Pool = Object.assign(new Pool(), { query: vi.fn(async () => ({ rows: [], rowCount: 0 })) });
+    const reelle = dependancesExempleReelles(pool);
+    await expect(reelle.rendre(ORG, ENR, '{{accroche_ia}}', null, 'x')).rejects.toThrow();
   });
 });

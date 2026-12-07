@@ -144,7 +144,13 @@ export async function ecrireExempleAccroche(d: DependancesExemple, demande: Dema
   }
   const accroche = collecte.phrase;
   if (accroche === null) return { etat: 'indisponible' };
-  const rendu = await d.rendre(org, personne.enrollmentId, demande.corps, demande.sujet, accroche);
+  let rendu: Awaited<ReturnType<DependancesExemple['rendre']>>;
+  try {
+    rendu = await d.rendre(org, personne.enrollmentId, demande.corps, demande.sujet, accroche);
+  } catch {
+    console.error(`[accroche-exemple] ${JSON.stringify({ etat: 'indisponible', organisationId: org })}`);
+    return { etat: 'indisponible' };
+  }
   return {
     etat: 'ecrit',
     personne,
@@ -191,7 +197,8 @@ export function dependancesExempleReelles(pool: Pool, encryptionKey?: string): D
     prendreCreditExemple: (org) => prendreCreditExemple(pool, org),
     rendre: async (org, enrollmentId, corps, sujet, accroche) => {
       const ligne = await chargerLigneInscription(pool, enrollmentId);
-      if (!ligne || ligne.organization_id !== org) return { message: corps, sujet, manquantes: [] };
+      // Pas de ligne, ou celle d'une autre organisation : jamais un message à moitié rendu présenté comme un exemple.
+      if (!ligne || ligne.organization_id !== org) throw new Error('inscription introuvable');
       const extraits = (await loadSnippets(pool, [org])).get(org);
       const valeurs = { ...buildMessageValues(ligne, extraits), accroche_ia: accroche };
       const message = renderTemplate(corps, valeurs);
