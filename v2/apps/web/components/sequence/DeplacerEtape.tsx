@@ -36,6 +36,7 @@ export function DeplacerEtape({ campagneId, etapeId, estPremiere, estDerniere, o
 
   const inactif = pending || ordreFige;
   return (
+    <>
     <span className="jr-deplacer">
       {!estPremiere && (
         <Bouton variante="discret" taille="petit" aria-label={t('card.moveUp')} disabled={inactif} onClick={() => deplacer('haut')}>
@@ -47,11 +48,12 @@ export function DeplacerEtape({ campagneId, etapeId, estPremiere, estDerniere, o
           ↓
         </Bouton>
       )}
-      {erreur && (
-        <div className="jr-notification erreur" role="alert">
-          {erreur}
-        </div>
-      )}
     </span>
+    {erreur && (
+      <span className="jr-deplacer-erreur" role="alert">
+        {erreur}
+      </span>
+    )}
+    </>
   );
 }

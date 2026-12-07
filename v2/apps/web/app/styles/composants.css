@@ -329,8 +329,10 @@ button.jr-puce.variable { font-family: ui-monospace, monospace; font-size: 11.5p
 .jr-etape .carte .entete small { color: var(--jr-secondaire); font-size: var(--jr-petit); }
 .jr-etape .carte .apercu { margin: 0 16px; background: var(--jr-fond); border-radius: var(--jr-rayon-controle); padding: 10px 12px; font-size: 13px; white-space: pre-line; }
 .jr-etape .carte .apercu b { display: block; font-weight: 600; margin-bottom: 3px; }
-.jr-etape .carte .pied { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px 12px; font-size: var(--jr-petit); color: var(--jr-secondaire); }
+.jr-etape .carte .pied { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; padding: 10px 16px 12px; font-size: var(--jr-petit); color: var(--jr-secondaire); }
 .jr-etape .carte .pied .jr-deplacer { display: inline-flex; gap: 4px; }
+/* L'erreur d'un déplacement passe sur sa propre ligne sous le pied, sans écraser compteur et lien. */
+.jr-etape .carte .pied .jr-deplacer-erreur { order: 1; flex-basis: 100%; color: var(--jr-erreur); }
 .jr-etape .sorties { border-color: var(--jr-bon-doux); background: var(--jr-bon-doux); padding: 12px 14px; font-size: var(--jr-petit); color: var(--jr-bon); }
 .jr-etape .sorties b { display: block; font-size: 20px; color: var(--jr-encre); font-weight: 600; margin-top: 8px; }
 .jr-etape .sorties .jr-pile { margin-top: 6px; }

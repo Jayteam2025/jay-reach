@@ -66,6 +66,7 @@ describe('Flèches de réordonnancement', () => {
     const html = rendre(3);
     expect(html).not.toContain('flow.orderLocked');
     const boutons = html.match(/<button[^>]*aria-label="card\.move(Up|Down)"[^>]*>/g) ?? [];
+    expect(boutons).toHaveLength(4);
     for (const b of boutons) expect(b).not.toContain('disabled');
   });
 });
