@@ -136,6 +136,18 @@ describe('plafonds', () => {
     expect(sql).toMatch(/provider_id = 'anthropic_accroche'/);
   });
 
+  it('exemples_accroche_par_jour vaut 30 par défaut et figure dans la consommation du jour', async () => {
+    expect(CLES_REGLAGES.find((r) => r.cle === 'exemples_accroche_par_jour')).toEqual({
+      cle: 'exemples_accroche_par_jour', defaut: 30, env: 'ACCROCHE_EXAMPLE_DAILY_CAP',
+    });
+    const ctx = faux({ 'from organization_settings': [], exemples_accroche_today: [{ n: 4 }] });
+    const c = await lireConsommationDuJour(ctx);
+    expect(c.exemplesAccroche).toEqual({ utilise: 4, plafond: 30 });
+    const appels = (ctx.ex.query as unknown as ReturnType<typeof vi.fn>).mock.calls as unknown[][];
+    const sql = appels.map((call) => String(call[0])).find((x) => /exemples_accroche_today/.test(x));
+    expect(sql).toMatch(/provider_id = 'anthropic_accroche_exemple'/);
+  });
+
   it('la borne de la jauge d’envois revient en timestamptz avant comparaison (I5, revue finale) : le second `at time zone` manquait, la borne retombait sur minuit UTC', async () => {
     const ctx = faux({
       'from organization_settings': [],

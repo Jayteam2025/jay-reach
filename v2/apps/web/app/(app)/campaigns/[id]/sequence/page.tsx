@@ -8,6 +8,8 @@ import { FluxSequence } from '../../../../../components/sequence/FluxSequence';
 import { TiroirEtape } from '../../../../../components/sequence/TiroirEtape';
 
 export const revalidate = 0;
+/** L'exemple d'accroche (action du tiroir) appelle le modèle : plus long qu'une action ordinaire. */
+export const maxDuration = 60;
 
 export default async function CampagneSequencePage({
   params,
