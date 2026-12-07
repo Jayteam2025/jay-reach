@@ -36,7 +36,7 @@ export function montresApres(montres: readonly string[], autre: boolean, r: Resu
  */
 export function ExempleAccroche({ campagneId, canal, corps, sujet }: ExempleAccrocheProps) {
   const [pending, startTransition] = useTransition();
-  const [exemple, setExemple] = useState<{ resultat: ResultatExemple; corps: string; sujet: string } | null>(null);
+  const [exemple, setExemple] = useState<{ resultat: ResultatExemple; corps: string; sujet: string; canal: typeof canal } | null>(null);
   const [erreur, setErreur] = useState(false);
   const [montres, setMontres] = useState<string[]>([]);
 
@@ -55,7 +55,7 @@ export function ExempleAccroche({ campagneId, canal, corps, sujet }: ExempleAccr
         return;
       }
       setMontres(montresApres(montres, autre, res.resultat));
-      setExemple({ resultat: res.resultat, corps, sujet });
+      setExemple({ resultat: res.resultat, corps, sujet, canal });
     });
   }
 
@@ -64,7 +64,7 @@ export function ExempleAccroche({ campagneId, canal, corps, sujet }: ExempleAccr
       resultat={exemple?.resultat ?? null}
       erreur={erreur}
       pending={pending}
-      perime={exemple !== null && (exemple.corps !== corps || exemple.sujet !== sujet)}
+      perime={exemple !== null && (exemple.corps !== corps || exemple.sujet !== sujet || exemple.canal !== canal)}
       dejaMontres={montres.length}
       onVoir={() => ecrire(false)}
       onAutre={() => ecrire(true)}
