@@ -4,10 +4,15 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { EtapeVue } from '@jay-reach/core';
 import { Avatar, Puce, TuileLogo } from '../ui';
+import { DeplacerEtape } from './DeplacerEtape';
 
 export interface CarteEtapeProps {
   readonly campagneId: string;
   readonly etape: EtapeVue;
+  /** Rang dans `etapes` (0 = première) : `etape.position` est un rang d'affichage, pas une colonne. */
+  readonly index: number;
+  readonly total: number;
+  readonly ordreFige: boolean;
 }
 
 /**
@@ -23,7 +28,7 @@ export interface CarteEtapeProps {
  * l'invitation est créable (lot 4b), deux étapes LinkedIn qui ne font pas du
  * tout la même chose portaient la même tuile et la même mention.
  */
-export function CarteEtape({ campagneId, etape }: CarteEtapeProps) {
+export function CarteEtape({ campagneId, etape, index, total, ordreFige }: CarteEtapeProps) {
   const t = useTranslations('campagne.sequence');
   const estInvitation = etape.canalDetaille === 'linkedin_invite';
 
@@ -59,6 +64,13 @@ export function CarteEtape({ campagneId, etape }: CarteEtapeProps) {
         </div>
         <div className="pied">
           <span>{t('card.passedThrough', { n: etape.passes })}</span>
+          <DeplacerEtape
+            campagneId={campagneId}
+            etapeId={etape.id}
+            estPremiere={index === 0}
+            estDerniere={index === total - 1}
+            ordreFige={ordreFige}
+          />
           <Link href={`/campaigns/${campagneId}/sequence?etape=${etape.id}`} className="jr-lien">
             {t('card.modify')}
           </Link>

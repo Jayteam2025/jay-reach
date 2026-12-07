@@ -41,14 +41,14 @@ describe('EnTeteCampagne', () => {
     expect(html).toContain('jr-puce attention');
   });
 
-  it('brouillon et archivée -> puce de ton gris', () => {
+  it('brouillon -> puce de ton info, archivée -> puce de ton gris', () => {
     const draft = renderToStaticMarkup(
       <EnTeteCampagne campagne={campagne({ statut: 'draft' })} libelles={{ ...LIBELLES, statut: 'Brouillon' }} action={null} />,
     );
     const archived = renderToStaticMarkup(
       <EnTeteCampagne campagne={campagne({ statut: 'archived' })} libelles={{ ...LIBELLES, statut: 'Archivée' }} action={null} />,
     );
-    expect(draft).toContain('jr-puce gris');
+    expect(draft).toContain('jr-puce info');
     expect(archived).toContain('jr-puce gris');
   });
 

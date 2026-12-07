@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
-import type { CampagneResume, CleDemarrage } from '@jay-reach/core';
+import type { CleDemarrage } from '@jay-reach/core';
 import { alertesSansDoublonDemarrage, demarrageAffichee, lireDemarrage } from '@jay-reach/core';
 import { fermerDemarrage } from '../actions/demarrage';
 import { contexteCourant } from '../../lib/contexte';
@@ -13,8 +13,8 @@ import { libellesCanaux, ligneEtapesEtBoites } from '../../lib/canaux-sequence';
 import { parametresValeurConsommation, pourcentageJauge, tonJauge } from '../../lib/plafonds-affichage';
 import { ListeDemarrage } from '../../components/accueil/ListeDemarrage';
 import { Avatar, BarreProgression, Carte, CleValeur, EnTetePage, Puce, Table, TuileLogo } from '../../components/ui';
-import type { PuceTon } from '../../components/ui';
 import { TexteTronque } from '../../components/ui/TexteTronque';
+import { TON_STATUT_CAMPAGNE } from '../../lib/statut-campagne';
 
 export const revalidate = 60;
 
@@ -43,13 +43,6 @@ function logoBoiteEnvoi(identite: string | null): 'outlook' | 'gmail' | null {
   if (domaine.endsWith('gmail.com') || domaine.endsWith('googlemail.com')) return 'gmail';
   return null;
 }
-
-const TON_STATUT_CAMPAGNE: Record<CampagneResume['statut'], PuceTon> = {
-  draft: 'gris',
-  active: 'bon',
-  paused: 'attention',
-  archived: 'gris',
-};
 
 export default async function AujourdhuiPage() {
   const ctx = await contexteCourant();

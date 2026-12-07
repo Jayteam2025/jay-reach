@@ -2,8 +2,8 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { CampagneEnTete } from '@jay-reach/core';
 import { Puce, TuileLogo } from '../ui';
-import type { PuceTon } from '../ui';
 import { aUneEtapeEmail } from '../../lib/canaux-sequence';
+import { TON_STATUT_CAMPAGNE } from '../../lib/statut-campagne';
 
 /**
  * Textes déjà traduits, fournis par l'appelant (le layout de campagne, un
@@ -27,13 +27,6 @@ export interface EnTeteCampagneProps {
   /** Onglets (`OngletsCampagne`, client — `usePathname`) — même raison qu'`action` : fourni par le layout, jamais construit ici. Rendu à l'intérieur du `<header>` : composants.css n'habille `.jr-onglets` (fond, filet, marges) qu'en tant qu'enfant direct de `.jr-entete-campagne`. */
   onglets?: ReactNode;
 }
-
-const TON_STATUT_CAMPAGNE: Record<CampagneEnTete['statut'], PuceTon> = {
-  draft: 'gris',
-  active: 'bon',
-  paused: 'attention',
-  archived: 'gris',
-};
 
 export function EnTeteCampagne({ campagne, libelles, action, onglets }: EnTeteCampagneProps) {
   return (

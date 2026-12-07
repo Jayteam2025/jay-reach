@@ -967,7 +967,8 @@
         "delayDays": "{n, plural, one {# jour après} other {# jours après}}",
         "delayHours": "{n, plural, one {# heure après} other {# heures après}}",
         "endTitle": "Fin de séquence",
-        "endText": "{n, plural, one {# contact est allé au bout sans répondre, il reste} other {# contacts sont allés au bout sans répondre, ils restent}} dans la campagne : on ne les recontacte pas."
+        "endText": "{n, plural, one {# contact est allé au bout sans répondre, il reste} other {# contacts sont allés au bout sans répondre, ils restent}} dans la campagne : on ne les recontacte pas.",
+        "orderLocked": "L'ordre est figé dès qu'un contact est inscrit."
       },
       "card": {
         "step": "Étape {n}",
@@ -979,7 +980,9 @@
         "channelLinkedinInvite": "Invitation LinkedIn",
         "channelLinkedinMessage": "Message LinkedIn",
         "inviteSansNote": "Invitation à se connecter, sans note.",
-        "salesblinkNotice": "La séquence SalesBlink se crée au premier envoi."
+        "salesblinkNotice": "La séquence SalesBlink se crée au premier envoi.",
+        "moveUp": "Monter l'étape",
+        "moveDown": "Descendre l'étape"
       },
       "preview": {
         "missing": "{n, plural, one {Variable sans valeur : {liste}.} other {Variables sans valeur : {liste}.}} L'envoi sera bloqué tant qu'elles manquent."
