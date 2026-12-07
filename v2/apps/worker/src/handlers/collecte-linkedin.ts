@@ -45,7 +45,7 @@ import { enregistrerFichePost, fenetreValidationPost } from '../linkedin/posts-f
 import { trouverPostsDePage, urlDePost } from '../linkedin/posts.js';
 import { arriverSurLeFil, identifiantDeProfil, lireProfil, trouverPostsDeProfil } from '../linkedin/profils.js';
 import { lirePostsTraites, marquerPostTraite } from '../linkedin/posts-traites.js';
-import { arriverSurLaRecherche, chercherPersonnes } from '../linkedin/recherche.js';
+import { arriverSurLaRecherche, chercherPersonnes, RECHERCHE_SANS_REPONSE } from '../linkedin/recherche.js';
 import { TYPES_LINKEDIN_COLLECTES, lienProfilDeduit, exclusionsSource, type ExclusionsIntitule } from '@jay-reach/core';
 import {
   adresseDeduite,
@@ -456,6 +456,20 @@ async function cloreCollecte(
       b.ecartesFiltre,
     ],
   );
+}
+
+/** Met la source en pause (`is_active` faux) : une recherche restée sans réponse ne se rejoue pas toute seule. */
+async function mettreLaSourceEnPause(pool: Pool, job: CollecteLinkedInJob): Promise<void> {
+  try {
+    await pool.query(
+      `update sources set is_active = false /* jr:linkedin_collecte_pause */
+        where id = $1 and organization_id = $2`,
+      [job.sourceId, job.organizationId],
+    );
+  } catch (err) {
+    // La clôture est faite et l'erreur d'origine remonte : seul le type est consigné.
+    console.error(`[collecte-linkedin] pause de la source impossible (${err instanceof Error ? err.name : 'Erreur'})`);
+  }
 }
 
 /**
@@ -1021,6 +1035,9 @@ export async function traiterCollecteLinkedIn(d: DependancesCollecte, job: Colle
           }
         } catch (err) {
           if (!(err instanceof ErreurCollecte)) throw err;
+          // Le navigateur ne répond plus : inutile d'essayer les autres sujets, la source est
+          // mise en pause par le `catch` du passage.
+          if (err.name === RECHERCHE_SANS_REPONSE) throw err;
           if (err.friction) {
             arretDeRecherche = err.friction;
             break;
@@ -1220,6 +1237,8 @@ export async function traiterCollecteLinkedIn(d: DependancesCollecte, job: Colle
     // clé, ni mot de passe, ni URL de proxy, et il est bien plus utile à l'écran
     // Sources que le nom d'une classe. Pour tout le reste, le nom seul.
     const connue = err instanceof ErreurCollecte;
+    // Avant la clôture : une source qui ne répond plus ne doit pas repartir au tour suivant.
+    if (connue && err.name === RECHERCHE_SANS_REPONSE) await mettreLaSourceEnPause(pool, job);
     await cloreCollecte(pool, job, {
       statut: 'error',
       erreur: connue ? err.message : `Collecte interrompue (${type}).`,

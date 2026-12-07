@@ -12,7 +12,7 @@ import { QUEUES, lienProfilDeduit } from '@jay-reach/core';
 import type { Pilote } from '../linkedin/navigateur.js';
 import { lireEngageurs, type Budget } from '../linkedin/engageurs.js';
 import { MSG, traiterCollecteLinkedIn, type DependancesCollecte } from './collecte-linkedin.js';
-import { urlRecherche } from '../linkedin/recherche.js';
+import { MSG_RECHERCHE_SANS_REPONSE, urlRecherche } from '../linkedin/recherche.js';
 
 // --------------------------------------------------------------- pilote factice
 
@@ -96,6 +96,8 @@ function base(opts: {
   verrou?: boolean;
   plafonds?: { posts?: number; requetes?: number; personnes?: number; visites?: number };
   postsDuJour?: number;
+  /** La mise en pause de la source (`jr:linkedin_collecte_pause`) lève une erreur. */
+  pauseEchoue?: boolean;
   requetesDeLHeure?: number;
   /** Visites de profil déjà tracées sur les sept derniers jours. */
   visitesDeLaSemaine?: number;
@@ -133,6 +135,11 @@ function base(opts: {
     }
     if (t.includes('jr:linkedin_collecte_derniers')) {
       return rep((opts.derniersPassages ?? []).map((status) => ({ status })));
+    }
+    if (t.includes('jr:linkedin_collecte_pause')) {
+      if (opts.pauseEchoue) throw new Error('postgres://u:secret@proxy:1/db indisponible');
+      ecritures.push({ sql: 'pause', params });
+      return rep([]);
     }
     if (t.includes('jr:linkedin_collecte_clore')) {
       ecritures.push({ sql: 'clore', params });
@@ -855,6 +862,58 @@ describe('la source « recherche par mot-clé »', () => {
     expect(clos(b)!.params[3]).toBe(MSG.mots_cles_absents);
     expect(p.requetes).toEqual([]);
     expect(p.navigations).toEqual([]);
+  });
+
+  describe('un appel au navigateur resté sans réponse', () => {
+    const nomme = (nom: string) => Object.assign(new Error('Runtime.callFunctionOn timed out http://u:p@proxy'), { name: nom });
+    const sansReponse = (nom: string, ou: 'requete' | 'aller') => {
+      const p = pilote({ reponse: pages(ADA) });
+      const faux = async (): Promise<never> => {
+        throw nomme(nom);
+      };
+      return { ...p, pilote: { ...p.pilote, [ou]: faux } };
+    };
+
+    for (const [nom, ou] of [
+      ['ProtocolError', 'requete'],
+      ['TimeoutError', 'aller'],
+    ] as const) {
+      it(`${nom} met la source en pause, sans compter pour le disjoncteur`, async () => {
+        sansBruit();
+        const b = base({ source: sourceMots([MOTS, 'erp']), derniersPassages: ['error', 'error', 'error'] });
+        const p = sansReponse(nom, ou);
+        await expect(traiterCollecteLinkedIn(deps(p, b), JOB)).rejects.toMatchObject({ name: 'RechercheSansReponse', engageLeCompte: false });
+        const c = clos(b)!;
+        expect(c.params[2]).toBe('error');
+        expect(c.params[3]).toBe(MSG_RECHERCHE_SANS_REPONSE);
+        expect(c.params[11]).toBe(false);
+        // Un seul essai : le second sujet n'est pas tenté.
+        expect(p.navigations.length + p.requetes.length).toBeLessThanOrEqual(1);
+        expect(b.ecritures.filter((e) => e.sql === 'pause')).toHaveLength(1);
+        const ordre = b.ecritures.map((e) => e.sql);
+        expect(ordre.indexOf('pause')).toBeLessThan(ordre.indexOf('clore'));
+      });
+    }
+
+    it('si la pause échoue, le passage est quand même clos et l’erreur d’origine remonte', async () => {
+      sansBruit();
+      const journal = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const b = base({ source: sourceMots([MOTS]), pauseEchoue: true });
+      await expect(traiterCollecteLinkedIn(deps(sansReponse('ProtocolError', 'requete'), b), JOB)).rejects.toMatchObject({
+        name: 'RechercheSansReponse',
+      });
+      expect(clos(b)!.params[3]).toBe(MSG_RECHERCHE_SANS_REPONSE);
+      expect(journal.mock.calls.flat().join(' ')).not.toMatch(/secret|proxy/);
+    });
+
+    it('une erreur quelconque garde son comportement : pas de pause, verdict inchangé', async () => {
+      sansBruit();
+      const b = base({ source: sourceMots([MOTS]) });
+      const p = sansReponse('Error', 'requete');
+      await expect(traiterCollecteLinkedIn(deps(p, b), JOB)).rejects.toThrow();
+      expect(b.ecritures.filter((e) => e.sql === 'pause')).toEqual([]);
+      expect(clos(b)!.params[3]).toBe('Collecte interrompue (Error).');
+    });
   });
 
   it('un défi pendant la recherche suspend la session', async () => {
