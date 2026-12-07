@@ -8,17 +8,10 @@ import { dateRelativeCourte } from '../../../lib/dates';
 import { formatNombre, formatPourcentage, localeCourante } from '../../../lib/nombres';
 import { aUneEtapeEmail } from '../../../lib/canaux-sequence';
 import { Carte, EnTetePage, EtatVide, Puce, Table, TuileLogo } from '../../../components/ui';
-import type { PuceTon } from '../../../components/ui';
 import { PileDeBoites } from '../../../components/campagne/PileDeBoites';
+import { TON_STATUT_CAMPAGNE } from '../../../lib/statut-campagne';
 
 export const revalidate = 60;
-
-const TON_STATUT_CAMPAGNE: Record<CampaignStatus, PuceTon> = {
-  draft: 'gris',
-  active: 'bon',
-  paused: 'attention',
-  archived: 'gris',
-};
 
 /**
  * Revue F5, point 7 : harmonisation avec Aujourd'hui et la vue d'ensemble de campagne — un
@@ -157,7 +150,7 @@ export default async function CampagnesPage({
                     </div>
                   ),
                   statut: (
-                    <Puce ton={TON_STATUT_CAMPAGNE[campagne.statut]} point={campagne.statut !== 'draft'}>
+                    <Puce ton={TON_STATUT_CAMPAGNE[campagne.statut]} point>
                       {t(`status.${campagne.statut}`)}
                     </Puce>
                   ),

@@ -100,6 +100,7 @@
 .jr-puce.bon { color: var(--jr-bon); border-color: transparent; background: var(--jr-bon-doux); } .jr-puce.bon .point { background: var(--jr-bon); }
 .jr-puce.attention { color: var(--jr-attention); border-color: transparent; background: var(--jr-attention-doux); } .jr-puce.attention .point { background: var(--jr-attention); }
 .jr-puce.erreur { color: var(--jr-erreur); border-color: transparent; background: var(--jr-erreur-doux); } .jr-puce.erreur .point { background: var(--jr-erreur); }
+.jr-puce.info { color: var(--jr-info); border-color: transparent; background: var(--jr-info-doux); } .jr-puce.info .point { background: var(--jr-info); }
 .jr-puce.accent { color: var(--jr-accent); border-color: transparent; background: var(--jr-accent-doux); }
 .jr-puce.li { color: var(--jr-linkedin); border-color: transparent; background: var(--jr-linkedin-doux); }
 .jr-puce.gris { color: var(--jr-secondaire); border-color: transparent; background: var(--jr-fond); }

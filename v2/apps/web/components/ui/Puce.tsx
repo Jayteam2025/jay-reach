@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-export type PuceTon = 'bon' | 'attention' | 'erreur' | 'accent' | 'li' | 'gris';
+export type PuceTon = 'bon' | 'attention' | 'erreur' | 'accent' | 'info' | 'li' | 'gris';
 
 export type PuceProps = {
   ton?: PuceTon;
