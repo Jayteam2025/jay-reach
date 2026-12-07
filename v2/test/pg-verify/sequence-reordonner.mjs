@@ -2,14 +2,19 @@
 // Aucune requête de production n'est recopiée ici : seules les fixtures sont en SQL.
 //
 // Mutations qui font rougir :
-//   1. sequence.ts, deplacerEtape : retirer le `if (figee.rows[0]?.fige) throw` — 4 et 4b rougissent.
+//   1. sequence.ts, deplacerEtape : retirer le `if (figee.rows[0]?.fige) throw` — 4, 4b, 8b, 10a et 10b rougissent.
 //   2. sequence.ts, deplacerEtape : remplacer `position < $2`/`position > $2` par `position = $2 -/+ 1`
 //      (rang au lieu de voisine) — 1 et 2 rougissent (positions 1, 3, 7 : trous).
 //   3. sequence.ts, deplacerEtape : retirer le filtre `campaign_id = $2` de la recherche d'étape — 5 rougit.
 //   4. sequence.ts, deplacerEtape : retirer la garde invitation/message — 6 et 6b rougissent.
-//   6. sequence.ts, SQL_ORDRE_FIGE : retirer l'exclusion des inscriptions de test — 8 rougit.
+//   6. sequence.ts, SQL_ORDRE_FIGE : retirer l'exclusion `not like 'test:%'` — 8 et 8a (action test seule) rougissent.
+//   8. sequence.ts, SQL_ORDRE_FIGE : retirer la branche « campagne active » — 10b et 10c rougissent.
+//   9. sequence.ts, SQL_ORDRE_FIGE : retirer la branche « action réelle » — 4, 4b, 4d, 8b, 8c et 10a rougissent.
+//  10. sequence.ts, SQL_ORDRE_FIGE : ajouter une branche « une inscription existe » — 4e, 4f, 10d et 10e (inscrit sans action) rougissent.
+//  11. sequence.ts, SQL_ORDRE_FIGE : remplacer `a.idempotency_key not like` par `like` — 8, 8a, 4, 4b, 4d et 10a rougissent.
+//  12. sequence.ts, SQL_ORDRE_FIGE : retirer `or c.activated_at is not null` — 10f et 10g rougissent.
 //   7. sequence.ts, deplacerEtape : retirer le filtre de canal des voisines — 9 rougit.
-//   5. sequence.ts, lireSequence : `ordreFige` toujours false — 4d rougit.
+//   5. sequence.ts, lireSequence : `ordreFige` toujours false — 4d, 8c, 10a et 10b rougissent.
 import pg from 'pg';
 import { deplacerEtape, lireSequence, ErreurConflit, ErreurIntrouvable, ForbiddenError } from './_sequence-reordonner-bundle.mjs';
 
@@ -97,18 +102,23 @@ async function boutsDeSequence() {
 }
 
 async function ordreFige() {
-  console.log('\n# 4. ordre figé dès qu\'une inscription existe');
+  console.log('\n# 4. ordre figé dès qu\'une action réelle existe');
   const m = await monde();
   const [a] = await sequence(m.campagne, [[1, 'email', 24], [3, 'email', 48], [7, 'email', 72]]);
   const avant = await lireSequence(m.ctx, { campagneId: m.campagne });
   check('4c sans inscription : ordreFige false', avant.ordreFige === false);
   await inscrire(m);
+  const sans = await lireSequence(m.ctx, { campagneId: m.campagne });
+  check('4e brouillon avec une inscription sans action : ordreFige false (cas de l\'opérateur)', sans.ordreFige === false);
+  await deplacerEtape(m.ctx, { campagneId: m.campagne, etapeId: a, sens: 'bas' });
+  check('4f ... et le déplacement passe', ordre(await lire(m.campagne)) === '48,24,72', ordre(await lire(m.campagne)));
+  await inscriptionAvecActions(m, ['reel']);
   const refus = await echoue(() => deplacerEtape(m.ctx, { campagneId: m.campagne, etapeId: a, sens: 'bas' }), ErreurConflit);
-  check('4 une inscription (statut stopped) : ErreurConflit', refus);
+  check('4 une action réelle (scheduled, campagne en brouillon) : ErreurConflit', refus);
   const rows = await lire(m.campagne);
-  check('4b positions et ordre inchangés', ordre(rows) === '24,48,72' && positions(rows) === '1,3,7', `${ordre(rows)} ${positions(rows)}`);
+  check('4b positions et ordre inchangés', ordre(rows) === '48,24,72' && positions(rows) === '1,3,7', `${ordre(rows)} ${positions(rows)}`);
   const apres = await lireSequence(m.ctx, { campagneId: m.campagne });
-  check('4d avec inscription : ordreFige true', apres.ordreFige === true);
+  check('4d avec action réelle : ordreFige true', apres.ordreFige === true);
 }
 
 async function inscriptionAvecActions(m, cles) {
@@ -136,6 +146,35 @@ async function ordreFigeEtTests() {
   const lue2 = await lireSequence(m2.ctx, { campagneId: m2.campagne });
   check('8c test + action non-test : ordreFige true', lue2.ordreFige === true);
   check('8d positions inchangées', ordre(await lire(m2.campagne)) === '24,48');
+}
+
+async function statutDeCampagne() {
+  console.log('\n# 10. le statut de la campagne entre dans le critère');
+  const m = await monde();
+  const [a] = await sequence(m.campagne, [[1, 'email', 24], [3, 'email', 48]]);
+  await q(`update campaigns set status = 'paused' where id = $1`, [m.campagne]);
+  await inscrire(m);
+  const lue = await lireSequence(m.ctx, { campagneId: m.campagne });
+  check('10d campagne en pause, inscrit sans action : ordreFige false', lue.ordreFige === false);
+  await deplacerEtape(m.ctx, { campagneId: m.campagne, etapeId: a, sens: 'bas' });
+  check('10e ... et le déplacement passe', ordre(await lire(m.campagne)) === '48,24', ordre(await lire(m.campagne)));
+  const m2 = await monde();
+  const [a2] = await sequence(m2.campagne, [[1, 'email', 24], [3, 'email', 48]]);
+  await q(`update campaigns set status = 'paused' where id = $1`, [m2.campagne]);
+  await inscriptionAvecActions(m2, ['reel']);
+  check('10a pause + action réelle : ErreurConflit', await echoue(() => deplacerEtape(m2.ctx, { campagneId: m2.campagne, etapeId: a2, sens: 'bas' }), ErreurConflit));
+  check('10a2 ... ordreFige true', (await lireSequence(m2.ctx, { campagneId: m2.campagne })).ordreFige === true);
+  const m3 = await monde();
+  const [a3] = await sequence(m3.campagne, [[1, 'email', 24], [3, 'email', 48]]);
+  await q(`update campaigns set status = 'active' where id = $1`, [m3.campagne]);
+  check('10b active sans inscription ni action : ErreurConflit', await echoue(() => deplacerEtape(m3.ctx, { campagneId: m3.campagne, etapeId: a3, sens: 'bas' }), ErreurConflit));
+  check('10c ... ordreFige true, ordre inchangé', (await lireSequence(m3.ctx, { campagneId: m3.campagne })).ordreFige === true && ordre(await lire(m3.campagne)) === '24,48');
+  const m4 = await monde();
+  const [a4] = await sequence(m4.campagne, [[1, 'email', 24], [3, 'email', 48]]);
+  await q(`update campaigns set status = 'paused', activated_at = now() where id = $1`, [m4.campagne]);
+  await inscrire(m4);
+  check('10f lancée puis en pause, sans action réelle : ErreurConflit', await echoue(() => deplacerEtape(m4.ctx, { campagneId: m4.campagne, etapeId: a4, sens: 'bas' }), ErreurConflit));
+  check('10g ... ordreFige true, ordre inchangé', (await lireSequence(m4.ctx, { campagneId: m4.campagne })).ordreFige === true && ordre(await lire(m4.campagne)) === '24,48');
 }
 
 async function voisineCanalCache() {
@@ -190,7 +229,7 @@ async function droits() {
 }
 
 async function main() {
-  await jouer(echangeBasEtHaut, boutsDeSequence, ordreFige, ordreFigeEtTests, voisineCanalCache, etapeEtrangere, gardeInvitation, droits);
+  await jouer(echangeBasEtHaut, boutsDeSequence, ordreFige, ordreFigeEtTests, statutDeCampagne, voisineCanalCache, etapeEtrangere, gardeInvitation, droits);
   console.log(`\n[sequence-reordonner] ${failures === 0 ? 'TOUT VERT' : `${failures} ÉCHEC(S)`}`);
   await pool.end();
   process.exit(failures === 0 ? 0 : 1);

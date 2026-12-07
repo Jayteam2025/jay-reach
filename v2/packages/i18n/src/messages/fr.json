@@ -968,7 +968,7 @@
         "delayHours": "{n, plural, one {# heure après} other {# heures après}}",
         "endTitle": "Fin de séquence",
         "endText": "{n, plural, one {# contact est allé au bout sans répondre, il reste} other {# contacts sont allés au bout sans répondre, ils restent}} dans la campagne : on ne les recontacte pas.",
-        "orderLocked": "L'ordre est figé dès qu'un contact est inscrit."
+        "orderLocked": "L'ordre est figé dès que la campagne a démarré."
       },
       "card": {
         "step": "Étape {n}",
