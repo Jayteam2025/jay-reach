@@ -39,7 +39,8 @@
 //  22. retirer le réveil — A1 (c3, c4, c5) ; `now()` au lieu de `scheduled_for` — A1 (c3, c4, c5).
 //  23. retirer l'étape 12 (échéance des envois en vol) — A1 (c6), A6, B11.
 //  24. retirer la règle (b) — A5.   25. retirer le pré-verrou des inscriptions (étape 4) — B1, B5, B8 (40P01), B10.
-//  26. retirer l'étape 4 bis (verrou des actions de l'étape) — B8, B10, B11.
+//  26. retirer l'étape 4 bis (verrou des actions de l'étape) — B11 (X annulée : rouge sémantique, pas un délai d'attente).
+//  28. retirer le `not exists` de l'étape 10 (en vol) — C1 (§8) : échéance posée à tort, l'inscription n'avance plus.
 //  27. FOR SHARE au lieu de FOR UPDATE sur la campagne — B1, B5 ne sont plus bloqués.
 // Entrelacements forcés par pg_blocking_pids ; les 40P01 (B7, B10) par des pools à `deadlock_timeout` imposé (la
 // victime est celle dont le délai expire en premier). `applyToEnrollment` (privée) est rejouée à la main en B8.
@@ -59,6 +60,7 @@ import {
   SQL_ENFILER_ACTION_LINKEDIN,
   SQL_RECLAMER_ACTION,
   enregistrerResultat,
+  cloreDepartReel,
   reprendreInscriptionsSansCoordonnee,
 } from './_sequence-supprimer-bundle.mjs';
 
@@ -1161,7 +1163,7 @@ async function interblocageEnregistrement() {
       if (demarre || !/update enrollments/i.test(sql)) return;
       demarre = true;
       supp = lancer(() => supprimerEtape(m, S[0], poolSupp));
-      await attendreBloquee('jr:supprimer_etape_verrou_actions', null);
+      await attendreBloquee('jr:supprimer_etape_', null);
     };
     const rec = await lancer(() => enregistrerResultat(exAvant(poolRec, hook), { organizationId: m.org, queueId: file, status: 'sent' })).promesse;
     const rs = await supp.promesse;
@@ -1196,7 +1198,7 @@ async function replyPendantSuppression() {
   const contact = (await q(`select contact_id from enrollments where id = $1`, [eR])).rows[0].contact_id;
   const h = await tenir(`select 1 from actions where id = $1 for update`, [idY]);
   const s = lancer(() => supprimerEtape(m, S[0]));
-  const pidSupp = await attendreBloquee('jr:supprimer_etape_verrou_actions', h.pid);
+  const pidSupp = await attendreBloquee('jr:supprimer_etape_', h.pid);
   // La réponse : mêmes deux instructions et même ordre que `applyToEnrollment` (record-reply.ts, privée), dans une transaction.
   const rep = lancer(async () => {
     const c = await pool.connect();
@@ -1243,6 +1245,29 @@ async function deuxSuppressions() {
   }
 }
 
+/**
+ * C1 (§8). Inscription à l'ancien c = k+1, next_action_at nul, en attente d'une approbation sur l'étape k+1, dont l'action
+ * de l'étape supprimée k est partie depuis longtemps. Après le décalage elle est à c = k : elle ne doit PAS être prise pour
+ * un envoi en vol (sinon échéance passée, et le départ réel n'avance plus jamais l'inscription).
+ */
+async function enVolDejaPasseLaSuivante() {
+  console.log('\n# C1 (§8). en attente d\'approbation sur k+1, action de k partie depuis longtemps : pas d\'échéance posée');
+  const m = await monde();
+  const S = await etapesPos(m, [[0, 'call', 24], [1, 'call', 48], [2, 'call', 72]]);
+  const e = await insc(m, { etape: 2 });
+  await act(m, e, S[1], 'dispatched', { depart: "now() - interval '10 days'" });
+  const attente = await act(m, e, S[2], 'pending_approval');
+  await supprimerEtape(m, S[1]);
+  const apres = await ligneEtat(e);
+  check('C1 après la suppression : c = k (1), next_action_at toujours nul', apres.c === 1 && apres.na === null, JSON.stringify(apres));
+  // Approbation puis départ réel par le code de production du moteur (transports : cloreDepartReel, rang de l'étape partie).
+  await q(`update actions set status = 'dispatched', dispatched_at = now() where id = $1`, [attente]);
+  const rang = (await q(`select count(*)::int n from sequence_steps where campaign_id = $1 and position < (select position from sequence_steps where id = $2)`, [m.campagne, S[2]])).rows[0].n;
+  await cloreDepartReel(pool, { enrollmentId: e, campaignId: m.campagne, currentStep: apres.c, rangEtapePartie: rang }, new Date());
+  const fin = await ligneEtat(e);
+  check('C1 après le départ réel (cloreDepartReel) : l\'inscription avance (c = 2, terminée : dernière étape)', fin.c === 2 && fin.status === 'completed', JSON.stringify(fin));
+}
+
 async function blocageDesActions() {
   console.log('\n# B11 (§7.A). enfilage puis réclamation d\'une action pendant l\'attente de la suppression sur une autre action');
   const m = await monde();
@@ -1257,8 +1282,8 @@ async function blocageDesActions() {
   const contact = (await q(`select contact_id from enrollments where id = $1`, [eX])).rows[0].contact_id;
   const c3 = await tenir(`select 1 from actions where id = $1 for update`, [idY]);
   const supp = lancer(() => supprimerEtape(m, S[0]));
-  const bloque = await attendreBloquee('jr:supprimer_etape_verrou_actions', c3.pid);
-  check('B11 la suppression attend Y (4 bis), bloquée par C3', bloque !== null);
+  const bloque = await attendreBloquee('jr:supprimer_etape_', c3.pid);
+  check('B11 la suppression attend Y (une instruction de suppression), bloquée par C3', bloque !== null);
   // C1 : enfile puis réclame X pendant ce temps.
   const enf = await q(SQL_ENFILER_ACTION_LINKEDIN, [m.org, contact, null, 'https://www.linkedin.com/in/x/', 'message', 'bonjour', 'serveur', idX]);
   const fileX = enf.rows[0]?.id;
@@ -1319,12 +1344,13 @@ async function droits() {
 }
 
 await jouer(verrouTick, verrouArreterSequence, verrouAbsences, verrouPauseSurEtape, verrouInscription, verrouReprendreInscription, verrouRelancerEnvoi,
-  classesA, classesAZero, classesADerniere, classesAPasCoordonnee, refusInvitation, echecApresSuppression,
+  classesA, classesAZero, classesADerniere, classesAPasCoordonnee, refusInvitation, echecApresSuppression, enVolDejaPasseLaSuivante,
   tickBloquePuisLibere, gelEtAnnulation, reclamationEtAnnulation, passe2Reelle, enfilageEtAnnulation, arretPendantSuppression,
   reprisesPendantSuppression, interblocageReclamation, interblocageEnregistrement, replyPendantSuppression, deuxSuppressions, blocageDesActions,
   droits);
 
 // Une garde retirée peut laisser une connexion tierce ouverte : ne jamais attendre la fermeture indéfiniment.
-await Promise.race([pool.end(), rire(5000)]);
+const fermeture = await Promise.race([pool.end().then(() => 'ok'), rire(5000).then(() => 'delai')]);
+if (fermeture !== 'ok') check('fermeture du pool : une connexion est restée ouverte (client non rendu)', false, 'pool.end() > 5 s');
 console.log(failures === 0 ? '\nTOUT OK' : `\n${failures} ÉCHEC(S)`);
 process.exit(failures === 0 ? 0 : 1);

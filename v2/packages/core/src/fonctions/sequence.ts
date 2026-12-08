@@ -750,6 +750,9 @@ export const SQL_SUPPRIMER_EN_VOL = `select e.id, max(a.dispatched_at) as dispat
   from enrollments e join actions a on a.enrollment_id = e.id and a.organization_id = e.organization_id /* jr:supprimer_etape_en_vol */
  where e.campaign_id = $1 and e.organization_id = $2 and e.status = 'active' and e.next_action_at is null
    and e.current_step = $3 and a.step_id = $4 and a.status <> 'cancelled' and a.idempotency_key not like 'test:%'
+   and not exists (select 1 from actions b where b.enrollment_id = e.id and b.organization_id = e.organization_id
+                      and b.idempotency_key not like 'test:%'
+                      and b.step_id = (select id from sequence_steps where campaign_id = $1 order by position offset $3 + 1 limit 1))
  group by e.id`;
 export const SQL_SUPPRIMER_ETAPE_SUPPRIMER = `delete from sequence_steps /* jr:supprimer_etape_supprimer */ where id = $1 and campaign_id = $2`;
 export const SQL_SUPPRIMER_DELAI_RANG = `select delay_hours from sequence_steps /* jr:supprimer_etape_delai */

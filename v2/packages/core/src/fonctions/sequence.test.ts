@@ -652,7 +652,8 @@ describe('supprimerEtape', () => {
     const delai = appelsDe(ctx).find((a) => /jr:supprimer_etape_delai/.test(String(a[0])));
     expect(delai?.[1]).toEqual([campagneId, 2]);
     const ech = appelsDe(ctx).find((a) => /jr:supprimer_etape_echeance/.test(String(a[0])));
-    const quand = new Date(String((ech?.[1] as unknown[])[2])).getTime();
+    const paramsEch = ech?.[1];
+    const quand = new Date(String(Array.isArray(paramsEch) ? paramsEch[2] : '')).getTime();
     const depart = new Date('2026-12-08T10:00:00Z').getTime();
     // 24 h de délai, jitter de +-20 % (`echeanceEtapeSuivante`).
     expect(quand).toBeGreaterThan(depart + 24 * 3_600_000 * 0.75);

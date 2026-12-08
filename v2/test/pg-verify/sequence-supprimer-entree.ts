@@ -19,3 +19,4 @@ export * as supprimer from '../../packages/core/src/fonctions/sequence.js';
 export { SQL_GELER_CORPS_EMAIL } from '../../apps/worker/src/handlers/email-salesblink.js';
 export { SQL_ENFILER_ACTION_LINKEDIN } from '../../apps/worker/src/db.js';
 export { SQL_RECLAMER_ACTION, enregistrerResultat } from '../../packages/core/src/linkedin/file.js';
+export { cloreDepartReel, avancerApresRejeuParti } from '../../packages/core/src/sequencer/echeance.js';
