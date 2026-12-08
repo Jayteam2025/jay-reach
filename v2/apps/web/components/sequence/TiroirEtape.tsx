@@ -170,7 +170,7 @@ export function TiroirEtape({
       if (res.ok) {
         fermer();
       } else {
-        setErreur(res.error);
+        setErreur(res.code === 'reessayer' ? t('drawer.errorRetryGeneric') : res.error);
         setIssues(res.issues);
       }
     });
@@ -197,7 +197,14 @@ export function TiroirEtape({
     startTransition(async () => {
       const res = await actionEnvoyerTest(campagneId, etape.id);
       if (res.ok) setTestMessage(t('drawer.testSent'));
-      else setErreur(res.code === 'accroche_test' ? t('drawer.errorOpenerTest') : res.error);
+      else
+        setErreur(
+          res.code === 'accroche_test'
+            ? t('drawer.errorOpenerTest')
+            : res.code === 'reessayer'
+              ? t('drawer.errorRetryGeneric')
+              : res.error,
+        );
     });
   }
 

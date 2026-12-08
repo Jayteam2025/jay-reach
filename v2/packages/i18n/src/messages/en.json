@@ -1022,6 +1022,7 @@
         "openerPreview": "[opener written by the AI for each person]",
         "errorOpenerTest": "The test cannot show the AI opener: it is written for each person. The preview shows where it goes.",
         "errorRetry": "The deletion ran into a send in progress. Try again in a moment: nothing was changed.",
+        "errorRetryGeneric": "A send was in progress at the same moment. Try again in a moment: nothing was changed.",
         "deleteInviteBlocked": "This invitation comes before a LinkedIn message: delete the message first, it cannot go out without an invitation."
       },
       "avertissements": {
