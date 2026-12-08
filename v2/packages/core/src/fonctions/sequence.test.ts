@@ -5,12 +5,14 @@ import { echeanceEtapeSuivante } from '../sequencer/scheduling.js';
 import type { Executeur } from '../executeur.js';
 import type { Contexte } from './contexte.js';
 import { ErreurIntrouvable, ErreurEntree } from './contexte.js';
+import { ErreurConflit } from './campagnes.js';
 import {
   lireSequence,
   lireCampagnePourEtape,
   enregistrerEtape,
   enregistrerVersionModele,
   supprimerEtape,
+  invitationSuivieDUnMessage,
   deplacerEtape,
   apercuEtape,
   envoyerTest,
@@ -549,26 +551,125 @@ describe('enregistrerVersionModele', () => {
   });
 });
 
+// Le SQL de `supprimerEtape` ne se prouve pas sur un pool factice : voir test/pg-verify/sequence-supprimer.sh.
 describe('supprimerEtape', () => {
+  const lignesBase = {
+    'jr:supprimer_etape_campagne': [{ id: campagneId }],
+    'jr:supprimer_etape_lire': [{ position: 3, channel: 'email', rang: 2 }],
+    'jr:supprimer_etape_regle': [{ fige: true, message_apres: false }],
+    'jr:supprimer_etape_supprimer': [{ id: etapeId }],
+  };
+  const ordre = (ctx: Contexte): string[] =>
+    texteDesAppels(ctx).flatMap((t) => /jr:(supprimer_etape_\w+)/.exec(t)?.[1] ?? []);
+
   it('refuse un opérateur (rôle admin requis)', async () => {
     const ctx = faux({}, 'operator');
     await expect(supprimerEtape(ctx, { campagneId, etapeId })).rejects.toThrow(ForbiddenError);
+    expect(appelsDe(ctx)).toHaveLength(0);
+  });
+
+  it('lève ErreurIntrouvable si la campagne n’existe pas, avant toute écriture', async () => {
+    const ctx = faux({}, 'admin');
+    await expect(supprimerEtape(ctx, { campagneId, etapeId })).rejects.toThrow(ErreurIntrouvable);
+    expect(ordre(ctx)).toEqual(['supprimer_etape_campagne']);
   });
 
   it('lève ErreurIntrouvable si l’étape n’existe pas dans cette campagne', async () => {
-    const ctx = faux({ 'jr:sequence_etape_campagne_lire': [{ name: 'X', source_id: null, locale: 'fr' }] }, 'admin');
+    const ctx = faux({ 'jr:supprimer_etape_campagne': [{ id: campagneId }] }, 'admin');
     await expect(supprimerEtape(ctx, { campagneId, etapeId })).rejects.toThrow(ErreurIntrouvable);
   });
 
-  it('supprime l’étape et journalise', async () => {
+  it('enchaîne les instructions dans l’ordre de la note (campagne, étape, règle, inscriptions, actions, file, annulation, passe 2, décalage, en vol, delete)', async () => {
+    const ctx = faux(lignesBase, 'admin');
+    await supprimerEtape(ctx, { campagneId, etapeId });
+    expect(ordre(ctx)).toEqual([
+      'supprimer_etape_campagne',
+      'supprimer_etape_lire',
+      'supprimer_etape_regle',
+      'supprimer_etape_verrou_inscriptions',
+      'supprimer_etape_verrou_actions',
+      'supprimer_etape_file',
+      'supprimer_etape_actions',
+      'supprimer_etape_file',
+      'supprimer_etape_decaler',
+      'supprimer_etape_en_vol',
+      'supprimer_etape_supprimer',
+    ]);
+    // Le décalage reçoit le rang k.
+    const decaler = appelsDe(ctx).find((a) => /jr:supprimer_etape_decaler/.test(String(a[0])));
+    expect(decaler?.[1]).toEqual([campagneId, 'org-1', 2]);
+  });
+
+  it('refuse (ErreurConflit) une invitation suivie d’un message dans une campagne figée, sans rien écrire', async () => {
+    const ctx = faux(
+      { ...lignesBase, 'jr:supprimer_etape_lire': [{ position: 1, channel: 'linkedin_invite', rang: 0 }], 'jr:supprimer_etape_regle': [{ fige: true, message_apres: true }] },
+      'admin',
+    );
+    await expect(supprimerEtape(ctx, { campagneId, etapeId })).rejects.toThrow(ErreurConflit);
+    expect(ordre(ctx)).toEqual(['supprimer_etape_campagne', 'supprimer_etape_lire', 'supprimer_etape_regle']);
+  });
+
+  it.each([
+    ['brouillon (non figé)', { fige: false, message_apres: true }, 'linkedin_invite'],
+    ['pas de message après', { fige: true, message_apres: false }, 'linkedin_invite'],
+    ['étape email', { fige: true, message_apres: true }, 'email'],
+  ])('permet la suppression : %s', async (_nom, regle, channel) => {
+    const ctx = faux({ ...lignesBase, 'jr:supprimer_etape_lire': [{ position: 1, channel, rang: 0 }], 'jr:supprimer_etape_regle': [regle] }, 'admin');
+    await expect(supprimerEtape(ctx, { campagneId, etapeId })).resolves.toBeUndefined();
+  });
+
+  it('réveille avec le scheduled_for des actions annulées, hors envois de test', async () => {
     const ctx = faux(
       {
-        'jr:sequence_etape_campagne_lire': [{ name: 'X', source_id: null, locale: 'fr' }],
-        'jr:sequence_etape_supprimer': [{ id: etapeId }],
+        ...lignesBase,
+        'jr:supprimer_etape_actions': [
+          { enrollment_id: 'e1', idempotency_key: 'k1', quand: '2026-12-09 10:00:00+00' },
+          { enrollment_id: 'e2', idempotency_key: 'test:x', quand: '2026-12-09 11:00:00+00' },
+        ],
       },
       'admin',
     );
-    await expect(supprimerEtape(ctx, { campagneId, etapeId })).resolves.toBeUndefined();
+    await supprimerEtape(ctx, { campagneId, etapeId });
+    const reveil = appelsDe(ctx).find((a) => /jr:supprimer_etape_reveiller/.test(String(a[0])));
+    expect(reveil?.[1]).toEqual([['e1'], ['2026-12-09 10:00:00+00'], 'org-1']);
+    // `test:%` aussi exclu de la requête « en vol ».
+    const enVol = appelsDe(ctx).find((a) => /jr:supprimer_etape_en_vol/.test(String(a[0])));
+    expect(String(enVol?.[0])).toMatch(/not like 'test:%'/);
+  });
+
+  it('ne réveille personne s’il n’y a aucune action annulée', async () => {
+    const ctx = faux(lignesBase, 'admin');
+    await supprimerEtape(ctx, { campagneId, etapeId });
+    expect(ordre(ctx)).not.toContain('supprimer_etape_reveiller');
+  });
+
+  it('pose l’échéance d’une inscription en vol avec le délai de l’étape au rang k, sinon maintenant', async () => {
+    const ctx = faux(
+      { ...lignesBase, 'jr:supprimer_etape_en_vol': [{ id: 'e1', dispatched_at: new Date('2026-12-08T10:00:00Z') }], 'jr:supprimer_etape_delai': [{ delay_hours: 24 }] },
+      'admin',
+    );
+    await supprimerEtape(ctx, { campagneId, etapeId });
+    const delai = appelsDe(ctx).find((a) => /jr:supprimer_etape_delai/.test(String(a[0])));
+    expect(delai?.[1]).toEqual([campagneId, 2]);
+    const ech = appelsDe(ctx).find((a) => /jr:supprimer_etape_echeance/.test(String(a[0])));
+    const quand = new Date(String((ech?.[1] as unknown[])[2])).getTime();
+    const depart = new Date('2026-12-08T10:00:00Z').getTime();
+    // 24 h de délai, jitter de +-20 % (`echeanceEtapeSuivante`).
+    expect(quand).toBeGreaterThan(depart + 24 * 3_600_000 * 0.75);
+    expect(quand).toBeLessThan(depart + 24 * 3_600_000 * 1.25);
+  });
+});
+
+describe('invitationSuivieDUnMessage', () => {
+  const e = (id: string, position: number, canalDetaille: 'email' | 'linkedin_invite' | 'linkedin_message') => ({ id, position, canalDetaille });
+  it('vrai pour une invitation suivie d’un message', () => {
+    expect(invitationSuivieDUnMessage([e('a', 1, 'linkedin_invite'), e('b', 2, 'linkedin_message')], 'a')).toBe(true);
+  });
+  it('faux si le message précède, s’il n’y en a pas, ou si l’étape n’est pas une invitation', () => {
+    expect(invitationSuivieDUnMessage([e('b', 1, 'linkedin_message'), e('a', 2, 'linkedin_invite')], 'a')).toBe(false);
+    expect(invitationSuivieDUnMessage([e('a', 1, 'linkedin_invite'), e('b', 2, 'email')], 'a')).toBe(false);
+    expect(invitationSuivieDUnMessage([e('a', 1, 'email'), e('b', 2, 'linkedin_message')], 'a')).toBe(false);
+    expect(invitationSuivieDUnMessage([e('a', 1, 'email')], 'inconnu')).toBe(false);
   });
 });
 

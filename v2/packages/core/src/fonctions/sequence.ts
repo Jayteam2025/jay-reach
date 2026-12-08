@@ -694,16 +694,127 @@ export async function enregistrerEtape(ctx: Contexte, entree: unknown): Promise<
 
 export const schemaSupprimerEtape = z.object({ campagneId: z.string().uuid(), etapeId: z.string().uuid() });
 
+export const MSG_INVITATION_AVANT_MESSAGE =
+  "Supprimez d'abord le message LinkedIn qui suit cette invitation : un message ne part jamais sans invitation.";
+
+/**
+ * Vrai si l'étape est une invitation LinkedIn suivie (plus loin dans la séquence) d'un message LinkedIn. Pur : l'écran
+ * s'en sert pour désactiver le bouton « Supprimer », `supprimerEtape` applique la même règle en base.
+ */
+export function invitationSuivieDUnMessage(
+  etapes: readonly { id: string; position: number; canalDetaille: CanalEtape }[],
+  etapeId: string,
+): boolean {
+  const etape = etapes.find((e) => e.id === etapeId);
+  if (!etape || etape.canalDetaille !== 'linkedin_invite') return false;
+  return etapes.some((e) => e.canalDetaille === 'linkedin_message' && e.position > etape.position);
+}
+
+// Suppression d'une étape (#219). Chaque instruction est une constante exportée : le harnais pg-verify exécute celle
+// de la production. Ordre des verrous : campagne, étape, inscriptions, actions de l'étape, file, actions.
+export const SQL_SUPPRIMER_CAMPAGNE = `select id from campaigns /* jr:supprimer_etape_campagne */
+  where id = $1 and organization_id = $2 for update`;
+export const SQL_SUPPRIMER_ETAPE_LIRE = `select s.position, s.channel::text as channel,
+       (select count(*)::int from sequence_steps o where o.campaign_id = s.campaign_id and o.position < s.position) as rang
+  from sequence_steps s /* jr:supprimer_etape_lire */
+ where s.id = $1 and s.campaign_id = $2 for update`;
+export const SQL_SUPPRIMER_REGLE_INVITATION = `select ${SQL_ORDRE_FIGE} as fige,
+       exists (select 1 from sequence_steps m where m.campaign_id = $1 and m.channel = 'linkedin_message' and m.position > $2) as message_apres
+       /* jr:supprimer_etape_regle */`;
+export const SQL_SUPPRIMER_VERROU_INSCRIPTIONS = `select id from enrollments /* jr:supprimer_etape_verrou_inscriptions */
+  where campaign_id = $1 and organization_id = $2 order by id for no key update`;
+/** 4 bis (§7.A) : verrou des actions de l'étape, instruction à part, pour que 5 et 6 prennent un instantané neuf. */
+export const SQL_SUPPRIMER_VERROU_ACTIONS = `select id from actions /* jr:supprimer_etape_verrou_actions */
+  where step_id = $1 and organization_id = $2 order by id for no key update`;
+export const SQL_SUPPRIMER_FILE = `update linkedin_action_queue q set status = 'cancelled', error_code = 'etape_supprimee', updated_at = now()
+  from actions a /* jr:supprimer_etape_file */
+ where a.step_id = $1 and a.organization_id = $2 and q.action_id = a.id and q.organization_id = a.organization_id
+   and q.status = 'pending'`;
+export const SQL_SUPPRIMER_ANNULER_ACTIONS = `update actions a set status = 'cancelled', error = 'etape_supprimee' /* jr:supprimer_etape_actions */
+ where a.step_id = $1 and a.organization_id = $2
+   and a.status in ('scheduled', 'approved', 'pending_approval', 'blocked') and a.dispatched_at is null
+   and case when a.channel in ('linkedin_invite', 'linkedin_message') then
+         not exists (select 1 from linkedin_action_queue q where q.action_id = a.id and q.organization_id = a.organization_id
+                      and (q.status in ('processing', 'sent') or (q.status = 'failed' and q.error_code = 'resultat_indetermine')))
+         and (a.body_frozen_at is null
+              or not exists (select 1 from linkedin_action_queue q where q.action_id = a.id
+                              and q.organization_id = a.organization_id and q.status = 'pending'))
+       else a.body_frozen_at is null end
+ returning a.enrollment_id, a.idempotency_key, a.scheduled_for::text as quand`;
+export const SQL_SUPPRIMER_DECALER = `update enrollments set current_step = current_step - 1 /* jr:supprimer_etape_decaler */
+  where campaign_id = $1 and organization_id = $2 and current_step > $3`;
+export const SQL_SUPPRIMER_REVEILLER = `update enrollments e set next_action_at = coalesce(v.quand, now()) /* jr:supprimer_etape_reveiller */
+  from (select distinct on (id) id, quand from unnest($1::uuid[], $2::timestamptz[]) as t(id, quand) order by id, quand) v
+ where e.id = v.id and e.organization_id = $3 and e.status = 'active' and e.next_action_at is null`;
+export const SQL_SUPPRIMER_EN_VOL = `select e.id, max(a.dispatched_at) as dispatched_at
+  from enrollments e join actions a on a.enrollment_id = e.id and a.organization_id = e.organization_id /* jr:supprimer_etape_en_vol */
+ where e.campaign_id = $1 and e.organization_id = $2 and e.status = 'active' and e.next_action_at is null
+   and e.current_step = $3 and a.step_id = $4 and a.status <> 'cancelled' and a.idempotency_key not like 'test:%'
+ group by e.id`;
+export const SQL_SUPPRIMER_ETAPE_SUPPRIMER = `delete from sequence_steps /* jr:supprimer_etape_supprimer */ where id = $1 and campaign_id = $2`;
+export const SQL_SUPPRIMER_DELAI_RANG = `select delay_hours from sequence_steps /* jr:supprimer_etape_delai */
+  where campaign_id = $1 order by position asc offset $2 limit 1`;
+export const SQL_SUPPRIMER_ECHEANCE_EN_VOL = `update enrollments set next_action_at = $3 /* jr:supprimer_etape_echeance */
+  where id = $1 and organization_id = $2 and status = 'active' and next_action_at is null`;
+
+/**
+ * Supprime une étape SANS déplacer les contacts en cours (#219) : une transaction, FOR UPDATE sur la campagne (c'est ce
+ * verrou qui bloque le tick, les pauses, les reprises). Les inscriptions au-delà de l'étape reculent d'un rang ; celles
+ * dont la prochaine étape était la supprimée passent à la suivante, au créneau prévu pour la supprimée, et leur action
+ * pas encore partie est annulée. Un 40P01 remonte tel quel (rien n'est écrit : la transaction est annulée).
+ */
 export async function supprimerEtape(ctx: Contexte, entree: unknown): Promise<void> {
   exiger(ctx, 'admin');
   const { campagneId, etapeId } = valider(schemaSupprimerEtape, entree);
-  await lireCampagnePourEtape(ctx, campagneId);
 
-  const res = await ctx.ex.query(
-    `delete from sequence_steps /* jr:sequence_etape_supprimer */ where id = $1 and campaign_id = $2`,
-    [etapeId, campagneId],
-  );
-  if (res.rowCount === 0) throw new ErreurIntrouvable('Étape');
+  await dansUneTransaction(ctx.ex, async (tx) => {
+    const org = ctx.organisationId;
+    const camp = await tx.query<{ id: string }>(SQL_SUPPRIMER_CAMPAGNE, [campagneId, org]);
+    if (!camp.rows[0]) throw new ErreurIntrouvable('Campagne');
+
+    const lue = await tx.query<{ position: number; channel: string; rang: number }>(SQL_SUPPRIMER_ETAPE_LIRE, [etapeId, campagneId]);
+    const etape = lue.rows[0];
+    if (!etape) throw new ErreurIntrouvable('Étape');
+    const k = etape.rang;
+
+    const regle = await tx.query<{ fige: boolean; message_apres: boolean }>(SQL_SUPPRIMER_REGLE_INVITATION, [campagneId, etape.position]);
+    if (regle.rows[0]?.fige && etape.channel === 'linkedin_invite' && regle.rows[0].message_apres) {
+      throw new ErreurConflit(MSG_INVITATION_AVANT_MESSAGE);
+    }
+
+    await tx.query(SQL_SUPPRIMER_VERROU_INSCRIPTIONS, [campagneId, org]);
+    await tx.query(SQL_SUPPRIMER_VERROU_ACTIONS, [etapeId, org]);
+    await tx.query(SQL_SUPPRIMER_FILE, [etapeId, org]);
+    const annulees = await tx.query<{ enrollment_id: string; idempotency_key: string; quand: string | null }>(
+      SQL_SUPPRIMER_ANNULER_ACTIONS,
+      [etapeId, org],
+    );
+    // Passe 2 : lignes enfilées pendant 5-6.
+    await tx.query(SQL_SUPPRIMER_FILE, [etapeId, org]);
+
+    await tx.query(SQL_SUPPRIMER_DECALER, [campagneId, org, k]);
+
+    const reveil = annulees.rows.filter((r) => !r.idempotency_key.startsWith('test:'));
+    if (reveil.length > 0) {
+      await tx.query(SQL_SUPPRIMER_REVEILLER, [reveil.map((r) => r.enrollment_id), reveil.map((r) => r.quand), org]);
+    }
+
+    const enVol = await tx.query<{ id: string; dispatched_at: Date | null }>(SQL_SUPPRIMER_EN_VOL, [campagneId, org, k, etapeId]);
+
+    const del = await tx.query(SQL_SUPPRIMER_ETAPE_SUPPRIMER, [etapeId, campagneId]);
+    if (del.rowCount === 0) throw new ErreurIntrouvable('Étape');
+
+    if (enVol.rows.length > 0) {
+      const suivante = await tx.query<{ delay_hours: number | null }>(SQL_SUPPRIMER_DELAI_RANG, [campagneId, k]);
+      const delai = suivante.rows[0] ? (suivante.rows[0].delay_hours ?? 0) : null;
+      const maintenant = Date.now();
+      for (const ligne of enVol.rows) {
+        const depart = ligne.dispatched_at ? new Date(ligne.dispatched_at).getTime() : maintenant;
+        const echeance = echeanceEtapeSuivante(depart, ligne.id, delai) ?? maintenant;
+        await tx.query(SQL_SUPPRIMER_ECHEANCE_EN_VOL, [ligne.id, org, new Date(echeance).toISOString()]);
+      }
+    }
+  });
 
   await ecrireEvenementEtape(ctx, 'step.deleted', campagneId, 'Étape de séquence supprimée.');
 }
