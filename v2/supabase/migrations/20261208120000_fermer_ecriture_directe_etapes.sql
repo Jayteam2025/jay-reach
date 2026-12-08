@@ -13,7 +13,7 @@ begin
   select string_agg(x, ', ') into r from (
     select 'sequence_steps:' || ro || ':' || p as x
       from unnest(array['anon', 'authenticated']) ro,
-           unnest(array['INSERT', 'UPDATE', 'DELETE']) p
+           unnest(array['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) p
      where has_table_privilege(ro, 'public.sequence_steps', p)
     union all
     -- CASE : SQL ne garantit pas l'évaluation court-circuitée d'un AND.
