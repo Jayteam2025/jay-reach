@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
-import { lireSequence, apercuEtape, colonnesDeListeCampagne, variablesDeLaCampagne, ErreurIntrouvable, type ApercuEtape } from '@jay-reach/core';
+import { lireSequence, apercuEtape, invitationSuivieDUnMessage, colonnesDeListeCampagne, variablesDeLaCampagne, ErreurIntrouvable, type ApercuEtape } from '@jay-reach/core';
 import { contexteCourant } from '../../../../../lib/contexte';
 import { EtatVide } from '../../../../../components/ui';
 import { FluxSequence } from '../../../../../components/sequence/FluxSequence';
@@ -65,6 +65,9 @@ export default async function CampagneSequencePage({
           variablesListe={variablesListe}
           nature={nature}
           aSourceDePost={aSourceDePost}
+          // Même règle que `supprimerEtape` en base : une fois l'ordre figé, une invitation suivie d'un message LinkedIn
+          // ne se supprime pas (le message ne peut pas partir sans invitation acceptée).
+          suppressionBloquee={vue.ordreFige && invitationSuivieDUnMessage(vue.etapes, etape.id)}
         />
       );
     }

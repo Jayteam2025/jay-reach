@@ -128,3 +128,62 @@ describe('TiroirEtape : exemple d’accroche', () => {
     expect(await rendre('linkedin_invite', '{{accroche_ia}}')).not.toContain('exemple-accroche');
   });
 });
+
+describe('TiroirEtape : suppression bloquée (#219)', () => {
+  async function rendre(suppressionBloquee: boolean | undefined): Promise<string> {
+    vi.resetModules();
+    vi.doMock('next-intl', () => ({ useTranslations: () => (cle: string) => cle }));
+    vi.doMock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+    vi.doMock('../../app/actions/step-message', () => ({
+      actionEnregistrerEtape: vi.fn(),
+      actionEnvoyerTest: vi.fn(),
+      actionSupprimerEtape: vi.fn(),
+    }));
+    vi.doMock('../../app/actions/accroche-exemple', () => ({ actionVoirExempleAccroche: vi.fn() }));
+    const { TiroirEtape } = await import('./TiroirEtape');
+    const etape: EtapeAModifier = {
+      id: 'etape-1',
+      position: 1,
+      titre: 'Invitation',
+      canal: 'linkedin_invite',
+      sujet: '',
+      corps: '',
+      delaiHeures: 0,
+      passes: 0,
+      repondusTotal: 0,
+    };
+    return renderToStaticMarkup(
+      <TiroirEtape
+        campagneId="camp-1"
+        etape={etape}
+        apercu={null}
+        variablesListe={[]}
+        nature="signal"
+        aSourceDePost={false}
+        suppressionBloquee={suppressionBloquee}
+      />,
+    );
+  }
+
+  /** Le bouton « Supprimer l'étape » : celui qui porte le libellé `drawer.delete`. */
+  function boutonSupprimer(html: string): string {
+    const m = html.match(/<button[^>]*>drawer\.delete<\/button>/);
+    if (!m) throw new Error('bouton de suppression introuvable');
+    return m[0];
+  }
+
+  it('bloquée : bouton désactivé, relié à la note qui dit pourquoi', async () => {
+    const html = await rendre(true);
+    const bouton = boutonSupprimer(html);
+    expect(bouton).toContain('disabled');
+    expect(bouton).toContain('aria-describedby="jr-tiroir-suppression-bloquee"');
+    expect(html).toContain('id="jr-tiroir-suppression-bloquee"');
+    expect(html).toContain('drawer.deleteInviteBlocked');
+  });
+
+  it('non bloquée (prop absente) : bouton actif, pas de note', async () => {
+    const html = await rendre(undefined);
+    expect(boutonSupprimer(html)).not.toContain('disabled');
+    expect(html).not.toContain('drawer.deleteInviteBlocked');
+  });
+});

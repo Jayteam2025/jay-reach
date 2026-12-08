@@ -1020,7 +1020,9 @@
         "listVariables": "Kolommen van de geïmporteerde lijst",
         "listVariablesEmpty": "Een campagne die door een geïmporteerd bestand wordt gevoed, biedt ook zijn kolommen aan: '{{'liste_nom_de_la_colonne'}}'.",
         "openerPreview": "[opener door de AI geschreven voor elke persoon]",
-        "errorOpenerTest": "De test kan de AI-opener niet tonen: ze wordt voor elke persoon geschreven. Het voorbeeld toont waar ze komt."
+        "errorOpenerTest": "De test kan de AI-opener niet tonen: ze wordt voor elke persoon geschreven. Het voorbeeld toont waar ze komt.",
+        "errorRetry": "Het verwijderen botste met een verzending die bezig was. Probeer het zo opnieuw: er is niets gewijzigd.",
+        "deleteInviteBlocked": "Deze uitnodiging gaat vooraf aan een LinkedIn-bericht: verwijder eerst het bericht, het kan niet vertrekken zonder uitnodiging."
       },
       "avertissements": {
         "messageSansInvitation": "Stap {n}: een LinkedIn-bericht bereikt alleen een connectie van de 1e graad. Voeg er een uitnodigingsstap vóór toe, anders wordt het nooit verstuurd.",
