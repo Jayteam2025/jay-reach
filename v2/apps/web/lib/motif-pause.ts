@@ -89,6 +89,7 @@ function cleRefusLinkedIn(code: string): string {
     case 'cannot_message':
       return 'linkedinPasRelation';
     case 'profile_not_found':
+    case 'profile_unavailable':
     case 'invalid_url':
       return 'linkedinProfil';
     case 'already_invited':

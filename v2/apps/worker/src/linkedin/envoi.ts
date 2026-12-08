@@ -23,6 +23,8 @@ export type CodeRefus =
   | 'already_invited'
   | 'cannot_invite'
   | 'cannot_message'
+  /** Refus propre à UNE cible (profil supprimé, restreint, bloqué) : ne dit rien de la session. */
+  | 'profile_unavailable'
   | 'profile_not_found'
   | 'invalid_url'
   /** Refus venu de LinkedIn (réponse 400) ou profil dont l'URN est illisible. */
@@ -74,6 +76,19 @@ const URL_PROFILS = 'https://www.linkedin.com/voyager/api/identity/dash/profiles
 const URL_INVITATION =
   'https://www.linkedin.com/voyager/api/voyagerRelationshipsDashMemberRelationships?action=verifyQuotaAndCreateV2';
 const URL_MESSAGE = 'https://www.linkedin.com/voyager/api/voyagerMessagingDashMessengerMessages?action=createMessage';
+/**
+ * Refus lus d'un 403 (et non d'un 401). Un 403 peut être propre à UNE cible : avant de bloquer
+ * la session, le handler le confirme par `sessionToujoursValide`. Marque hors des types
+ * (WeakSet) pour ne pas changer la forme des résultats ni des erreurs.
+ */
+const issusDUn403 = new WeakSet<object>();
+export const vientDUn403 = (refus: object): boolean => issusDUn403.has(refus);
+
+const marquer403 = <T extends object>(refus: T): T => {
+  issusDUn403.add(refus);
+  return refus;
+};
+
 const URL_MOI = 'https://www.linkedin.com/voyager/api/me';
 const URL_FIL = 'https://www.linkedin.com/feed/';
 
@@ -98,6 +113,62 @@ function lireJson(corps: string): unknown {
   } catch {
     return undefined;
   }
+}
+
+const SchemaMotifJournal = z.object({
+  message: z.string().optional().catch(undefined),
+  data: z
+    .object({
+      message: z.string().optional().catch(undefined),
+      exceptionClass: z.string().optional().catch(undefined),
+    })
+    .optional()
+    .catch(undefined),
+});
+
+/** Une ligne par refus >= 400 : statut et motif tronqué. Jamais l'URL, un cookie ou un jeton. */
+function journaliserRefus(statut: number, corps: string): void {
+  if (statut < 400) return;
+  const lu = SchemaMotifJournal.safeParse(lireJson(corps));
+  const motif = (lu.success ? (lu.data.data?.message ?? lu.data.message ?? lu.data.data?.exceptionClass ?? '') : '').slice(0, 160);
+  console.warn(`[envoi-linkedin] refus LinkedIn statut=${statut} message=${motif}`);
+}
+
+/** Un 403 dont le corps porte une `VoyagerUserVisibleException` : refus affiché à l'utilisateur, propre à la cible. */
+function refusVisibleDeCible(corps: string): boolean {
+  const lu = z
+    .object({ data: z.object({ exceptionClass: z.string() }) })
+    .safeParse(lireJson(corps));
+  return lu.success && lu.data.data.exceptionClass.endsWith('VoyagerUserVisibleException');
+}
+
+/**
+ * Confirme que la session vit encore : un GET `/me`. Faux sur tout statut hors 2xx et sur
+ * toute exception (réseau comprise) : dans le doute, la session reste jugée suspecte.
+ */
+export async function sessionToujoursValide(pilote: Pilote): Promise<boolean> {
+  try {
+    const rep = await pilote.requete(URL_MOI, ENTETES);
+    return rep.statut >= 200 && rep.statut < 300;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Faut-il bloquer la session pour cette friction ? Un défi, un 401 ou une redirection vers la
+ * connexion : oui, sans question. Un 403 : seulement si `/me` ne répond pas en 2xx, sinon le refus
+ * est celui de la cible et la session est intacte.
+ */
+export async function frictionBloqueLaSession(
+  pilote: Pilote | null,
+  friction: { type: string; statut?: number },
+): Promise<boolean> {
+  if (friction.type !== 'defi' && friction.type !== 'cookie_refuse') return false;
+  if (friction.type === 'cookie_refuse' && friction.statut === 403 && pilote !== null) {
+    return !(await sessionToujoursValide(pilote));
+  }
+  return true;
 }
 
 /** Les statuts qui disent la même chose sur les trois appels. */
@@ -175,10 +246,15 @@ export async function resoudreProfil(pilote: Pilote, linkedinUrl: string): Promi
   await surLinkedin(pilote);
   const rep = await pilote.requete(`${URL_PROFILS}${encodeURIComponent(identifiant)}`, ENTETES);
 
+  journaliserRefus(rep.statut, rep.corps);
   const commun = refusCommun(rep.statut);
   if (commun) throw new ErreurEnvoi(commun);
-  // Un 403 sur une LECTURE est un cookie ou un jeton refusés (l'extension le lisait ainsi).
-  if (rep.statut === 403) throw new ErreurEnvoi('not_logged_in');
+  // Un 403 d'exception visible est le refus d'UN profil. Tout autre 403 de LECTURE est lu comme un
+  // cookie ou un jeton refusés (l'extension le lisait ainsi) ; le handler le confirme avant de bloquer.
+  if (rep.statut === 403) {
+    if (refusVisibleDeCible(rep.corps)) throw new ErreurEnvoi('profile_unavailable');
+    throw marquer403(new ErreurEnvoi('not_logged_in'));
+  }
   if (rep.statut === 404) throw new ErreurEnvoi('profile_not_found');
   if (rep.statut < 200 || rep.statut >= 300) throw statutInattendu('StatutInattenduResolution', rep.statut);
 
@@ -218,12 +294,13 @@ export async function envoyerInvitation(pilote: Pilote, urn: string, note: strin
   const rep = await pilote.requete(URL_INVITATION, ENTETES, { invitee: { inviteeUnion: { memberProfile: urn } } });
   if (reussi(rep.statut)) return { ok: true };
 
+  journaliserRefus(rep.statut, rep.corps);
   const commun = refusCommun(rep.statut);
   if (commun) return { ok: false, code: commun };
   // Écart assumé : l'extension ne traitait pas le 403 d'une invitation. Sur Voyager c'est
   // la session ou le jeton refusés ; le lire comme `not_logged_in` ARRÊTE le canal
   // plutôt que de poursuivre une suite d'envois refusés.
-  if (rep.statut === 403) return { ok: false, code: 'not_logged_in' };
+  if (rep.statut === 403) return marquer403<ResultatEnvoi>({ ok: false, code: 'not_logged_in' });
   if (rep.statut === 400) return { ok: false, code: 'bad_request' };
   if (rep.statut === 422) {
     const { message, code } = lireMotif(rep.corps);
@@ -378,6 +455,7 @@ export async function envoyerMessage(pilote: Pilote, urn: string, texte: string)
   });
   if (reussi(rep.statut)) return { ok: true };
 
+  journaliserRefus(rep.statut, rep.corps);
   const commun = refusCommun(rep.statut);
   if (commun) return { ok: false, code: commun };
   if (rep.statut === 400) return { ok: false, code: 'bad_request' };

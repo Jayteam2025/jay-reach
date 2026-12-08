@@ -32,6 +32,7 @@ import { enqueueAjoutManuelLinkedIn } from './handlers/ajout-manuel-linkedin.js'
 import { enqueueTailleLinkedIn } from './handlers/taille-linkedin.js';
 import { enqueueReleveSalesBlink } from './handlers/releve-salesblink.js';
 import { enqueueReleveGraph } from './handlers/releve-graph.js';
+import { alerterSessionLinkedInBloquee, dependancesAlerteSessionReelles } from './handlers/alerte-session-linkedin.js';
 import { enqueueEnvoiLinkedIn, cadenceEnvoiLinkedIn } from './handlers/envoi-linkedin-producteur.js';
 import { cadencePurge } from './handlers/retention-purge.js';
 import { ecouterCanalConnexion } from './linkedin/ecoute-connexion.js';
@@ -53,6 +54,8 @@ const REQUESTED_RUN_POLL_MS = Number(process.env.REQUESTED_RUN_POLL_MS ?? 10_000
 const RELEVE_SALESBLINK_POLL_MS = 60_000;
 /** Balayage des accroches IA : création des lignes manquantes, enfilage, garde de temps, relâche. */
 const ACCROCHE_BALAYAGE_POLL_MS = 5 * 60_000;
+/** Alerte courriel d'une session LinkedIn bloquée : première alerte dans la minute, rappel toutes les 2 h (tenu par la fonction). */
+const ALERTE_SESSION_LINKEDIN_POLL_MS = 60_000;
 
 /** Même raison que `RELEVE_SALESBLINK_POLL_MS` : `produire()` est trop lâche pour un `sync_interval_min` Graph par défaut de cinq minutes. */
 const RELEVE_GRAPH_POLL_MS = 60_000;
@@ -209,6 +212,15 @@ async function main(): Promise<void> {
     balayageAccroches = setInterval(balayer, ACCROCHE_BALAYAGE_POLL_MS);
     balayageAccroches.unref();
   }
+  // Passage direct, sans file : la fonction ne lève jamais et son verrou consultatif évite le double envoi.
+  const alerter = (): void => {
+    void alerterSessionLinkedInBloquee(dependancesAlerteSessionReelles(pool, encryptionKey)).catch(() => {
+      console.error('[alerte-session-linkedin] passage impossible (alerte_session_linkedin)');
+    });
+  };
+  alerter();
+  const alerteSession = setInterval(alerter, ALERTE_SESSION_LINKEDIN_POLL_MS);
+  alerteSession.unref();
   const releveGraph = setInterval(enfilerReleveGraph, RELEVE_GRAPH_POLL_MS);
   releveGraph.unref();
 
@@ -351,6 +363,7 @@ async function main(): Promise<void> {
     clearInterval(ticker);
     clearInterval(releveSalesBlink);
     clearInterval(releveGraph);
+    clearInterval(alerteSession);
     if (balayageAccroches) clearInterval(balayageAccroches);
     clearInterval(purge);
     if (envoiLinkedIn) clearInterval(envoiLinkedIn);

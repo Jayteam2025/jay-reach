@@ -42,6 +42,7 @@ import {
 } from '@jay-reach/core';
 import { controlerSortie } from '../linkedin/controle-sortie.js';
 import { delaiAleatoire, ErreurCollecte } from '../linkedin/engageurs.js';
+import { frictionBloqueLaSession } from '../linkedin/envoi.js';
 import type { Pilote } from '../linkedin/navigateur.js';
 import { identifiantDeProfil, resoudreNomPublic } from '../linkedin/profils.js';
 import { compterVentes, ErreurTaille, releverEmployeur, type Employeur } from '../linkedin/taille-entreprise.js';
@@ -707,6 +708,10 @@ export async function traiterTailleLinkedIn(d: DependancesTaille, job: TailleLin
       const f = err.friction;
       if (f !== undefined && f.type !== 'post_introuvable') {
         if (f.type === 'defi' || f.type === 'cookie_refuse') {
+          // Un 403 avec session saine est le refus de CETTE entreprise : elle échoue seule, le passage continue.
+          if (!(await frictionBloqueLaSession(p, f))) {
+            throw new ErreurTaille('reponse_non_comprise', 'LinkedIn a refusé cette cible (403) alors que la session reste valide.');
+          }
           await bloquerSessionLinkedIn(ctx, f.type).catch(() => undefined);
         }
         console.warn(`[taille-linkedin] friction LinkedIn (${f.type}), passage arrêté`);
