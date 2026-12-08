@@ -429,7 +429,7 @@ export async function envoyerEmailSalesBlink(
       [job.organizationId, inscription.email],
     );
     if ((suppressionRes.rows[0]?.n ?? 0) > 0) {
-      await pool.query(`update actions set status = 'skipped', error = $2 where id = $1`, [actionId, 'suppressed']);
+      await pool.query(`update actions set status = 'skipped', error = $2 where id = $1 and status in ('scheduled', 'approved')`, [actionId, 'suppressed']);
       console.warn(`[email-salesblink] action ${actionId} ignorée : adresse supprimée`);
       return;
     }

@@ -495,6 +495,7 @@ describe('envoyerEmailSalesBlink', () => {
     const skip = appels.find((a) => UPDATE_SKIPPED.test(a.sql));
     expect(skip).toBeDefined();
     expect(skip!.values).toEqual([ACTION_ID, 'suppressed']);
+    expect(skip!.sql).toMatch(/and status in \('scheduled', 'approved'\)/);
     expect(client.creerListe).not.toHaveBeenCalled();
     expect(client.pousserLeads).not.toHaveBeenCalled();
   });
