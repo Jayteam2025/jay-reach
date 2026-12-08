@@ -18,11 +18,14 @@
 //   6. sequence.ts, reprendreAbsencesEchues : retirer verrouillerSequence — V3 rougit.
 //   7. sequence.ts, reprendreAbsencesEchues : chercher l'étape avec candidat.current_step au lieu de `courant` — V3b rougit.
 //   8. sequence.ts, reprendreAbsencesEchues : poser l'échéance avec candidat.current_step — V3 rougit.
+//   9. envoi-linkedin.ts / sequence.ts : retirer le `coalesce(next_action_at, now())` des branches « pas de rang » — V2b, V2c, V4b rougissent.
+//  10. sequence.ts, SQL_TICK_RELIRE : retirer `for no key update of e` — V5 rougit (la réponse n'est plus retenue, le tick la réécrase).
 import pg from 'pg';
 import {
   tickDueEnrollments,
   reprendreAbsencesEchues,
   mettreEnPauseSurEtape,
+  ecrireSousVerrou,
   arreterSequenceDeLaLigne,
   echeanceEtapeSuivante,
 } from './_sequence-supprimer-bundle.mjs';
@@ -235,6 +238,7 @@ async function verrouArreterSequence() {
     const s = await etat(e);
     check('V2b bloquée par le verrou', bloque);
     check('V2b étape supprimée : l\'inscription N\'EST PAS mise en pause, son current_step suit la suppression (1)', resultat === true && s.status === 'active' && s.current_step === 1, JSON.stringify(s));
+    check('V2b l\'inscription active a une échéance (next_action_at non nul)', s.next_action_at !== null, JSON.stringify(s));
     check('V2b l\'action est failed', (await q(`select status::text s from actions where id = $1`, [act])).rows[0].s === 'failed');
   }
   // V2c : action à step_id nul d'emblée (étape supprimée avant l'appel) : failed, aucune pause, sans attendre de verrou externe.
@@ -244,6 +248,7 @@ async function verrouArreterSequence() {
     const resultat = await arreterSequenceDeLaLigne(pool, m.org, file, 'cannot_message', 'refus');
     const s = await etat(e);
     check('V2c step_id nul : action failed sans pause', resultat === true && s.status === 'active' && (await q(`select status::text s, step_id from actions where id = $1`, [act])).rows[0].s === 'failed');
+    check('V2c l\'inscription active a une échéance (next_action_at non nul)', s.next_action_at !== null, JSON.stringify(s));
   }
 }
 
@@ -308,17 +313,41 @@ async function verrouPauseSurEtape() {
     const s = await etat(e);
     check('V4b bloquée par le verrou', bloque);
     check('V4b étape supprimée : false, aucune pause', resultat === false && s.status === 'active' && s.current_step === 1, JSON.stringify(s));
+    check('V4b l\'inscription active a une échéance (next_action_at non nul)', s.next_action_at !== null, JSON.stringify(s));
   }
 }
 
-async function verrou() {
-  await verrouTick();
-  await verrouArreterSequence();
-  await verrouAbsences();
-  await verrouPauseSurEtape();
+async function verrouInscription() {
+  console.log('\n# V5. tick : la ligne d\'inscription est verrouillée entre la relecture et l\'écriture');
+  const m = await monde();
+  await etapes(m);
+  const e = await inscrire(m, { etape: 1 });
+  const row = { id: e, organization_id: m.org, campaign_id: m.campagne, current_step: 1 };
+  let reponseBloquee = false;
+  let reponseFinie = false;
+  let reponse;
+  const r = await ecrireSousVerrou(pool, row, (await q(`select id::text from sequence_steps where campaign_id = $1 order by position`, [m.campagne])).rows.map((x) => x.id), async (tx) => {
+    // Entre la relecture et l'écriture du tick : une réponse tente de valider `replied` sur la même ligne.
+    reponse = q(`update enrollments set status = 'replied' /* jr:harnais_reponse */ where id = $1`, [e]).finally(() => {
+      reponseFinie = true;
+    });
+    reponse.catch(() => undefined);
+    const pid = (await tx.query('select pg_backend_pid() as pid')).rows[0].pid;
+    for (let i = 0; i < 30 && !reponseFinie && !reponseBloquee; i += 1) {
+      reponseBloquee =
+        (await q(`select 1 from pg_stat_activity where query like '%jr:harnais_reponse%' and $1 = any(pg_blocking_pids(pid))`, [pid])).rowCount > 0;
+      if (!reponseBloquee) await rire(100);
+    }
+    await tx.query(`update enrollments set current_step = 2, status = 'active' where id = $1`, [e]);
+    return true;
+  });
+  await reponse;
+  const s = await etat(e);
+  check('V5 la réponse concurrente est bloquée par le verrou du tick (pas validée entre relecture et écriture)', r.perime === false && reponseBloquee);
+  check('V5 la réponse n\'est pas écrasée : statut final replied', s.status === 'replied', JSON.stringify(s));
 }
 
-await jouer(verrou);
+await jouer(verrouTick, verrouArreterSequence, verrouAbsences, verrouPauseSurEtape, verrouInscription);
 
 await pool.end();
 console.log(failures === 0 ? '\nTOUT OK' : `\n${failures} ÉCHEC(S)`);

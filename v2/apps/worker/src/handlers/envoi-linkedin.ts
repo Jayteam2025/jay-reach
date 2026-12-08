@@ -665,6 +665,14 @@ export async function arreterSequenceDeLaLigne(
     // sous le verrou. Pas d'étape (supprimée) : pas de pause.
     const rang = ligne.step_id ? await rangDeLEtape(tx, ligne.step_id) : undefined;
     const pausee = rang === undefined ? undefined : await pauserInscription(tx, ligne.enrollment_id, rang, `linkedin_refus:${code}`);
+    if (rang === undefined) {
+      // Sans pause, l'inscription active ne doit pas rester sans échéance : ni le tick ni le rattrapage ne la reprendraient.
+      await tx.query(
+        `update enrollments set next_action_at = coalesce(next_action_at, now()) /* jr:linkedin_arret_echeance */
+          where id = $1 and organization_id = $2 and status = 'active'`,
+        [ligne.enrollment_id, organisationId],
+      );
+    }
     await tx.query(
       `update actions set status = 'failed', error = $2 /* jr:linkedin_action_echec */
         where id = $1 and organization_id = $3 and status in ('scheduled', 'approved')`,

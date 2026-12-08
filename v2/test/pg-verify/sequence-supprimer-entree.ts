@@ -4,6 +4,7 @@ export {
   tickDueEnrollments,
   reprendreAbsencesEchues,
   mettreEnPauseSurEtape,
+  ecrireSousVerrou,
 } from '../../apps/worker/src/handlers/sequence.js';
 export { arreterSequenceDeLaLigne } from '../../apps/worker/src/handlers/envoi-linkedin.js';
 export { echeanceEtapeSuivante } from '../../packages/core/src/sequencer/scheduling.js';

@@ -294,7 +294,7 @@ async function epuisementDesTentatives() {
 }
 
 async function etapeSupprimee() {
-  console.log('\n10. une étape supprimée pendant que l\'action est en file n\'abandonne pas l\'inscription');
+  console.log('\n10. une étape supprimée pendant que l\'action est en file : l\'action échoue sans pause, l\'inscription garde une échéance');
   const m = await mondeSequence();
   const queue = await file(m, m.act, 'https://www.linkedin.com/in/etape');
   const etape = (await q(`select step_id from actions where id = $1`, [m.act])).rows[0].step_id;
@@ -304,9 +304,9 @@ async function etapeSupprimee() {
   const r = await lire(m, queue);
   check('28. step_id est bien devenu null (clé étrangère on delete set null)', sansEtape === null);
   // #219 : l'étape n'existe plus, aucun rang n'est lisible. Mettre l'inscription en pause sur un rang imparfait
-  // bloquerait une séquence saine (la suppression a déjà recalé son current_step) : l'action échoue, SANS pause.
+  // bloquerait une séquence saine (ici la suppression est un DELETE brut, current_step n'est pas recalé) : l'action échoue, SANS pause.
   check('29. étape supprimée : l\'action est en échec, l\'inscription N\'EST PAS mise en pause (current_step 2 intact)',
-    r.insc.status === 'active' && r.insc.stop_reason === null && r.insc.current_step === 2 && r.action.status === 'failed', JSON.stringify(r));
+    r.insc.status === 'active' && r.insc.stop_reason === null && r.insc.current_step === 2 && r.action.status === 'failed' && r.insc.next_action_at !== null, JSON.stringify(r));
 }
 
 async function panneEntreLesDeuxEcritures() {

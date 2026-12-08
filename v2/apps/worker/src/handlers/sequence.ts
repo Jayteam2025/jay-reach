@@ -702,7 +702,15 @@ export async function mettreEnPauseSurEtape(
   const ligne = await dansUneTransaction(pool, async (tx) => {
     if (!(await verrouillerSequence(tx, p.campagneId, p.organisationId))) return undefined;
     const rang = await rangDeLEtape(tx, p.etapeId);
-    if (rang === undefined) return undefined;
+    if (rang === undefined) {
+      // Étape supprimée : pas de pause, mais l'inscription active ne doit pas rester sans échéance.
+      await tx.query(
+        `update enrollments set next_action_at = coalesce(next_action_at, now()) /* jr:pause_etape_echeance */
+          where id = $1 and organization_id = $2 and status = 'active'`,
+        [p.inscriptionId, p.organisationId],
+      );
+      return undefined;
+    }
     return pauserInscription(tx, p.inscriptionId, rang, p.motif);
   });
   if (!ligne) return false;
@@ -1285,12 +1293,14 @@ export async function reprendreInscriptionsSansCoordonnee(pool: Pool, limit = 20
 
 /**
  * Relecture sous verrou des inscriptions du tick (#219) : état de l'inscription et ids des étapes de sa
- * campagne, dans l'ordre des rangs, vus APRÈS le verrou de séquence.
+ * campagne, dans l'ordre des rangs, vus APRÈS le verrou de séquence ; la ligne d'inscription est verrouillée (ordre : campagne, inscription, actions)
+ * pour qu'une réponse ou une pause validée entre la relecture et l'écriture ne soit pas écrasée.
  */
 export const SQL_TICK_RELIRE = `select e.current_step, e.status::text as status /* jr:tick_relire */,
        coalesce((select array_agg(s.id::text order by s.position) from sequence_steps s where s.campaign_id = e.campaign_id), '{}') as etapes
   from enrollments e
- where e.id = $1 and e.organization_id = $2`;
+ where e.id = $1 and e.organization_id = $2
+   for no key update of e`;
 
 /**
  * Écrit pour le tick sous le verrou de séquence : verrou, relecture, puis `fn(tx)` SEULEMENT si rien n'a
