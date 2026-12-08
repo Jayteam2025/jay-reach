@@ -97,6 +97,8 @@ function creerPoolFactice(gestionnaires: Gestionnaire[]): { pool: Pool; appels: 
   const appels: Appel[] = [];
   const query = vi.fn(async (sql: string, values: unknown[] = []) => {
     appels.push({ sql, values });
+    // Verrou de séquence (#219) : prouvé par le harnais Postgres, ici seul son passage compte.
+    if (/jr:sequence_verrou_partage/.test(sql)) return ligne([{ '?column?': 1 }]);
     const trouve = gestionnaires.find((g) => g.motif.test(sql));
     if (!trouve) {
       throw new Error(`requete non prevue par le test :\n${sql}`);

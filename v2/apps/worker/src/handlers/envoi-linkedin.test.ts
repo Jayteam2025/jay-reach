@@ -63,8 +63,6 @@ const ME_OK = {
 const ORG = 'org-1';
 const ID_INSCRIPTION = 'inscription-1';
 const RANG_ETAPE = 2;
-/** Rang déjà avancé par le tick : celui que garde l'inscription quand l'étape a disparu. */
-const ETAPE_COURANTE = 3;
 const JOB = { organizationId: ORG };
 
 const ACTION_INVITATION: ActionReclamee = {
@@ -205,6 +203,14 @@ function monde(opts: {
       w.statut = opts.tentativesEpuisees ? 'failed' : 'pending';
       return rep([{ status: w.statut }]);
     }
+    if (t.includes('jr:linkedin_arret_campagne')) {
+      if (opts.sansAction) return rep([]);
+      return rep([{ campaign_id: 'campagne-1' }]);
+    }
+    if (t.includes('jr:sequence_verrou_partage')) {
+      w.journal.push('verrou_sequence');
+      return rep([{ '?column?': 1 }]);
+    }
     if (t.includes('jr:linkedin_arret_lecture')) {
       if (opts.sansAction) return rep([]);
       return rep([
@@ -212,7 +218,6 @@ function monde(opts: {
           action_id: 'action-1',
           enrollment_id: ID_INSCRIPTION,
           step_id: opts.etapeSupprimee ? null : 'etape-1',
-          current_step: ETAPE_COURANTE,
         },
       ]);
     }
@@ -225,7 +230,7 @@ function monde(opts: {
     }
     if (t.includes("set status = 'paused'")) {
       w.journal.push(`pause_inscription ${params[0]} etape=${params[1]} motif=${params[2]}`);
-      return rep([]);
+      return rep([{ organization_id: 'org-1', contact_id: 'contact-1', campaign_id: 'campagne-1' }]);
     }
     if (t.includes('begin') || t.includes('commit') || t.includes('rollback')) return rep([]);
     w.journal.push(`autre ${t.trim().slice(0, 40)}`);
@@ -998,13 +1003,18 @@ describe('un refus définitif arrête la séquence (revue finale, C2)', () => {
     expect(arrets(w)).toEqual([pauseAttendue(code), expect.stringMatching(/^action_echec \S/)]);
   });
 
-  it('une étape supprimée en cours de file (step_id null) met quand même l inscription en pause, sur son rang courant', async () => {
+  it('une étape supprimée en cours de file (step_id null) : action en échec, AUCUNE pause (#219)', async () => {
     const w = monde({ reponses: { [URL_PROFIL('jeanne-dupont')]: { statut: 404 } }, etapeSupprimee: true });
     await traiterEnvoiLinkedIn(deps(w), JOB);
-    expect(arrets(w)).toEqual([
-      `pause_inscription ${ID_INSCRIPTION} etape=${ETAPE_COURANTE} motif=linkedin_refus:profile_not_found`,
-      expect.stringMatching(/^action_echec \S/),
-    ]);
+    expect(arrets(w)).toEqual([expect.stringMatching(/^action_echec \S/)]);
+  });
+
+  it('la pause est posée sous le verrou de séquence : verrou, puis pause, puis échec de l action (#219)', async () => {
+    const w = monde({ reponses: { [URL_PROFIL('jeanne-dupont')]: { statut: 404 } } });
+    await traiterEnvoiLinkedIn(deps(w), JOB);
+    const i = w.journal.indexOf('verrou_sequence');
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(w.journal.slice(i + 1).findIndex((l) => l.startsWith('pause_inscription'))).toBeGreaterThanOrEqual(0);
   });
 
   it('les tentatives de lecture épuisées arrêtent la séquence au lieu de la laisser muette', async () => {

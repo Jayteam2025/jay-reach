@@ -55,12 +55,14 @@ import {
   reparerLignesCoincees,
   remettreActionEnAttente,
   tracerEnvoiLinkedIn,
+  dansUneTransaction,
+  verrouillerSequence,
   type ActionReclamee,
   type Contexte,
   type Sortie,
 } from '@jay-reach/core';
 import { controlerSortie } from '../linkedin/controle-sortie.js';
-import { mettreInscriptionEnPause, rangDeLEtape } from './sequence.js';
+import { journaliserPause, pauserInscription, rangDeLEtape } from './sequence.js';
 import {
   envoyerInvitation,
   envoyerMessage,
@@ -623,9 +625,11 @@ async function arreterSequence(
  * laissait une action `failed` et une inscription active sans échéance, que plus rien ne
  * retrouve.
  *
- * Quand l'étape a été supprimée entre-temps (`actions.step_id` mis à null par la clé étrangère),
- * aucun rang n'est lisible : l'inscription est mise en pause quand même, sur son
- * `current_step` courant. Une pause sur un rang imparfait vaut mieux qu'une inscription muette.
+ * Sous le verrou de séquence (#219) : la campagne est lue sans verrou, puis UNE transaction prend le
+ * verrou et RELIT l'action (une suppression d'étape concurrente a pu l'annuler ou lui retirer son
+ * `step_id`). Quand l'étape a été supprimée (`actions.step_id` mis à null par la clé étrangère), aucun
+ * rang n'est lisible et l'étape n'existe plus : l'action est mise en `failed`, SANS pause (l'inscription
+ * pointe déjà l'étape suivante, la mettre en pause bloquerait une séquence saine). Journal après le commit.
  *
  * Rend false quand aucune action n'est à arrêter (ligne sans action, action déjà partie ou déjà arrêtée).
  */
@@ -636,25 +640,40 @@ export async function arreterSequenceDeLaLigne(
   code: string,
   message: string,
 ): Promise<boolean> {
-  const trouvee = await pool.query<{ action_id: string; enrollment_id: string; step_id: string | null; current_step: number }>(
-    `select a.id as action_id, a.enrollment_id, a.step_id, e.current_step /* jr:linkedin_arret_lecture */
+  const SQL_CAMPAGNE = `select e.campaign_id /* jr:linkedin_arret_campagne */
        from linkedin_action_queue q
        join actions a on a.id = q.action_id and a.organization_id = q.organization_id
-       join enrollments e on e.id = a.enrollment_id
-      where q.id = $1 and q.organization_id = $2
-        and a.status in ('scheduled', 'approved')`,
-    [queueId, organisationId],
-  );
-  const ligne = trouvee.rows[0];
-  if (!ligne) return false;
-  // `current_step` est déjà avancé par le tick : la pause rembobine sur l'étape en échec.
-  const rang = ligne.step_id ? await rangDeLEtape(pool, ligne.step_id) : undefined;
-  await mettreInscriptionEnPause(pool, ligne.enrollment_id, rang ?? ligne.current_step, `linkedin_refus:${code}`);
-  await pool.query(
-    `update actions set status = 'failed', error = $2 /* jr:linkedin_action_echec */
-      where id = $1 and organization_id = $3 and status in ('scheduled', 'approved')`,
-    [ligne.action_id, message, organisationId],
-  );
+       join enrollments e on e.id = a.enrollment_id and e.organization_id = a.organization_id
+      where q.id = $1 and q.organization_id = $2`;
+  const camp = await pool.query<{ campaign_id: string }>(SQL_CAMPAGNE, [queueId, organisationId]);
+  const campagneId = camp.rows[0]?.campaign_id;
+  if (!campagneId) return false;
+
+  const issue = await dansUneTransaction(pool, async (tx) => {
+    if (!(await verrouillerSequence(tx, campagneId, organisationId))) return undefined;
+    const trouvee = await tx.query<{ action_id: string; enrollment_id: string; step_id: string | null }>(
+      `select a.id as action_id, a.enrollment_id, a.step_id /* jr:linkedin_arret_lecture */
+         from linkedin_action_queue q
+         join actions a on a.id = q.action_id and a.organization_id = q.organization_id
+        where q.id = $1 and q.organization_id = $2
+          and a.status in ('scheduled', 'approved')`,
+      [queueId, organisationId],
+    );
+    const ligne = trouvee.rows[0];
+    if (!ligne) return undefined;
+    // `current_step` est déjà avancé par le tick : la pause rembobine sur l'étape en échec, par son RANG relu
+    // sous le verrou. Pas d'étape (supprimée) : pas de pause.
+    const rang = ligne.step_id ? await rangDeLEtape(tx, ligne.step_id) : undefined;
+    const pausee = rang === undefined ? undefined : await pauserInscription(tx, ligne.enrollment_id, rang, `linkedin_refus:${code}`);
+    await tx.query(
+      `update actions set status = 'failed', error = $2 /* jr:linkedin_action_echec */
+        where id = $1 and organization_id = $3 and status in ('scheduled', 'approved')`,
+      [ligne.action_id, message, organisationId],
+    );
+    return { pausee };
+  });
+  if (!issue) return false;
+  if (issue.pausee) await journaliserPause(pool, issue.pausee, `linkedin_refus:${code}`);
   return true;
 }
 

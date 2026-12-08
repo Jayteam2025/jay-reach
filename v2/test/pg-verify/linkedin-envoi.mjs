@@ -303,8 +303,10 @@ async function etapeSupprimee() {
   await regler(deps(), ctxDe(m), { id: queue, kind: 'invite', linkedinUrl: 'https://www.linkedin.com/in/etape', messageBody: null }, { type: 'refus', code: 'cannot_invite' });
   const r = await lire(m, queue);
   check('28. step_id est bien devenu null (clé étrangère on delete set null)', sansEtape === null);
-  check('29. l\'inscription est en pause quand même, son current_step courant (2) conservé, l\'action en échec',
-    r.insc.status === 'paused' && r.insc.stop_reason === 'linkedin_refus:cannot_invite' && r.insc.current_step === 2 && r.action.status === 'failed', JSON.stringify(r));
+  // #219 : l'étape n'existe plus, aucun rang n'est lisible. Mettre l'inscription en pause sur un rang imparfait
+  // bloquerait une séquence saine (la suppression a déjà recalé son current_step) : l'action échoue, SANS pause.
+  check('29. étape supprimée : l\'action est en échec, l\'inscription N\'EST PAS mise en pause (current_step 2 intact)',
+    r.insc.status === 'active' && r.insc.stop_reason === null && r.insc.current_step === 2 && r.action.status === 'failed', JSON.stringify(r));
 }
 
 async function panneEntreLesDeuxEcritures() {

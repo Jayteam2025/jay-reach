@@ -44,9 +44,8 @@ import { lirePlafondFournisseur } from '../producer.js';
 import { buildMessageValues, chargerLigneInscription, deciderPorteEmail, resolveTemplate } from './message-values.js';
 import {
   chargerContraintesSender,
-  mettreInscriptionEnPause,
+  mettreEnPauseSurEtape,
   quotaSenderRestant,
-  rangDeLEtape,
   rangDeLEtapeDeLAction,
 } from './sequence.js';
 import { mentionOrigineDuMessage } from './mention-origine.js';
@@ -496,10 +495,14 @@ export async function envoyerEmailSalesBlink(
   if (!decisionGate.allow) {
     const motif = `email_gate:${decisionGate.reason}`;
     await bloquerAction(pool, actionId, motif);
-    const rangEnEchecGate = await rangDeLEtape(pool, email.stepId);
-    if (rangEnEchecGate !== undefined) {
-      await mettreInscriptionEnPause(pool, email.enrollmentId, rangEnEchecGate, motif);
-    }
+    // Rang relu SOUS le verrou de séquence (#219) : une étape supprimée entre-temps ne laisse aucune pause.
+    await mettreEnPauseSurEtape(pool, {
+      organisationId: job.organizationId,
+      campagneId: email.campaignId,
+      inscriptionId: email.enrollmentId,
+      etapeId: email.stepId,
+      motif,
+    });
     console.warn(`[email-salesblink] action ${actionId} bloquée : email non délivrable (${decisionGate.reason})`);
     return;
   }
@@ -888,10 +891,14 @@ export async function envoyerEmailSalesBlink(
     // vers la suivante (le tick l'y avait déjà fait avancer avant l'envoi).
     // Sans cette pause, un email 2 peut partir alors que le mail 1 n'a jamais
     // été envoyé.
-    const rangEnEchec = await rangDeLEtape(pool, email.stepId);
-    if (rangEnEchec !== undefined) {
-      await mettreInscriptionEnPause(pool, email.enrollmentId, rangEnEchec, 'salesblink_client_error');
-    }
+    // Après l'appel réseau, sous le verrou de séquence (#219) : rang relu, pas de pause si l'étape a disparu.
+    await mettreEnPauseSurEtape(pool, {
+      organisationId: job.organizationId,
+      campagneId: email.campaignId,
+      inscriptionId: email.enrollmentId,
+      etapeId: email.stepId,
+      motif: 'salesblink_client_error',
+    });
     console.error(`[email-salesblink] action ${actionId} en échec définitif (${err.code})`);
   }
 }
