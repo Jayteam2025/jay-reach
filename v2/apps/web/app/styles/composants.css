@@ -98,7 +98,7 @@
 .jr-puce .point { width: 7px; height: 7px; border-radius: 50%; background: var(--jr-secondaire); flex: none; }
 .jr-puce img, .jr-puce .jr-logo-inline { width: 14px; height: 14px; }
 .jr-puce.bon { color: var(--jr-bon); border-color: transparent; background: var(--jr-bon-doux); } .jr-puce.bon .point { background: var(--jr-bon); }
-.jr-puce.attention { color: var(--jr-attention); border-color: transparent; background: var(--jr-attention-doux); } .jr-puce.attention .point { background: var(--jr-attention); }
+.jr-puce.attention { color: var(--jr-attention-texte); border-color: transparent; background: var(--jr-attention-doux); } .jr-puce.attention .point { background: var(--jr-attention); }
 .jr-puce.erreur { color: var(--jr-erreur); border-color: transparent; background: var(--jr-erreur-doux); } .jr-puce.erreur .point { background: var(--jr-erreur); }
 .jr-puce.info { color: var(--jr-info); border-color: transparent; background: var(--jr-info-doux); } .jr-puce.info .point { background: var(--jr-info); }
 .jr-puce.accent { color: var(--jr-accent); border-color: transparent; background: var(--jr-accent-doux); }
@@ -337,7 +337,7 @@ button.jr-puce.variable { font-family: ui-monospace, monospace; font-size: 11.5p
 .jr-etape .sorties b { display: block; font-size: 20px; color: var(--jr-encre); font-weight: 600; margin-top: 8px; }
 .jr-etape .sorties .jr-pile { margin-top: 6px; }
 .jr-delai-ligne { display: grid; grid-template-columns: 40px 560px 200px; gap: 14px; width: 840px; max-width: 100%; }
-.jr-delai { display: inline-flex; align-items: center; gap: 6px; border: 1px dashed var(--jr-attention); color: var(--jr-attention); background: var(--jr-attention-doux); border-radius: 999px; padding: 3px 12px; font-size: var(--jr-petit); font-weight: 600; margin: 8px 0; grid-column: 2; justify-self: start; }
+.jr-delai { display: inline-flex; align-items: center; gap: 6px; border: 1px dashed var(--jr-attention); color: var(--jr-attention-texte); background: var(--jr-attention-doux); border-radius: 999px; padding: 3px 12px; font-size: var(--jr-petit); font-weight: 600; margin: 8px 0; grid-column: 2; justify-self: start; }
 
 /* Contrôles */
 .jr-interrupteur { width: 34px; height: 20px; border-radius: 999px; background: var(--jr-accent); position: relative; display: inline-block; flex: none; border: 0; cursor: pointer; }
@@ -438,7 +438,7 @@ button.jr-puce.variable { font-family: ui-monospace, monospace; font-size: 11.5p
 .jr-notification.erreur { background: var(--jr-erreur); }
 .jr-notification.bon { background: var(--jr-bon); }
 .jr-bandeau { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--jr-rayon-controle); font-size: 13.5px; border: 1px solid transparent; }
-.jr-bandeau.attention { background: var(--jr-attention-doux); color: var(--jr-attention); }
+.jr-bandeau.attention { background: var(--jr-attention-doux); color: var(--jr-attention-texte); }
 .jr-bandeau.erreur { background: var(--jr-erreur-doux); color: var(--jr-erreur); }
 .jr-bandeau a { font-weight: 600; margin-left: auto; white-space: nowrap; }
 
@@ -527,7 +527,7 @@ button.jr-case { border: 0; background: none; padding: 0; font-family: inherit; 
 .jr-actions.large { gap: 12px; }
 .jr-actions.fin { justify-content: flex-end; }
 .jr-petit { font-size: var(--jr-petit); }
-.jr-journal .erreur { color: var(--jr-erreur); } .jr-journal .attention { color: var(--jr-attention); }
+.jr-journal .erreur { color: var(--jr-erreur); } .jr-journal .attention { color: var(--jr-attention-texte); }
 .jr-texte-erreur { color: var(--jr-erreur); }
 
 /* Expéditeurs : quatre blocs d'une boîte (Aujourd'hui / Cadence / Heures d'envoi / Réponses),
@@ -771,7 +771,7 @@ a.jr-puce, button.jr-puce { min-height: 24px; }
 
 /* Un plafond de production à zéro arrête la machine sans rien dire : il se voit, et il se dit.
    Même situation que l'alerte `plafond_a_zero` du tableau de bord, même ton. */
-.jr-valeur-arretee { color: var(--jr-attention); }
+.jr-valeur-arretee { color: var(--jr-attention-texte); }
 
 /* La liste de démarrage de l'écran Aujourd'hui (lot 5). Elle n'est pas un tutoriel : elle lit six
    vérités en base, reste jusqu'à ce que l'opérateur la ferme, et revient quand un branchement lâche. */
@@ -818,17 +818,17 @@ a.jr-puce, button.jr-puce { min-height: 24px; }
 .jr-post-phrase .fixe { color: var(--jr-secondaire); }
 .jr-post-champ { color: var(--jr-encre); font-weight: 600; border-bottom: 2px dashed var(--jr-accent); padding: 0 4px; cursor: text; }
 .jr-post-champ:focus { outline: 2px solid var(--jr-accent); outline-offset: 2px; background: var(--jr-accent-doux); border-bottom-style: solid; }
-.jr-post-champ:empty::before { content: attr(data-invite); color: var(--jr-attention); font-weight: 500; font-style: italic; }
+.jr-post-champ:empty::before { content: attr(data-invite); color: var(--jr-attention-texte); font-weight: 500; font-style: italic; }
 .jr-post-champ.vide { border-bottom-color: var(--jr-attention); }
 .jr-post-champ.fige { border-bottom-style: none; cursor: default; }
 /* Une valeur que la capture n'a pas pu lire : ni un champ (rien a ecrire), ni du texte fixe
    (ce n'est pas ce qui partira). Le ton « attention », comme l'invite d'un champ vide. */
-.jr-post-manquant { color: var(--jr-attention); font-style: italic; cursor: help; }
+.jr-post-manquant { color: var(--jr-attention-texte); font-style: italic; cursor: help; }
 .jr-post-pied { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
 .jr-post-attente { font-size: var(--jr-petit); color: var(--jr-secondaire); }
 .jr-post-attente .n { color: var(--jr-encre); font-weight: 600; }
 .jr-post-echeance { font-size: var(--jr-petit); color: var(--jr-secondaire); }
-.jr-post-echeance.bientot { color: var(--jr-attention); }
+.jr-post-echeance.bientot { color: var(--jr-attention-texte); }
 .jr-post-echeance.urgent { color: var(--jr-erreur); }
 .jr-post-actions { margin-left: auto; display: flex; gap: 8px; }
 .jr-post.rejete { opacity: .6; }

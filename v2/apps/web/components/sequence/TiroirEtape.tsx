@@ -48,6 +48,11 @@ export interface TiroirEtapeProps {
   readonly nature: CampaignNature;
   /** La campagne a au moins une source de post : les variables `post_*` n'ont de sens qu'alors. */
   readonly aSourceDePost: boolean;
+  /**
+   * Invitation LinkedIn suivie d'un message, ordre figé (`invitationSuivieDUnMessage`) : la suppression serait refusée
+   * par `supprimerEtape`, le bouton est désactivé et une note dit pourquoi.
+   */
+  readonly suppressionBloquee?: boolean;
 }
 
 export interface VariablesDeListeLibelles {
@@ -102,7 +107,15 @@ function heuresVersUnite(heures: number): { valeur: number; unite: 'heures' | 'j
  * côté envoi comme aujourd'hui), délai, aperçu rendu et envoi de test (email
  * seulement — une invitation/message LinkedIn s'exécute côté serveur, lot 4).
  */
-export function TiroirEtape({ campagneId, etape, apercu, variablesListe, nature, aSourceDePost }: TiroirEtapeProps) {
+export function TiroirEtape({
+  campagneId,
+  etape,
+  apercu,
+  variablesListe,
+  nature,
+  aSourceDePost,
+  suppressionBloquee = false,
+}: TiroirEtapeProps) {
   const t = useTranslations('campagne.sequence');
   const tRacine = useTranslations();
   const router = useRouter();
@@ -157,7 +170,7 @@ export function TiroirEtape({ campagneId, etape, apercu, variablesListe, nature,
       if (res.ok) {
         fermer();
       } else {
-        setErreur(res.error);
+        setErreur(res.code === 'reessayer' ? t('drawer.errorRetryGeneric') : res.error);
         setIssues(res.issues);
       }
     });
@@ -172,7 +185,7 @@ export function TiroirEtape({ campagneId, etape, apercu, variablesListe, nature,
       if (res.ok) {
         fermer();
       } else {
-        setErreur(res.error);
+        setErreur(res.code === 'reessayer' ? t('drawer.errorRetry') : res.error);
       }
     });
   }
@@ -184,7 +197,14 @@ export function TiroirEtape({ campagneId, etape, apercu, variablesListe, nature,
     startTransition(async () => {
       const res = await actionEnvoyerTest(campagneId, etape.id);
       if (res.ok) setTestMessage(t('drawer.testSent'));
-      else setErreur(res.code === 'accroche_test' ? t('drawer.errorOpenerTest') : res.error);
+      else
+        setErreur(
+          res.code === 'accroche_test'
+            ? t('drawer.errorOpenerTest')
+            : res.code === 'reessayer'
+              ? t('drawer.errorRetryGeneric')
+              : res.error,
+        );
     });
   }
 
@@ -219,7 +239,12 @@ export function TiroirEtape({ campagneId, etape, apercu, variablesListe, nature,
         <>
           <div className="jr-carte-h-actions">
             {etape && (
-              <Bouton variante="danger" onClick={supprimer} disabled={pending}>
+              <Bouton
+                variante="danger"
+                onClick={supprimer}
+                disabled={pending || suppressionBloquee}
+                aria-describedby={suppressionBloquee ? 'jr-tiroir-suppression-bloquee' : undefined}
+              >
                 {t('drawer.delete')}
               </Bouton>
             )}
@@ -340,6 +365,11 @@ export function TiroirEtape({ campagneId, etape, apercu, variablesListe, nature,
         )}
 
         {etape && canal === 'email' && <p className="jr-aide">{t('drawer.testNote')}</p>}
+        {etape && suppressionBloquee && (
+          <p className="jr-aide" id="jr-tiroir-suppression-bloquee">
+            {t('drawer.deleteInviteBlocked')}
+          </p>
+        )}
       </div>
     </Tiroir>
   );

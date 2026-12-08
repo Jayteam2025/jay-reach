@@ -18,6 +18,7 @@ import type { EtatEnvoi } from './aujourdhui.js';
 import { peutRetoucher } from './retouche-envoi.js';
 import { SQL_MENTION_ORIGINE } from '../types.js';
 import { dansUneTransaction } from '../transaction.js';
+import { verrouillerSequence } from '../sequencer/verrou.js';
 import { sqlEtatApresDeblocage } from '../sequencer/approbation.js';
 import { lireCanalEtape, sqlRangEtape, type CanalEtapeLu } from './etapes-sql.js';
 import type { CodeNomEtape } from './nom-etape.js';
@@ -385,6 +386,11 @@ export interface LigneInscriptionReactivee {
   campaign_id: string;
 }
 
+/** La campagne de l'action (lue sans verrou : ne sert qu'à viser le verrou de séquence). */
+export const SQL_RELANCER_CAMPAGNE = `select e.campaign_id from actions a /* jr:relancer_campagne */
+     join enrollments e on e.id = a.enrollment_id and e.organization_id = a.organization_id
+    where a.id = $1 and a.organization_id = $2`;
+
 /** Les lignes de file de l'action, la plus récente en tête, VERROUILLÉES (file d'abord : ordre file, action, inscription). */
 export const SQL_RELANCER_FILE_LIRE = `select q.id, q.status::text as status, q.error_code
      from linkedin_action_queue q /* jr:relancer_file_lire */
@@ -449,6 +455,13 @@ export const SQL_RELANCER_MARQUE_FILE = `update linkedin_action_queue /* jr:rela
  */
 async function relancerEnvoiLinkedin(ctx: Contexte, actionId: string): Promise<void> {
   const { contactId, reprise } = await dansUneTransaction(ctx.ex, async (tx) => {
+    // Verrou de séquence (#219), PREMIER verrou de la transaction (avant la file) : le rang de l'étape et
+    // `current_step` sont relus plus bas, sous lui, donc jamais décalés par une suppression d'étape concurrente.
+    const campagne = await tx.query<{ campaign_id: string }>(SQL_RELANCER_CAMPAGNE, [actionId, ctx.organisationId]);
+    const campagneId = campagne.rows[0]?.campaign_id;
+    if (!campagneId) throw new ErreurIntrouvable('Envoi en échec');
+    if (!(await verrouillerSequence(tx, campagneId, ctx.organisationId))) throw new ErreurIntrouvable('Envoi en échec');
+
     const lignes = await tx.query<LigneFileRelance>(SQL_RELANCER_FILE_LIRE, [
       actionId,
       ctx.organisationId,

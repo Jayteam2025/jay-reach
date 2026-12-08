@@ -44,9 +44,8 @@ import { lirePlafondFournisseur } from '../producer.js';
 import { buildMessageValues, chargerLigneInscription, deciderPorteEmail, resolveTemplate } from './message-values.js';
 import {
   chargerContraintesSender,
-  mettreInscriptionEnPause,
+  mettreEnPauseSurEtape,
   quotaSenderRestant,
-  rangDeLEtape,
   rangDeLEtapeDeLAction,
 } from './sequence.js';
 import { mentionOrigineDuMessage } from './mention-origine.js';
@@ -195,7 +194,7 @@ async function bloquerAction(
   await pool.query(
     `update actions set status = 'blocked', block_reason = $2,
             payload = coalesce(payload, '{}'::jsonb) || $3::jsonb
-      where id = $1`,
+      where id = $1 and status in ('scheduled', 'approved')`,
     [actionId, blockReason, JSON.stringify(extraPayload)],
   );
 }
@@ -406,7 +405,7 @@ export async function envoyerEmailSalesBlink(
     return;
   }
   if (!inscription || (inscription.status !== 'active' && inscription.status !== 'completed')) {
-    await pool.query(`update actions set status = 'skipped', error = $2 where id = $1`, [
+    await pool.query(`update actions set status = 'skipped', error = $2 where id = $1 and status in ('scheduled', 'approved')`, [
       actionId,
       'enrollment_inactive',
     ]);
@@ -430,7 +429,7 @@ export async function envoyerEmailSalesBlink(
       [job.organizationId, inscription.email],
     );
     if ((suppressionRes.rows[0]?.n ?? 0) > 0) {
-      await pool.query(`update actions set status = 'skipped', error = $2 where id = $1`, [actionId, 'suppressed']);
+      await pool.query(`update actions set status = 'skipped', error = $2 where id = $1 and status in ('scheduled', 'approved')`, [actionId, 'suppressed']);
       console.warn(`[email-salesblink] action ${actionId} ignorée : adresse supprimée`);
       return;
     }
@@ -496,10 +495,14 @@ export async function envoyerEmailSalesBlink(
   if (!decisionGate.allow) {
     const motif = `email_gate:${decisionGate.reason}`;
     await bloquerAction(pool, actionId, motif);
-    const rangEnEchecGate = await rangDeLEtape(pool, email.stepId);
-    if (rangEnEchecGate !== undefined) {
-      await mettreInscriptionEnPause(pool, email.enrollmentId, rangEnEchecGate, motif);
-    }
+    // Rang relu SOUS le verrou de séquence (#219) : une étape supprimée entre-temps ne laisse aucune pause.
+    await mettreEnPauseSurEtape(pool, {
+      organisationId: job.organizationId,
+      campagneId: email.campaignId,
+      inscriptionId: email.enrollmentId,
+      etapeId: email.stepId,
+      motif,
+    });
     console.warn(`[email-salesblink] action ${actionId} bloquée : email non délivrable (${decisionGate.reason})`);
     return;
   }
@@ -880,7 +883,7 @@ export async function envoyerEmailSalesBlink(
     }
     // Crédit (#198) : déjà rendu ci-dessus pour `limite` / `client` ; gardé pour `serveur` / `reseau` (l'email a
     // peut-être été reçu), il compte dans le quota du jour.
-    await pool.query(`update actions set status = 'failed', error = $2 where id = $1`, [
+    await pool.query(`update actions set status = 'failed', error = $2 where id = $1 and status in ('scheduled', 'approved')`, [
       actionId,
       messageErreurGenerique(err),
     ]);
@@ -888,10 +891,14 @@ export async function envoyerEmailSalesBlink(
     // vers la suivante (le tick l'y avait déjà fait avancer avant l'envoi).
     // Sans cette pause, un email 2 peut partir alors que le mail 1 n'a jamais
     // été envoyé.
-    const rangEnEchec = await rangDeLEtape(pool, email.stepId);
-    if (rangEnEchec !== undefined) {
-      await mettreInscriptionEnPause(pool, email.enrollmentId, rangEnEchec, 'salesblink_client_error');
-    }
+    // Après l'appel réseau, sous le verrou de séquence (#219) : rang relu, pas de pause si l'étape a disparu.
+    await mettreEnPauseSurEtape(pool, {
+      organisationId: job.organizationId,
+      campagneId: email.campaignId,
+      inscriptionId: email.enrollmentId,
+      etapeId: email.stepId,
+      motif: 'salesblink_client_error',
+    });
     console.error(`[email-salesblink] action ${actionId} en échec définitif (${err.code})`);
   }
 }

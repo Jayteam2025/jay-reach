@@ -20,11 +20,13 @@ import {
   ForbiddenError,
 } from '@jay-reach/core';
 import { contexteCourant } from '../../lib/contexte';
+import { estInterblocage, MESSAGE_INTERBLOCAGE } from '../../lib/interblocage';
 import { revaliderCoquille, revaliderLayoutCampagne } from '../../lib/revalidation-layouts';
 
 export type ResultatFileDuJour = { ok: true } | { ok: false; error: string };
 
 function messageDErreur(err: unknown): string {
+  if (estInterblocage(err)) return MESSAGE_INTERBLOCAGE;
   if (err instanceof ForbiddenError) return 'Droit opérateur requis.';
   if (err instanceof ErreurIntrouvable) return err.message;
   return err instanceof Error ? err.message : 'Erreur inconnue.';

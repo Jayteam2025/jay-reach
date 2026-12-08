@@ -5,6 +5,8 @@ import {
   enrollContact,
   tickDueEnrollments,
   mettreInscriptionEnPause,
+  mettreEnPauseSurEtape,
+  ecrireSousVerrou,
   rattraperEcheancesManquantes,
   chargerContraintesSender,
   compterEntreesDuJour,
@@ -96,11 +98,29 @@ function ligne(rows: unknown[] = []): Reponse {
   return { rows, rowCount: rows.length };
 }
 
+/**
+ * Verrou de séquence et relecture du tick (#219). Le pool factice ne fait aucune vraie transaction : ces deux
+ * requêtes prouvent le TEXTE et l'ORDRE seulement (le SQL est exécuté par le harnais `sequence-supprimer`).
+ * La relecture rend l'état « rien n'a bougé » : le rang de la ligne due et les ids de l'étape lus par le tick.
+ */
+function repondreVerrou(sql: string, values: unknown[], gestionnaires: Gestionnaire[]): Reponse | undefined {
+  if (/jr:sequence_verrou_partage/.test(sql)) return ligne([{ '?column?': 1 }]);
+  if (/jr:tick_relire/.test(sql)) {
+    const due = gestionnaires.find((g) => g.motif === DUE)?.repondre([]).rows as Record<string, unknown>[] | undefined;
+    const etapes = gestionnaires.find((g) => g.motif === STEPS)?.repondre([]).rows as { id: string }[] | undefined;
+    const lue = due?.find((r) => r.id === values[0]);
+    return ligne([{ current_step: lue?.current_step ?? 0, status: 'active', etapes: (etapes ?? []).map((e) => e.id) }]);
+  }
+  return undefined;
+}
+
 /** Pool factice : `query` est dispatché par motif de SQL, premier motif qui matche gagne. */
 function creerPoolFactice(gestionnaires: Gestionnaire[]): { pool: Pool; appels: Appel[] } {
   const appels: Appel[] = [];
   const query = vi.fn(async (sql: string, values: unknown[] = []) => {
     appels.push({ sql, values });
+    const verrou = repondreVerrou(sql, values, gestionnaires);
+    if (verrou) return verrou;
     const trouve = gestionnaires.find((g) => g.motif.test(sql));
     if (!trouve) {
       throw new Error(`requete non prevue par le test :\n${sql}`);
@@ -314,6 +334,8 @@ describe('tickDueEnrollments — campagne non active (F14)', () => {
         const renvoyer = !filtreCampagneActive || statutCampagne === 'active';
         return ligne(renvoyer ? [ligneDue()] : []);
       }
+      const verrou = repondreVerrou(sql, values, base);
+      if (verrou) return verrou;
       const trouve = base.find((g) => g.motif.test(sql));
       if (!trouve) throw new Error(`requete non prevue par le test :\n${sql}`);
       return trouve.repondre(values);
@@ -944,6 +966,7 @@ describe('reprendreAbsencesEchues (F10)', () => {
 
     const query = vi.fn(async (sql: string, values: unknown[] = []) => {
       appels.push({ sql, values });
+      if (/jr:sequence_verrou_partage/.test(sql)) return { rows: [{ '?column?': 1 }], rowCount: 1 };
       if (ABSENCE_CANDIDATS.test(sql)) {
         // F14 (mineur) : décide RÉELLEMENT selon le SQL produit — une
         // candidate dont la campagne modélisée n'est pas active n'est
@@ -965,7 +988,7 @@ describe('reprendreAbsencesEchues (F10)', () => {
           // c'est exactement le bug rapporté.
           next_action_at: /next_action_at\s*=\s*null/i.test(sql) ? null : etat.next_action_at,
         };
-        return { rows: [], rowCount: 1 };
+        return { rows: [{ current_step: etat.current_step }], rowCount: 1 };
       }
       if (POSE.test(sql)) {
         const [, nextActionAt, currentStep] = values as [string, string, number];
@@ -1504,5 +1527,108 @@ describe('reprendreInscriptionsSansCoordonnee', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     await expect(reprendreInscriptionsSansCoordonnee(pool)).resolves.toBe(0);
+  });
+});
+
+describe('verrou de séquence (#219)', () => {
+  const LIGNE = { id: ENROLLMENT_ID, organization_id: ORG_ID, campaign_id: CAMPAIGN_ID, current_step: 1 };
+
+  /** Pool factice minimal : journal ordonné des requêtes, relecture paramétrable. */
+  function poolAvecRelecture(relu: { current_step: number; status: string; etapes: string[] } | undefined, verrou = true) {
+    const journal: string[] = [];
+    const query = vi.fn(async (sql: string) => {
+      if (/jr:sequence_verrou_partage/.test(sql)) {
+        journal.push('verrou');
+        return { rows: verrou ? [{}] : [], rowCount: verrou ? 1 : 0 };
+      }
+      if (/jr:tick_relire/.test(sql)) {
+        journal.push('relire');
+        return { rows: relu ? [relu] : [], rowCount: relu ? 1 : 0 };
+      }
+      journal.push('autre');
+      return { rows: [], rowCount: 0 };
+    });
+    return { pool: { query } as unknown as Pool, journal };
+  }
+
+  it('ecrireSousVerrou : verrou, relecture, puis l ecriture, dans cet ordre', async () => {
+    const { pool, journal } = poolAvecRelecture({ current_step: 1, status: 'active', etapes: ['a', 'b'] });
+    const r = await ecrireSousVerrou(pool, LIGNE, ['a', 'b'], async (tx) => {
+      await tx.query('select 1 /* ecriture */');
+      return 'ok';
+    });
+    expect(r).toEqual({ perime: false, valeur: 'ok' });
+    expect(journal).toEqual(['verrou', 'relire', 'autre']);
+  });
+
+  it.each([
+    ['current_step différent', { current_step: 0, status: 'active', etapes: ['a', 'b'] }],
+    ['statut différent', { current_step: 1, status: 'paused', etapes: ['a', 'b'] }],
+    ['étape supprimée', { current_step: 1, status: 'active', etapes: ['a'] }],
+    ['étapes réordonnées', { current_step: 1, status: 'active', etapes: ['b', 'a'] }],
+    ['inscription disparue', undefined],
+  ])('ecrireSousVerrou : %s -> rien n est écrit', async (_nom, relu) => {
+    const { pool, journal } = poolAvecRelecture(relu);
+    const fn = vi.fn(async () => 'ecrit');
+    const r = await ecrireSousVerrou(pool, LIGNE, ['a', 'b'], fn);
+    expect(r).toEqual({ perime: true });
+    expect(fn).not.toHaveBeenCalled();
+    expect(journal).toEqual(['verrou', 'relire']);
+  });
+
+  it('ecrireSousVerrou : campagne introuvable -> rien n est écrit, pas de relecture', async () => {
+    const { pool, journal } = poolAvecRelecture(undefined, false);
+    const fn = vi.fn(async () => 'ecrit');
+    expect(await ecrireSousVerrou(pool, LIGNE, ['a'], fn)).toEqual({ perime: true });
+    expect(journal).toEqual(['verrou']);
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('mettreEnPauseSurEtape : étape supprimée (rang introuvable) -> aucune pause, rend false', async () => {
+    const sqls: string[] = [];
+    const query = vi.fn(async (sql: string) => {
+      sqls.push(sql);
+      if (/jr:sequence_verrou_partage/.test(sql)) return { rows: [{}], rowCount: 1 };
+      return { rows: [], rowCount: 0 }; // rang introuvable
+    });
+    const ok = await mettreEnPauseSurEtape({ query } as unknown as Pool, {
+      organisationId: ORG_ID,
+      campagneId: CAMPAIGN_ID,
+      inscriptionId: ENROLLMENT_ID,
+      etapeId: STEP_ID,
+      motif: 'x',
+    });
+    expect(ok).toBe(false);
+    expect(sqls.some((q) => /set status = 'paused'/.test(q))).toBe(false);
+    expect(/jr:sequence_verrou_partage/.test(sqls[0] ?? '')).toBe(true);
+    expect(/jr:rang_etape/.test(sqls[1] ?? '')).toBe(true);
+  });
+
+  it('mettreEnPauseSurEtape : pause au rang relu SOUS le verrou, journal après', async () => {
+    const sqls: string[] = [];
+    const query = vi.fn(async (sql: string, values: unknown[] = []) => {
+      sqls.push(sql);
+      if (/jr:sequence_verrou_partage/.test(sql)) return { rows: [{}], rowCount: 1 };
+      if (/jr:rang_etape/.test(sql)) return { rows: [{ rang: 4 }], rowCount: 1 };
+      if (/set status = 'paused'/.test(sql)) {
+        expect(values[1]).toBe(4);
+        return { rows: [{ organization_id: ORG_ID, contact_id: CONTACT_ID, campaign_id: CAMPAIGN_ID }], rowCount: 1 };
+      }
+      return { rows: [{}], rowCount: 1 };
+    });
+    const ok = await mettreEnPauseSurEtape({ query } as unknown as Pool, {
+      organisationId: ORG_ID,
+      campagneId: CAMPAIGN_ID,
+      inscriptionId: ENROLLMENT_ID,
+      etapeId: STEP_ID,
+      motif: 'm',
+    });
+    expect(ok).toBe(true);
+    expect(sqls.map((q) => (/verrou_partage/.test(q) ? 'verrou' : /rang_etape/.test(q) ? 'rang' : /paused/.test(q) ? 'pause' : /audit_events/.test(q) ? 'journal' : '?'))).toEqual([
+      'verrou',
+      'rang',
+      'pause',
+      'journal',
+    ]);
   });
 });
