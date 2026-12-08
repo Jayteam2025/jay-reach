@@ -68,6 +68,8 @@ import {
   envoyerMessage,
   identiteExpediteurMemorisee,
   resoudreProfil,
+  sessionToujoursValide,
+  vientDUn403,
   ErreurEnvoi,
   type CodeRefus,
   type ResultatEnvoi,
@@ -127,6 +129,7 @@ const MOTIFS: Record<CodeRefus, string> = {
   restricted: 'LinkedIn limite temporairement le compte.',
   already_invited: 'Une invitation est déjà en attente pour cette personne.',
   cannot_invite: 'LinkedIn refuse d’inviter cette personne.',
+  profile_unavailable: 'Ce profil LinkedIn n’est pas accessible (supprimé, restreint ou bloqué).',
   cannot_message: 'LinkedIn refuse le message : la personne n’est sans doute pas une relation de premier degré.',
   profile_not_found: 'Profil LinkedIn introuvable : vérifiez l’adresse.',
   invalid_url: 'Adresse LinkedIn invalide.',
@@ -230,7 +233,13 @@ async function executer(
   try {
     urn = await resoudreProfil(p, action.linkedinUrl);
   } catch (err) {
-    if (err instanceof ErreurEnvoi) return { type: 'refus', code: err.code };
+    if (err instanceof ErreurEnvoi) {
+      // Un 403 de lecture n'est un cookie refusé que si la session l'est vraiment : sinon c'est la cible.
+      if (err.code === 'not_logged_in' && vientDUn403(err) && (await sessionToujoursValide(p))) {
+        return { type: 'refus', code: 'profile_unavailable' };
+      }
+      return { type: 'refus', code: err.code };
+    }
     throw err;
   }
 
@@ -280,7 +289,12 @@ async function executer(
       console.warn(`[envoi-linkedin] message absent du fil (${nomDe(err)})`);
     }
   }
-  return resultat.ok ? { type: 'envoye' } : { type: 'refus', code: resultat.code };
+  if (resultat.ok) return { type: 'envoye' };
+  // Même confirmation pour un 403 d'envoi : session saine, le refus est celui de la cible.
+  if (resultat.code === 'not_logged_in' && vientDUn403(resultat) && (await sessionToujoursValide(p))) {
+    return { type: 'refus', code: action.kind === 'invite' ? 'cannot_invite' : 'cannot_message' };
+  }
+  return { type: 'refus', code: resultat.code };
 }
 
 /**

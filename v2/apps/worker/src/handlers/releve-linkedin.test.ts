@@ -1153,6 +1153,43 @@ describe('la resolution des URN manquants (suite)', () => {
     expect(etatEcrit(w)).toHaveLength(1);
   });
 
+  describe('un 403 sur la resolution d un profil : la session n est bloquee que si /me ne repond plus', () => {
+    const bloquee = (w: Monde) => w.requetesSql.some((r) => r.tag === 'linkedin_session_bloquer');
+    /** /me repond normalement jusqu'a la premiere resolution de profil, puis `statutApres`. */
+    const meApresResolution = (w: Monde, statutApres: number): void => {
+      const origine = w.pilote.requete;
+      w.pilote = {
+        ...w.pilote,
+        requete: async (u, e, c) =>
+          u === URL_ME && w.profilsDemandes.length > 0 ? { statut: statutApres, corps: '{}' } : origine(u, e, c),
+      };
+    };
+
+    it('403 et /me en 200 : session intacte, la boucle continue sur le contact suivant', async () => {
+      const w = monde({ ...base, candidats: [cand('c1', 'a'), cand('c2', 'b')], profils: { a: { statut: 403 }, b: profil('b', 'ACoAAb') } });
+      meApresResolution(w, 200);
+      await traiterReleveLinkedIn(deps(w), JOB);
+      expect(bloquee(w)).toBe(false);
+      expect(w.profilsDemandes).toEqual(['a', 'b']);
+    });
+
+    it('403 et /me en 403 : session bloquee, boucle arretee', async () => {
+      const w = monde({ ...base, candidats: [cand('c1', 'a'), cand('c2', 'b')], profils: { a: { statut: 403 }, b: profil('b', 'ACoAAb') } });
+      meApresResolution(w, 403);
+      await traiterReleveLinkedIn(deps(w), JOB);
+      expect(bloquee(w)).toBe(true);
+      expect(w.profilsDemandes).toEqual(['a']);
+    });
+
+    it('401 : session bloquee sans confirmation par /me', async () => {
+      const w = monde({ ...base, candidats: [cand('c1', 'a'), cand('c2', 'b')], profils: { a: { statut: 401 }, b: profil('b', 'ACoAAb') } });
+      meApresResolution(w, 200);
+      await traiterReleveLinkedIn(deps(w), JOB);
+      expect(bloquee(w)).toBe(true);
+      expect(w.profilsDemandes).toEqual(['a']);
+    });
+  });
+
   it('une limitation (429) arrete la boucle sans bloquer la session', async () => {
     const w = monde({ ...base, candidats: [cand('c1', 'a'), cand('c2', 'b')], profils: { a: { statut: 429 }, b: profil('b', 'ACoAAb') } });
     await traiterReleveLinkedIn(deps(w), JOB);

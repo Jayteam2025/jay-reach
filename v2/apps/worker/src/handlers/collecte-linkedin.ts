@@ -60,6 +60,7 @@ import {
   type FragmentSql,
   type IssueEngageur,
 } from './post-engagement.js';
+import { frictionBloqueLaSession } from '../linkedin/envoi.js';
 import type { Pilote } from '../linkedin/navigateur.js';
 
 /** Charge utile de la file. Le passage est ouvert par le producteur : c'est lui qui a décidé de collecter. */
@@ -565,9 +566,20 @@ async function calculerBudget(
 }
 
 /** Friction : ce qu'on fait de la session, et ce qu'on écrit dans le passage. */
-async function traiterFriction(ctx: Contexte, pool: Pool, friction: Friction): Promise<string> {
-  const message = MSG[friction.type];
-  if (friction.type === 'defi' || friction.type === 'cookie_refuse') {
+async function traiterFriction(
+  ctx: Contexte,
+  pool: Pool,
+  friction: Friction,
+  pilote: Pilote | null,
+): Promise<{ message: string; bloquee: boolean }> {
+  let message: string = MSG[friction.type];
+  let bloquee = friction.type === 'defi' || friction.type === 'cookie_refuse';
+  if (bloquee && !(await frictionBloqueLaSession(pilote, friction))) {
+    // 403 avec session saine : refus d'une page ou d'un profil. Passage arrêté (on ne marteler pas), session intacte.
+    bloquee = false;
+    message = 'LinkedIn a refusé l’accès à une page de la collecte (la session reste valide) : collecte arrêtée.';
+    await notifier(pool, ctx.organisationId, 'linkedin.collecte_arretee', TITRE_ARRET, message);
+  } else if (friction.type === 'defi' || friction.type === 'cookie_refuse') {
     // `bloquerSessionLinkedIn` notifie lui-même, une seule fois par blocage.
     await bloquerSessionLinkedIn(ctx, friction.type);
   } else {
@@ -576,7 +588,7 @@ async function traiterFriction(ctx: Contexte, pool: Pool, friction: Friction): P
     // rien n'est arrivé.
     await notifier(pool, ctx.organisationId, 'linkedin.collecte_arretee', TITRE_ARRET, message);
   }
-  return message;
+  return { message, bloquee };
 }
 
 /**
@@ -1193,7 +1205,7 @@ export async function traiterCollecteLinkedIn(d: DependancesCollecte, job: Colle
     traficTermine = true;
 
     if (typeof arret === 'object') {
-      const message = await traiterFriction(ctx, pool, arret);
+      const { message, bloquee } = await traiterFriction(ctx, pool, arret, pilote);
       await cloreCollecte(pool, job, {
         statut: 'error',
         erreur: message,
@@ -1202,7 +1214,7 @@ export async function traiterCollecteLinkedIn(d: DependancesCollecte, job: Colle
         // Un défi ou un cookie refusé sont des verdicts sur le compte (ils bloquent
         // déjà la session). Un post introuvable et une liste vide n'en sont pas :
         // LinkedIn a répondu normalement.
-        verdictLinkedIn: arret.type === 'defi' || arret.type === 'cookie_refuse',
+        verdictLinkedIn: bloquee,
       });
       return;
     }

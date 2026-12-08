@@ -407,3 +407,34 @@ export async function repondreDansLaBoite(
     fetchImpl,
   );
 }
+
+/**
+ * Envoie un courriel depuis la boîte `boite` (permission Mail.Send applicative). 202 attendu.
+ * `saveToSentItems: false` : une alerte automatique n'a pas à encombrer les envoyés de la boîte.
+ */
+export async function envoyerCourriel(
+  cfg: ConfigGraph,
+  boite: string,
+  destinataires: readonly string[],
+  sujet: string,
+  corpsHtml: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  const url = `${BASE_GRAPH}/users/${encodeURIComponent(boite)}/sendMail`;
+  await appelerGraph(
+    cfg,
+    'POST',
+    url,
+    {
+      corps: {
+        message: {
+          subject: sujet,
+          body: { contentType: 'HTML', content: corpsHtml },
+          toRecipients: destinataires.map((address) => ({ emailAddress: { address } })),
+        },
+        saveToSentItems: false,
+      },
+    },
+    fetchImpl,
+  );
+}

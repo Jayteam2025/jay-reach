@@ -48,6 +48,7 @@ import {
 } from '@jay-reach/core';
 import { controlerSortie } from '../linkedin/controle-sortie.js';
 import { delaiAleatoire, ErreurCollecte } from '../linkedin/engageurs.js';
+import { frictionBloqueLaSession } from '../linkedin/envoi.js';
 import type { Pilote } from '../linkedin/navigateur.js';
 import { clePost, enregistrerFichePost, fenetreValidationPost, rattacherSignalAuPost } from '../linkedin/posts-fiches.js';
 import { identifiantDeProfil, lireProfil, resoudreNomPublic } from '../linkedin/profils.js';
@@ -259,7 +260,11 @@ export async function traiterAjoutManuelLinkedIn(d: DependancesAjoutManuel, job:
   const arreterSiVerdict = async (err: ErreurCollecte): Promise<void> => {
     const f = err.friction;
     if (f !== undefined && f.type !== 'post_introuvable') {
-      if (f.type === 'defi' || f.type === 'cookie_refuse') await bloquerSessionLinkedIn(ctx, f.type).catch(() => undefined);
+      if (f.type === 'defi' || f.type === 'cookie_refuse') {
+        // Un 403 avec session saine est le refus de CE profil : il échoue seul, le passage continue.
+        if (!(await frictionBloqueLaSession(pilote, f))) return;
+        await bloquerSessionLinkedIn(ctx, f.type).catch(() => undefined);
+      }
       console.warn(`[ajout-manuel] friction LinkedIn (${f.type}), passage arrêté`);
       throw new PassageArrete();
     }

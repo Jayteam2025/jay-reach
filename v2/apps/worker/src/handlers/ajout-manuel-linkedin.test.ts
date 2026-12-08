@@ -276,6 +276,37 @@ describe('traiterAjoutManuelLinkedIn', () => {
     expect(parametres.ajout_manuel_session_effacer).toEqual([ORG, 'd1']);
   });
 
+  describe('un refus de lecture (403/401) : la session n est bloquee que si elle est reellement refusee', () => {
+    const refus = (statut: number) => new ErreurCollecte('refus', 'FrictionLinkedIn', true, { type: 'cookie_refuse', statut });
+    const piloteMe = (statutMe: number): Pilote => ({ ...pilote(), requete: vi.fn(async () => ({ statut: statutMe, corps: '{}' })) });
+
+    it('403 et /me en 200 : session intacte, la demande echoue seule et le passage continue', async () => {
+      m.lireProfil.mockRejectedValueOnce(refus(403));
+      const { pool, tags } = monde([demande(1), demande(2)]);
+      const b = await traiterAjoutManuelLinkedIn(dependances(pool, piloteMe(200)), { organizationId: ORG });
+      expect(tags).not.toContain('linkedin_session_bloquer');
+      expect(m.lireProfil).toHaveBeenCalledTimes(2);
+      expect(b.echecs).toBe(1);
+    });
+
+    it('403 et /me en 403 : session bloquee, passage arrete', async () => {
+      m.lireProfil.mockRejectedValue(refus(403));
+      const { pool, tags } = monde([demande(1), demande(2)]);
+      await traiterAjoutManuelLinkedIn(dependances(pool, piloteMe(403)), { organizationId: ORG });
+      expect(tags).toContain('linkedin_session_bloquer');
+      expect(m.lireProfil).toHaveBeenCalledTimes(1);
+    });
+
+    it('401 : session bloquee sans appeler /me', async () => {
+      m.lireProfil.mockRejectedValue(refus(401));
+      const { pool, tags } = monde([demande(1)]);
+      const p = piloteMe(200);
+      await traiterAjoutManuelLinkedIn(dependances(pool, p), { organizationId: ORG });
+      expect(tags).toContain('linkedin_session_bloquer');
+      expect(p.requete).not.toHaveBeenCalled();
+    });
+  });
+
   describe('une panne qui ne tient pas a UNE personne ne compte aucun essai', () => {
     const sansEssai = async (rendre: (d: DependancesAjoutManuel) => void): Promise<void> => {
       const { pool, tags } = monde([demande(1)]);
