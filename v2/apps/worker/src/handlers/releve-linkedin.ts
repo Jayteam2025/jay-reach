@@ -62,7 +62,7 @@ import {
 } from '@jay-reach/core';
 import { controlerSortie } from '../linkedin/controle-sortie.js';
 import { ENTETES_VOYAGER } from '../linkedin/engageurs.js';
-import { ErreurEnvoi, lireCompteConnecte, resoudreProfil } from '../linkedin/envoi.js';
+import { ErreurEnvoi, lireCompteConnecte, resoudreProfil, sessionToujoursValide, vientDUn403 } from '../linkedin/envoi.js';
 import {
   analyserConversations,
   compteursDuReleve,
@@ -293,8 +293,20 @@ async function resoudreUrnManquants(
       } catch (err) {
         c.echecs += 1;
         console.error(`[releve-linkedin] URN d’un contact non résolue (${nomDe(err)})`);
-        if (err instanceof ErreurEnvoi && (err.code === 'profile_not_found' || err.code === 'invalid_url')) {
+        if (
+          err instanceof ErreurEnvoi &&
+          (err.code === 'profile_not_found' || err.code === 'invalid_url' || err.code === 'profile_unavailable')
+        ) {
           await marquerIrresolus(pool, ctx.organisationId, [cible.id]);
+        }
+        // Un 403 dont `/me` répond encore : refus de CE profil, la session est saine, la boucle continue.
+        if (
+          err instanceof ErreurEnvoi &&
+          err.code === 'not_logged_in' &&
+          vientDUn403(err) &&
+          (await sessionToujoursValide(pilote))
+        ) {
+          continue;
         }
         if (err instanceof ErreurEnvoi && (err.code === 'not_logged_in' || err.code === 'defi' || err.code === 'restricted')) {
           c.interrompu = true;

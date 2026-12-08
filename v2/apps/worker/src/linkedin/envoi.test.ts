@@ -1,6 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Pilote } from './navigateur.js';
-import { envoyerInvitation, envoyerMessage, identiteExpediteurMemorisee, resoudreProfil } from './envoi.js';
+import {
+  envoyerInvitation,
+  envoyerMessage,
+  ErreurEnvoi,
+  identiteExpediteurMemorisee,
+  resoudreProfil,
+  sessionToujoursValide,
+  vientDUn403,
+} from './envoi.js';
 
 type Appel = { url: string; entetes: Record<string, string> | undefined; corps: unknown };
 type Reponse = { statut: number; corps?: unknown };
@@ -584,5 +592,86 @@ describe('envoyerMessage', () => {
     const { p } = pilote({ ...moi, [URL_MESSAGE]: { statut: 202 } }, FEED);
     const erreur = await envoyerMessage(p, URN_DESTINATAIRE, 'Bonjour').catch((e: unknown) => e);
     expect((erreur as Error).name).toBe('StatutInattenduMessage');
+  });
+});
+
+const CORPS_PROFIL_REFUSE = {
+  data: {
+    exceptionClass: 'com.linkedin.voyager.common.VoyagerUserVisibleException',
+    message: 'Impossible d’accéder au profil',
+    status: 403,
+  },
+  included: [],
+};
+
+describe('refus propre à une cible et confirmation de session', () => {
+  it('un 403 de VoyagerUserVisibleException sur la résolution rend profile_unavailable', async () => {
+    const { p } = pilote({ [URL_PROFIL('jeanne-dupont')]: { statut: 403, corps: CORPS_PROFIL_REFUSE } });
+    await expect(resoudreProfil(p, 'https://www.linkedin.com/in/jeanne-dupont')).rejects.toMatchObject({
+      code: 'profile_unavailable',
+    });
+  });
+
+  it('un 403 sans cette classe reste not_logged_in et se reconnaît comme 403', async () => {
+    const { p } = pilote({ [URL_PROFIL('jeanne-dupont')]: { statut: 403, corps: { data: { exceptionClass: 'autre' } } } });
+    const err = await resoudreProfil(p, 'https://www.linkedin.com/in/jeanne-dupont').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ErreurEnvoi);
+    expect((err as ErreurEnvoi).code).toBe('not_logged_in');
+    expect(vientDUn403(err as object)).toBe(true);
+  });
+
+  it('un 401 ne se reconnaît pas comme un 403', async () => {
+    const { p } = pilote({ [URL_PROFIL('jeanne-dupont')]: { statut: 401 } });
+    const err = await resoudreProfil(p, 'https://www.linkedin.com/in/jeanne-dupont').catch((e: unknown) => e);
+    expect(vientDUn403(err as object)).toBe(false);
+  });
+
+  it('le 403 d une invitation rend not_logged_in marqué 403 ; un 401 non', async () => {
+    const a = pilote({ [URL_INVITATION]: { statut: 403 } }, FEED);
+    const r403 = await envoyerInvitation(a.p, URN_DESTINATAIRE, null);
+    expect(r403).toEqual({ ok: false, code: 'not_logged_in' });
+    expect(vientDUn403(r403)).toBe(true);
+    const b = pilote({ [URL_INVITATION]: { statut: 401 } }, FEED);
+    expect(vientDUn403(await envoyerInvitation(b.p, URN_DESTINATAIRE, null))).toBe(false);
+  });
+
+  it('sessionToujoursValide : vrai sur 2xx, faux sinon, faux sur exception réseau', async () => {
+    expect(await sessionToujoursValide(pilote({ [URL_ME]: { statut: 200 } }, FEED).p)).toBe(true);
+    expect(await sessionToujoursValide(pilote({ [URL_ME]: { statut: 403 } }, FEED).p)).toBe(false);
+    expect(await sessionToujoursValide(pilote({ [URL_ME]: { statut: 401 } }, FEED).p)).toBe(false);
+    expect(await sessionToujoursValide(pilote({}, FEED).p)).toBe(false);
+  });
+
+  it('un refus >= 400 est journalisé sur une ligne, sans URL ni cookie, message tronqué à 160', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const long = 'x'.repeat(300);
+      const { p } = pilote({ [URL_PROFIL('jeanne-dupont')]: { statut: 403, corps: { data: { message: long } } } });
+      await resoudreProfil(p, 'https://www.linkedin.com/in/jeanne-dupont').catch(() => undefined);
+      const lignes = warn.mock.calls.map((c) => String(c[0]));
+      expect(lignes).toHaveLength(1);
+      expect(lignes[0]).toBe(`[envoi-linkedin] refus LinkedIn statut=403 message=${'x'.repeat(160)}`);
+      expect(lignes[0]).not.toContain('jeanne-dupont');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('le journal des refus sert aussi l invitation et le message, et se replie sur exceptionClass', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      await envoyerInvitation(pilote({ [URL_INVITATION]: { statut: 422, corps: { message: 'Quota' } } }, FEED).p, URN_DESTINATAIRE, null);
+      await envoyerMessage(
+        pilote({ ...moi, [URL_MESSAGE]: { statut: 403, corps: { data: { exceptionClass: 'Classe' } } } }, FEED).p,
+        URN_DESTINATAIRE,
+        'Bonjour',
+      );
+      expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([
+        '[envoi-linkedin] refus LinkedIn statut=422 message=Quota',
+        '[envoi-linkedin] refus LinkedIn statut=403 message=Classe',
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

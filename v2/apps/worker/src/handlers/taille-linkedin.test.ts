@@ -240,10 +240,39 @@ describe('traiterTailleLinkedIn', () => {
 
   it('une friction de session arrete le passage SANS consommer de tentative', async () => {
     const { pool, sqls } = monde([candidat(1), candidat(2)]);
-    const { p, appels } = pilote(() => ({ statut: 403, corps: '' }));
+    const { p, appels } = pilote(() => ({ statut: 401, corps: '' }));
     await traiterTailleLinkedIn(dependances(pool, p), { organizationId: ORG });
     expect(appels).toHaveLength(1);
     expect(sqls).not.toContain('taille_tentative');
+  });
+
+  describe('un 403 de lecture : la session n est bloquee que si /me ne repond plus', () => {
+    const estMoi = (url: string) => url.endsWith('/voyager/api/me');
+    const bloque = (sqls: string[]) => sqls.includes('linkedin_session_bloquer');
+
+    it('403 et /me en 200 : session intacte, le passage continue sur le candidat suivant', async () => {
+      const { pool, sqls } = monde([candidat(1), candidat(2)]);
+      const { p, appels } = pilote((u) => (estMoi(u) ? { statut: 200, corps: '{}' } : { statut: 403, corps: '' }));
+      await traiterTailleLinkedIn(dependances(pool, p), { organizationId: ORG });
+      expect(bloque(sqls)).toBe(false);
+      expect(appels.filter((u) => !estMoi(u)).length).toBeGreaterThan(1);
+    });
+
+    it('403 et /me en 403 : la session est bloquee et le passage s arrete', async () => {
+      const { pool, sqls } = monde([candidat(1), candidat(2)]);
+      const { p, appels } = pilote(() => ({ statut: 403, corps: '' }));
+      await traiterTailleLinkedIn(dependances(pool, p), { organizationId: ORG });
+      expect(bloque(sqls)).toBe(true);
+      expect(appels.filter((u) => !estMoi(u))).toHaveLength(1);
+    });
+
+    it('401 : la session est bloquee sans appeler /me', async () => {
+      const { pool, sqls } = monde([candidat(1)]);
+      const { p, appels } = pilote(() => ({ statut: 401, corps: '' }));
+      await traiterTailleLinkedIn(dependances(pool, p), { organizationId: ORG });
+      expect(bloque(sqls)).toBe(true);
+      expect(appels.some(estMoi)).toBe(false);
+    });
   });
 
   it('notee il y a six jours APRES une tentative : taille inconnue sans aucune requete ni navigateur', async () => {

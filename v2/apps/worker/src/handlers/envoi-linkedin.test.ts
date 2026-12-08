@@ -779,6 +779,48 @@ describe('les refus de LinkedIn', () => {
     expect(w.journal.some((j) => j.startsWith('pause'))).toBe(false);
   });
 
+  it('un 403 de refus de profil avec session saine : profile_unavailable, refus définitif, session intacte', async () => {
+    const w = monde({
+      reponses: {
+        [URL_PROFIL('jeanne-dupont')]: {
+          statut: 403,
+          corps: { data: { exceptionClass: 'com.linkedin.voyager.common.VoyagerUserVisibleException', status: 403 } },
+        },
+        [URL_ME]: ME_OK,
+      },
+    });
+    await traiterEnvoiLinkedIn(deps(w), JOB);
+    expect(enregistrements()).toEqual([
+      expect.objectContaining({ status: 'failed', errorCode: 'profile_unavailable', queueId: 'q-1' }),
+    ]);
+    expect(w.journal.some((j) => j.startsWith('bloquer'))).toBe(false);
+    expect(w.remises).toEqual([]);
+  });
+
+  it('un 403 de lecture sans classe visible, session saine (/me répond 200) : profile_unavailable aussi', async () => {
+    const w = monde({ reponses: { [URL_PROFIL('jeanne-dupont')]: { statut: 403, corps: {} }, [URL_ME]: ME_OK } });
+    await traiterEnvoiLinkedIn(deps(w), JOB);
+    expect(enregistrements()).toEqual([expect.objectContaining({ status: 'failed', errorCode: 'profile_unavailable' })]);
+    expect(w.journal.some((j) => j.startsWith('bloquer'))).toBe(false);
+  });
+
+  it('un 403 de lecture dont /me répond aussi 403 : la session est bloquée comme avant', async () => {
+    const w = monde({ reponses: { [URL_PROFIL('jeanne-dupont')]: { statut: 403, corps: {} }, [URL_ME]: { statut: 403 } } });
+    await traiterEnvoiLinkedIn(deps(w), JOB);
+    expect(w.journal).toContain('bloquer cookie_refuse');
+    expect(w.remises).toEqual([{ comptee: false }]);
+    expect(enregistrements()).toEqual([]);
+  });
+
+  it('un 403 sur le POST d invitation avec session saine : cannot_invite, session intacte', async () => {
+    const w = monde({
+      reponses: { [URL_PROFIL('jeanne-dupont')]: PROFIL_OK, [URL_INVITATION]: { statut: 403 }, [URL_ME]: ME_OK },
+    });
+    await traiterEnvoiLinkedIn(deps(w), JOB);
+    expect(enregistrements()).toEqual([expect.objectContaining({ status: 'failed', errorCode: 'cannot_invite' })]);
+    expect(w.journal.some((j) => j.startsWith('bloquer'))).toBe(false);
+  });
+
   it('un 401 sur le POST bloque aussi la session', async () => {
     const w = monde({ reponses: { [URL_PROFIL('jeanne-dupont')]: PROFIL_OK, [URL_INVITATION]: { statut: 401 } } });
     await traiterEnvoiLinkedIn(deps(w), JOB);

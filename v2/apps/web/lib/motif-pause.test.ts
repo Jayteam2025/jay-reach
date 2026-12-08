@@ -115,7 +115,7 @@ describe('libelleMotifPause — refus LinkedIn', () => {
     expect(libelle('cannot_message').texte).toBe('linkedinPasRelation');
   });
 
-  it.each(['profile_not_found', 'invalid_url'])('%s renvoie à l adresse du contact', (code) => {
+  it.each(['profile_not_found', 'profile_unavailable', 'invalid_url'])('%s renvoie à l adresse du contact', (code) => {
     expect(libelle(code).texte).toBe('linkedinProfil');
   });
 
@@ -171,6 +171,7 @@ describe('tout refus que le worker peut produire a sa phrase, dans les trois lan
     cannot_invite: true,
     cannot_message: true,
     profile_not_found: true,
+    profile_unavailable: true,
     invalid_url: true,
     bad_request: true,
     note_non_supportee: true,

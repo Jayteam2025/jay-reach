@@ -32,7 +32,11 @@ export type Budget = { requetesRestantes: number; postsRestants: number };
 export const DEGRE_DE_RELATION = /^[•·\s]*(1er|2e|3e\+?|Hors réseau|Out of network)$/i;
 
 /** Ce qui arrête un passage sans que ce soit une panne. */
-export type Friction = { type: 'defi' | 'cookie_refuse' | 'liste_vide' | 'post_introuvable' };
+export type Friction = {
+  type: 'defi' | 'cookie_refuse' | 'liste_vide' | 'post_introuvable';
+  /** Statut HTTP d'un `cookie_refuse` (401 ou 403) : un 403 peut être propre à UNE cible, un 401 jamais. Absent pour une redirection. */
+  statut?: number;
+};
 
 export type ArretCollecte = 'fini' | 'plafond' | Friction;
 
@@ -386,7 +390,7 @@ export const MESSAGES_FRICTION: Record<Friction['type'], string> = {
 
 export function frictionDuStatut(statut: number): Friction | null {
   if (statut === 999) return { type: 'defi' };
-  if (statut === 401 || statut === 403) return { type: 'cookie_refuse' };
+  if (statut === 401 || statut === 403) return { type: 'cookie_refuse', statut };
   if (statut === 404 || statut === 410) return { type: 'post_introuvable' };
   return null;
 }

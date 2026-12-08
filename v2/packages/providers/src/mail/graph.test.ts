@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ErreurGraph,
   listerEnvoyesDansConversation,
+  envoyerCourriel,
   listerMessagesRecus,
   obtenirJeton,
   repondreDansLaBoite,
@@ -317,6 +318,40 @@ describe('repondreDansLaBoite', () => {
     await expect(
       repondreDansLaBoite(cfg, 'boite@exemple.fr', 'msg-1', '<p>Merci pour votre retour.</p>', fetchFn as unknown as typeof fetch),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('envoyerCourriel', () => {
+  it('poste le message HTML à tous les destinataires sans copie dans les envoyés', async () => {
+    const cfg = cfgTest('envoyer');
+    const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('login.microsoftonline.com')) return reponseJeton();
+      expect(String(url)).toContain('/users/boite%40exemple.fr/sendMail');
+      expect(init?.method).toBe('POST');
+      expect(JSON.parse(String(init?.body))).toEqual({
+        message: {
+          subject: 'Sujet',
+          body: { contentType: 'HTML', content: '<p>Bonjour</p>' },
+          toRecipients: [{ emailAddress: { address: 'a@exemple.fr' } }, { emailAddress: { address: 'b@exemple.fr' } }],
+        },
+        saveToSentItems: false,
+      });
+      return new Response(null, { status: 202 });
+    });
+    await expect(
+      envoyerCourriel(cfg, 'boite@exemple.fr', ['a@exemple.fr', 'b@exemple.fr'], 'Sujet', '<p>Bonjour</p>', fetchFn as unknown as typeof fetch),
+    ).resolves.toBeUndefined();
+  });
+
+  it('lève ErreurGraph sur un refus', async () => {
+    const cfg = cfgTest('envoyer-refus');
+    const fetchFn = vi.fn(async (url: string) => {
+      if (String(url).includes('login.microsoftonline.com')) return reponseJeton();
+      return reponseJson({ error: {} }, 403);
+    });
+    await expect(
+      envoyerCourriel(cfg, 'boite@exemple.fr', ['a@exemple.fr'], 'S', '<p>x</p>', fetchFn as unknown as typeof fetch),
+    ).rejects.toBeInstanceOf(ErreurGraph);
   });
 });
 

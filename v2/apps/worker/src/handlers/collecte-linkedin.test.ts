@@ -308,6 +308,36 @@ describe('lireEngageurs', () => {
     expect(clos(b)?.params[2]).toBe('error');
   });
 
+  describe('un refus 401/403 sur le post : la session n est bloquee que si elle est reellement refusee', () => {
+    const URL_ME = 'https://www.linkedin.com/voyager/api/me';
+    const reponses = (statutPost: number, statutMe: number) => (u: string) =>
+      u === URL_ME ? { statut: statutMe, corps: '{}' } : { statut: statutPost, corps: '' };
+
+    it('403 et /me en 200 : session intacte, passage arrete avec un message qui ne parle pas de session refusee', async () => {
+      const b = base({});
+      const p = pilote({ reponse: reponses(403, 200) });
+      await traiterCollecteLinkedIn(deps(p, b), JOB);
+      expect(bloque(b)).toEqual([]);
+      expect(clos(b)?.params[2]).toBe('error');
+      expect(clos(b)?.params).not.toContain(MSG.cookie_refuse);
+    });
+
+    it('403 et /me en 403 : session bloquee', async () => {
+      const b = base({});
+      const p = pilote({ reponse: reponses(403, 403) });
+      await traiterCollecteLinkedIn(deps(p, b), JOB);
+      expect(bloque(b)).toEqual(['cookie_refuse']);
+    });
+
+    it('401 : session bloquee sans appeler /me', async () => {
+      const b = base({});
+      const p = pilote({ reponse: reponses(401, 200) });
+      await traiterCollecteLinkedIn(deps(p, b), JOB);
+      expect(bloque(b)).toEqual(['cookie_refuse']);
+      expect(p.requetes).not.toContain(URL_ME);
+    });
+  });
+
   it('un defi bloque la session et aucune requete ne suit', async () => {
     const b = base({});
     const p = pilote({ url: 'https://www.linkedin.com/checkpoint/challenge/', reponse: () => ({ statut: 200, corps: voyager([]) }) });
