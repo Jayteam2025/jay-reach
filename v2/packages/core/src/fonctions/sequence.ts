@@ -41,6 +41,7 @@ import { CANAUX_ETAPE_AFFICHES } from './etapes-sql.js';
 import type { CodeNomEtape } from './nom-etape.js';
 import { actionIdempotencyKey } from '../sequencer/actions.js';
 import { echeanceEtapeSuivante } from '../sequencer/scheduling.js';
+import { verrouillerSequence } from '../sequencer/verrou.js';
 
 // ---------------------------------------------------------------------------
 // lireSequence
@@ -1254,148 +1255,167 @@ export async function reprendreInscription(ctx: Contexte, entree: unknown): Prom
   exiger(ctx, 'operator');
   const { inscriptionId } = valider(schemaReprendreInscription, entree);
 
-  const avant = await ctx.ex.query<LigneInscriptionAvant>(
-    `select contact_id, campaign_id, current_step, status from enrollments /* jr:reprendre_lecture */
-      where id = $1 and organization_id = $2 and status in ('paused', 'paused_absence')`,
-    [inscriptionId, ctx.organisationId],
-  );
-  const ligneAvant = avant.rows[0];
-  if (!ligneAvant) throw new ErreurIntrouvable('Inscription en pause');
-
-  // Étape EN ATTENTE : le rang stocké par une inscription en pause, qu'elle
-  // soit bloquée sur l'action de cette étape (`paused`) ou qu'elle n'ait
-  // encore rien émis pour elle (`paused_absence`, l'étape précédente est déjà
-  // partie). Même requête, réutilisée plus bas pour rejouer l'action bloquée
-  // ET pour le délai d'une reprise d'absence.
-  const etapeRes = await ctx.ex.query<{ id: string; delay_hours: number | null }>(
-    `select id, delay_hours from sequence_steps /* jr:reprendre_etape */
-      where campaign_id = $1
-      order by position asc
-      offset $2
-      limit 1`,
-    [ligneAvant.campaign_id, ligneAvant.current_step],
-  );
-  const etape = etapeRes.rows[0];
-  const etapeId = etape?.id;
-
-  // Instant de reprise de CETTE étape — repli sur `Date.now()` si l'étape
-  // n'existe plus (séquence modifiée pendant l'absence) : jamais laisser
-  // `next_action_at` sans valeur, une inscription `active` sans échéance ne
-  // serait plus jamais reprise par le tick. Sert aux DEUX issues possibles
-  // ci-dessous (poser l'échéance de l'inscription, ou le `scheduled_for` du
-  // rejeu) : même formule, seule sa cible change (voir docstring).
-  const instantDeReprise =
-    ligneAvant.status === 'paused_absence'
-      ? (echeanceEtapeSuivante(Date.now(), inscriptionId, etape?.delay_hours ?? null) ?? Date.now())
-      : Date.now();
-
-  // Une action bloquée/en échec existe-t-elle pour cette étape ? Décidé ICI,
-  // avant d'écrire quoi que ce soit (voir docstring, « L'échéance… et le
-  // rejeu… ne visent JAMAIS la même étape »).
-  let ligneBloquee: { id: string; deja_envoyee: boolean } | undefined;
-  if (etapeId) {
-    const bloquee = await ctx.ex.query<{ id: string; deja_envoyee: boolean }>(
-      `select id,
-              ((payload ->> 'message_id') is not null
-               or exists (
-                 select 1 from linkedin_action_queue q
-                  where q.action_id = actions.id and q.organization_id = actions.organization_id
-                    and (q.status = 'sent' or (q.status = 'failed' and q.error_code = 'resultat_indetermine'))
-               )) as deja_envoyee /* jr:reprendre_verif_envoi */
-         from actions
-        where idempotency_key = $1 and organization_id = $2 and status in ('blocked', 'failed')`,
-      [actionIdempotencyKey(inscriptionId, etapeId), ctx.organisationId],
+  // Verrou de séquence (#219) : `current_step` et l'étape courante sont lus SOUS le verrou, dans une transaction,
+  // pour qu'une suppression d'étape concurrente ne puisse pas décaler le rang entre la lecture et l'écriture.
+  const { ligne, libelle } = await dansUneTransaction(ctx.ex, async (tx) => {
+    const campagne = await tx.query<{ campaign_id: string }>(
+      `select campaign_id from enrollments /* jr:reprendre_campagne */ where id = $1 and organization_id = $2`,
+      [inscriptionId, ctx.organisationId],
     );
-    ligneBloquee = bloquee.rows[0];
-  }
+    const campagneId = campagne.rows[0]?.campaign_id;
+    if (!campagneId) throw new ErreurIntrouvable('Inscription en pause');
+    if (!(await verrouillerSequence(tx, campagneId, ctx.organisationId))) throw new ErreurIntrouvable('Inscription en pause');
 
-  // M3 (Mineur, revue finale du 14/09) : ne pas rejouer une action qui porte
-  // déjà une preuve d'envoi (`payload->>'message_id'`, posée par la relève une
-  // fois SalesBlink confirmé) — un envoi accepté par le transport mais dont la
-  // réponse HTTP se serait perdue avant que l'action soit marquée
-  // `failed`/`blocked` doublerait sinon le message. L'inscription est quand
-  // même réactivée, avec l'échéance normale (rien n'est rejoué pour elle) ;
-  // seul le journal le dit, et on sort avant le rejeu plus bas.
-  if (ligneBloquee?.deja_envoyee) {
-    const res = await ctx.ex.query<LigneInscriptionReprise>(
+    const avant = await tx.query<LigneInscriptionAvant>(
+      `select contact_id, campaign_id, current_step, status from enrollments /* jr:reprendre_lecture */
+        where id = $1 and organization_id = $2 and status in ('paused', 'paused_absence')`,
+      [inscriptionId, ctx.organisationId],
+    );
+    const ligneAvant = avant.rows[0];
+    if (!ligneAvant) throw new ErreurIntrouvable('Inscription en pause');
+
+    // Étape EN ATTENTE : le rang stocké par une inscription en pause, qu'elle
+    // soit bloquée sur l'action de cette étape (`paused`) ou qu'elle n'ait
+    // encore rien émis pour elle (`paused_absence`, l'étape précédente est déjà
+    // partie). Même requête, réutilisée plus bas pour rejouer l'action bloquée
+    // ET pour le délai d'une reprise d'absence.
+    const etapeRes = await tx.query<{ id: string; delay_hours: number | null }>(
+      `select id, delay_hours from sequence_steps /* jr:reprendre_etape */
+        where campaign_id = $1
+        order by position asc
+        offset $2
+        limit 1`,
+      [ligneAvant.campaign_id, ligneAvant.current_step],
+    );
+    const etape = etapeRes.rows[0];
+    const etapeId = etape?.id;
+
+    // Instant de reprise de CETTE étape — repli sur `Date.now()` si l'étape
+    // n'existe plus (séquence modifiée pendant l'absence) : jamais laisser
+    // `next_action_at` sans valeur, une inscription `active` sans échéance ne
+    // serait plus jamais reprise par le tick. Sert aux DEUX issues possibles
+    // ci-dessous (poser l'échéance de l'inscription, ou le `scheduled_for` du
+    // rejeu) : même formule, seule sa cible change (voir docstring).
+    const instantDeReprise =
+      ligneAvant.status === 'paused_absence'
+        ? (echeanceEtapeSuivante(Date.now(), inscriptionId, etape?.delay_hours ?? null) ?? Date.now())
+        : Date.now();
+
+    // Une action bloquée/en échec existe-t-elle pour cette étape ? Décidé ICI,
+    // avant d'écrire quoi que ce soit (voir docstring, « L'échéance… et le
+    // rejeu… ne visent JAMAIS la même étape »).
+    let ligneBloquee: { id: string; deja_envoyee: boolean } | undefined;
+    if (etapeId) {
+      const bloquee = await tx.query<{ id: string; deja_envoyee: boolean }>(
+        `select id,
+                ((payload ->> 'message_id') is not null
+                 or exists (
+                   select 1 from linkedin_action_queue q
+                    where q.action_id = actions.id and q.organization_id = actions.organization_id
+                      and (q.status = 'sent' or (q.status = 'failed' and q.error_code = 'resultat_indetermine'))
+                 )) as deja_envoyee /* jr:reprendre_verif_envoi */
+           from actions
+          where idempotency_key = $1 and organization_id = $2 and status in ('blocked', 'failed')`,
+        [actionIdempotencyKey(inscriptionId, etapeId), ctx.organisationId],
+      );
+      ligneBloquee = bloquee.rows[0];
+    }
+
+    // M3 (Mineur, revue finale du 14/09) : ne pas rejouer une action qui porte
+    // déjà une preuve d'envoi (`payload->>'message_id'`, posée par la relève une
+    // fois SalesBlink confirmé) — un envoi accepté par le transport mais dont la
+    // réponse HTTP se serait perdue avant que l'action soit marquée
+    // `failed`/`blocked` doublerait sinon le message. L'inscription est quand
+    // même réactivée, avec l'échéance normale (rien n'est rejoué pour elle) ;
+    // seul le journal le dit, et on sort avant le rejeu plus bas.
+    if (ligneBloquee?.deja_envoyee) {
+      const res = await tx.query<LigneInscriptionReprise>(
+        `update enrollments /* jr:reprendre_inscription */
+            set status = 'active', stop_reason = null, resume_at = null, ended_at = null, next_action_at = $3
+          where id = $1 and organization_id = $2 and status in ('paused', 'paused_absence')
+          returning contact_id, campaign_id`,
+        [inscriptionId, ctx.organisationId, new Date(instantDeReprise).toISOString()],
+      );
+      const ligne = res.rows[0];
+      if (!ligne) throw new ErreurIntrouvable('Inscription en pause');
+      return { ligne, libelle: 'Inscription reprise sans rejouer un envoi déjà parti.' };
+    }
+
+    // Rejeu attendu (une action bloquée/en échec existe, sans preuve d'envoi) :
+    // l'échéance de l'inscription reste `null`, volontairement — son départ réel
+    // la posera lui-même (`poserEcheanceApresDepart`). Sinon (cas normal, aucune
+    // action à rejouer) : l'échéance se pose ici, comme avant.
+    const rejoueAttendu = ligneBloquee !== undefined;
+    const res = await tx.query<LigneInscriptionReprise>(
       `update enrollments /* jr:reprendre_inscription */
           set status = 'active', stop_reason = null, resume_at = null, ended_at = null, next_action_at = $3
         where id = $1 and organization_id = $2 and status in ('paused', 'paused_absence')
         returning contact_id, campaign_id`,
-      [inscriptionId, ctx.organisationId, new Date(instantDeReprise).toISOString()],
+      [inscriptionId, ctx.organisationId, rejoueAttendu ? null : new Date(instantDeReprise).toISOString()],
     );
     const ligne = res.rows[0];
     if (!ligne) throw new ErreurIntrouvable('Inscription en pause');
-    await ecrireEvenementReprise(
-      ctx,
-      ligne.contact_id,
-      ligne.campaign_id,
-      'Inscription reprise sans rejouer un envoi déjà parti.',
-    );
-    return;
-  }
 
-  // Rejeu attendu (une action bloquée/en échec existe, sans preuve d'envoi) :
-  // l'échéance de l'inscription reste `null`, volontairement — son départ réel
-  // la posera lui-même (`poserEcheanceApresDepart`). Sinon (cas normal, aucune
-  // action à rejouer) : l'échéance se pose ici, comme avant.
-  const rejoueAttendu = ligneBloquee !== undefined;
-  const res = await ctx.ex.query<LigneInscriptionReprise>(
-    `update enrollments /* jr:reprendre_inscription */
-        set status = 'active', stop_reason = null, resume_at = null, ended_at = null, next_action_at = $3
-      where id = $1 and organization_id = $2 and status in ('paused', 'paused_absence')
-      returning contact_id, campaign_id`,
-    [inscriptionId, ctx.organisationId, rejoueAttendu ? null : new Date(instantDeReprise).toISOString()],
-  );
-  const ligne = res.rows[0];
-  if (!ligne) throw new ErreurIntrouvable('Inscription en pause');
+    if (etapeId) {
+      // Rejeu de l'étape bloquée : `scheduled_for` porte le MÊME instant que
+      // l'échéance aurait porté (`instantDeReprise`) — jamais `now()` pour une
+      // absence (F10, la règle produit gagne : action bloquée ou non, rien ne
+      // part le jour du retour) ; `now()` reste correct pour une pause
+      // manuelle, c'est le redémarrage que l'opérateur vient de demander.
+      // Toujours tentée (aucun cas particulier à coder) : sans ligne bloquée à
+      // rejouer, elle ne matche simplement aucune ligne côté vraie base.
+        // L'état de retour N'EST PAS toujours `scheduled` : une action bloquée alors que l'accord
+        // d'un humain était exigé doit retourner dans la FILE, pas en partance. Le tick écrit
+        // `requiresApproval` dans le payload au moment du blocage `post_a_relire`
+        // (`apps/worker/src/handlers/sequence.ts`), et les trois chemins qui débloquent une action
+        // lisent le même drapeau — celui-ci, la relance de `validerPost`, et le retour d'absence.
+        // Pour tout autre motif il est absent du payload, donc rien ne change : c'est ce qui rend
+        // cette lecture sûre.
+      const rejeu = await tx.query(
+        `update actions a /* jr:reprendre_action */
+        -- Le drapeau dit ce qui était exigé AU MOMENT DU BLOCAGE : c'est un MINIMUM, pas la
+        -- vérité du jour. Une politique passée à all depuis, ou un canal letter, exigent
+        -- l'accord maintenant. On pose donc pending_approval dès que l'un des trois le dit :
+        -- ça ne peut que durcir, jamais laisser partir davantage.
+        -- (relecturePremiersEnvoisRequise n'est pas rejouée : elle compte les envois déjà
+        -- partis, hors de portée d'une mise à jour en masse.)
+            set status = ${sqlEtatApresDeblocage('a', 'camp')},
+                scheduled_for = $3, error = null, block_reason = null, body_frozen_at = null
+           from enrollments e
+           join campaigns camp on camp.id = e.campaign_id
+          where a.enrollment_id = e.id
+            and a.idempotency_key = $1 and a.organization_id = $2 and a.status in ('blocked', 'failed')`,
+        [actionIdempotencyKey(inscriptionId, etapeId), ctx.organisationId, new Date(instantDeReprise).toISOString()],
+      );
+      // Repli (#219) : le rejeu attendu ne touche aucune ligne (l'action a changé d'état, ou la suppression d'une
+      // étape l'a retirée) : sans lui l'inscription resterait `active` avec `next_action_at` nul, et ne repartirait
+      // jamais (le départ réel qui devait poser l'échéance n'aura pas lieu). Même instant que le rejeu aurait porté.
+      if (rejoueAttendu && (rejeu.rowCount ?? 0) === 0) {
+        await tx.query(
+          `update enrollments /* jr:reprendre_repli_echeance */
+              set next_action_at = $3
+            where id = $1 and organization_id = $2 and status = 'active' and next_action_at is null`,
+          [inscriptionId, ctx.organisationId, new Date(instantDeReprise).toISOString()],
+        );
+      }
+      // LinkedIn : marque la ligne de file refusée comme REPRISE par un humain. Seule une ligne
+      // marquée est réenfilée par le balayage du worker (`rejouerActionsLinkedInReprises`) ; rien
+      // n'est effacé. `resultat_indetermine` n'est jamais marquée (voir le refus plus haut : « l'envoi
+      // est peut-être parti »). Sans ligne de file (email), ne touche aucune ligne.
+      await tx.query(
+        `update linkedin_action_queue q /* jr:reprendre_marque_file */
+            set reprise_le = now(), updated_at = now()
+           from actions a
+          where a.idempotency_key = $1 and a.organization_id = $2
+            and q.action_id = a.id and q.organization_id = a.organization_id
+            and q.status = 'failed' and q.error_code is distinct from 'resultat_indetermine'
+            and q.reprise_le is null`,
+        [actionIdempotencyKey(inscriptionId, etapeId), ctx.organisationId],
+      );
+    }
 
-  if (etapeId) {
-    // Rejeu de l'étape bloquée : `scheduled_for` porte le MÊME instant que
-    // l'échéance aurait porté (`instantDeReprise`) — jamais `now()` pour une
-    // absence (F10, la règle produit gagne : action bloquée ou non, rien ne
-    // part le jour du retour) ; `now()` reste correct pour une pause
-    // manuelle, c'est le redémarrage que l'opérateur vient de demander.
-    // Toujours tentée (aucun cas particulier à coder) : sans ligne bloquée à
-    // rejouer, elle ne matche simplement aucune ligne côté vraie base.
-      // L'état de retour N'EST PAS toujours `scheduled` : une action bloquée alors que l'accord
-      // d'un humain était exigé doit retourner dans la FILE, pas en partance. Le tick écrit
-      // `requiresApproval` dans le payload au moment du blocage `post_a_relire`
-      // (`apps/worker/src/handlers/sequence.ts`), et les trois chemins qui débloquent une action
-      // lisent le même drapeau — celui-ci, la relance de `validerPost`, et le retour d'absence.
-      // Pour tout autre motif il est absent du payload, donc rien ne change : c'est ce qui rend
-      // cette lecture sûre.
-    await ctx.ex.query(
-      `update actions a /* jr:reprendre_action */
-      -- Le drapeau dit ce qui était exigé AU MOMENT DU BLOCAGE : c'est un MINIMUM, pas la
-      -- vérité du jour. Une politique passée à all depuis, ou un canal letter, exigent
-      -- l'accord maintenant. On pose donc pending_approval dès que l'un des trois le dit :
-      -- ça ne peut que durcir, jamais laisser partir davantage.
-      -- (relecturePremiersEnvoisRequise n'est pas rejouée : elle compte les envois déjà
-      -- partis, hors de portée d'une mise à jour en masse.)
-          set status = ${sqlEtatApresDeblocage('a', 'camp')},
-              scheduled_for = $3, error = null, block_reason = null, body_frozen_at = null
-         from enrollments e
-         join campaigns camp on camp.id = e.campaign_id
-        where a.enrollment_id = e.id
-          and a.idempotency_key = $1 and a.organization_id = $2 and a.status in ('blocked', 'failed')`,
-      [actionIdempotencyKey(inscriptionId, etapeId), ctx.organisationId, new Date(instantDeReprise).toISOString()],
-    );
-    // LinkedIn : marque la ligne de file refusée comme REPRISE par un humain. Seule une ligne
-    // marquée est réenfilée par le balayage du worker (`rejouerActionsLinkedInReprises`) ; rien
-    // n'est effacé. `resultat_indetermine` n'est jamais marquée (voir le refus plus haut : « l'envoi
-    // est peut-être parti »). Sans ligne de file (email), ne touche aucune ligne.
-    await ctx.ex.query(
-      `update linkedin_action_queue q /* jr:reprendre_marque_file */
-          set reprise_le = now(), updated_at = now()
-         from actions a
-        where a.idempotency_key = $1 and a.organization_id = $2
-          and q.action_id = a.id and q.organization_id = a.organization_id
-          and q.status = 'failed' and q.error_code is distinct from 'resultat_indetermine'
-          and q.reprise_le is null`,
-      [actionIdempotencyKey(inscriptionId, etapeId), ctx.organisationId],
-    );
-  }
+    return { ligne, libelle: undefined };
+  });
 
-  await ecrireEvenementReprise(ctx, ligne.contact_id, ligne.campaign_id);
+  await ecrireEvenementReprise(ctx, ligne.contact_id, ligne.campaign_id, libelle);
 }

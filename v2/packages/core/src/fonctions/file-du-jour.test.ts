@@ -26,6 +26,9 @@ function faux(rows: Record<string, unknown[]>, role: Contexte['role'] = 'operato
     for (const [motif, r] of Object.entries(rows)) {
       if (new RegExp(motif, 'i').test(sql)) return { rows: r, rowCount: r.length };
     }
+    // Verrou de séquence (#219) : la campagne est lue, puis verrouillée, avant tout le reste.
+    if (/jr:relancer_campagne/i.test(sql)) return { rows: [{ campaign_id: 'camp-1' }], rowCount: 1 };
+    if (/jr:sequence_verrou_partage/i.test(sql)) return { rows: [{ '?column?': 1 }], rowCount: 1 };
     return { rows: [], rowCount: 0 };
   }) as unknown as Executeur['query'];
   return { ex: { query }, organisationId: 'org-1', utilisateurId: 'user-1', role };
@@ -409,6 +412,28 @@ describe('relancerEnvoi : LinkedIn (#197)', () => {
       ...extra,
     });
   const noms = (ctx: Contexte) => appelsDe(ctx).map((a) => (/jr:(\w+)/.exec(String(a[0])) ?? [])[1]);
+
+  it('verrou de séquence (#219) : campagne lue puis verrouillée AVANT la file, la lecture du rang et toute écriture', async () => {
+    const ctx = monde();
+    await relancerEnvoi(ctx, { actionId });
+    const n = noms(ctx);
+    const v = n.indexOf('sequence_verrou_partage');
+    expect(n.indexOf('relancer_campagne')).toBeLessThan(v);
+    expect(v).toBeGreaterThanOrEqual(0);
+    for (const apres of ['relancer_file_lire', 'relancer_envoi_linkedin', 'relancer_inscription_lire', 'relancer_inscription_reactiver']) {
+      expect(v).toBeLessThan(n.indexOf(apres));
+    }
+    const verrou = appelsDe(ctx).find((a) => /jr:sequence_verrou_partage/.test(String(a[0])));
+    expect(verrou?.[1]).toEqual(['camp-1', 'org-1']);
+  });
+
+  it('étape supprimée (rang illisible) : refus, la réactivation de l\u2019action n\u2019est jamais suivie d\u2019un marquage', async () => {
+    const ctx = monde({ 'jr:relancer_inscription_lire': insc({ rang: null }) });
+    await expect(relancerEnvoi(ctx, { actionId })).rejects.toThrow(ErreurConflit);
+    const n = noms(ctx);
+    expect(n).not.toContain('relancer_inscription_reactiver');
+    expect(n).not.toContain('relancer_marque_file');
+  });
 
   it('verrous file, action, inscription ; réactive l\u2019inscription puis marque la ligne', async () => {
     const ctx = monde();

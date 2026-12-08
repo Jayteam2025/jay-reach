@@ -26,6 +26,9 @@ function faux(rows: Record<string, unknown[]>, role: Contexte['role'] = 'operato
     for (const [motif, r] of Object.entries(rows)) {
       if (new RegExp(motif, 'i').test(sql)) return { rows: r, rowCount: r.length };
     }
+    // Verrou de séquence (#219) : la campagne est lue, puis verrouillée, avant tout le reste.
+    if (/jr:reprendre_campagne/i.test(sql)) return { rows: [{ campaign_id: 'camp-1' }], rowCount: 1 };
+    if (/jr:sequence_verrou_partage/i.test(sql)) return { rows: [{ '?column?': 1 }], rowCount: 1 };
     return { rows: [], rowCount: 0 };
   }) as unknown as Executeur['query'];
   return { ex: { query }, organisationId: 'org-1', utilisateurId: 'user-1', role };
@@ -969,6 +972,61 @@ describe('reprendreInscription', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('verrou de séquence (#219) : campagne lue, puis verrou, puis seulement la lecture du rang et les écritures', async () => {
+    const ctx = faux({
+      'jr:reprendre_lecture': [{ contact_id: contactId, campaign_id: campagneId, current_step: 0, status: 'paused' }],
+      'jr:reprendre_inscription': [{ contact_id: contactId, campaign_id: campagneId }],
+      'jr:reprendre_etape': [{ id: etapeIdBloquee, delay_hours: 24 }],
+    });
+    await reprendreInscription(ctx, { inscriptionId });
+    const n = appelsDe(ctx).map((a) => (/jr:(\w+)/.exec(String(a[0])) ?? [])[1]);
+    expect(n.indexOf('reprendre_campagne')).toBeLessThan(n.indexOf('sequence_verrou_partage'));
+    expect(n.indexOf('sequence_verrou_partage')).toBeLessThan(n.indexOf('reprendre_lecture'));
+    expect(n.indexOf('sequence_verrou_partage')).toBeLessThan(n.indexOf('reprendre_etape'));
+    expect(n.indexOf('sequence_verrou_partage')).toBeLessThan(n.indexOf('reprendre_inscription'));
+    const verrou = appelsDe(ctx).find((a) => /jr:sequence_verrou_partage/.test(String(a[0])));
+    expect(verrou?.[1]).toEqual(['camp-1', 'org-1']);
+  });
+
+  it('repli (#219) : rejeu attendu mais 0 ligne touchée : échéance posée à maintenant, jamais laissée nulle', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-09-18T10:00:00.000Z'));
+    try {
+      const ctx = faux({
+        'jr:reprendre_lecture': [{ contact_id: contactId, campaign_id: campagneId, current_step: 0, status: 'paused' }],
+        'jr:reprendre_inscription': [{ contact_id: contactId, campaign_id: campagneId }],
+        'jr:reprendre_etape': [{ id: etapeIdBloquee, delay_hours: 24 }],
+        'jr:reprendre_verif_envoi': [{ id: 'action-bloquee', deja_envoyee: false }],
+        'jr:reprendre_action': [], // le rejeu ne touche rien
+      });
+      await reprendreInscription(ctx, { inscriptionId });
+      const repli = appelsDe(ctx).find((a) => /jr:reprendre_repli_echeance/.test(String(a[0])));
+      expect(repli?.[1]).toEqual([inscriptionId, 'org-1', new Date().toISOString()]);
+      expect(String(repli?.[0])).toMatch(/next_action_at is null/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('pas de repli quand le rejeu a touché une ligne, ni quand aucun rejeu n\u2019était attendu', async () => {
+    const rejoue = faux({
+      'jr:reprendre_lecture': [{ contact_id: contactId, campaign_id: campagneId, current_step: 0, status: 'paused' }],
+      'jr:reprendre_inscription': [{ contact_id: contactId, campaign_id: campagneId }],
+      'jr:reprendre_etape': [{ id: etapeIdBloquee, delay_hours: 24 }],
+      'jr:reprendre_verif_envoi': [{ id: 'action-bloquee', deja_envoyee: false }],
+      'jr:reprendre_action': [{}],
+    });
+    await reprendreInscription(rejoue, { inscriptionId });
+    expect(appelsDe(rejoue).some((a) => /jr:reprendre_repli_echeance/.test(String(a[0])))).toBe(false);
+    const normal = faux({
+      'jr:reprendre_lecture': [{ contact_id: contactId, campaign_id: campagneId, current_step: 0, status: 'paused' }],
+      'jr:reprendre_inscription': [{ contact_id: contactId, campaign_id: campagneId }],
+      'jr:reprendre_etape': [{ id: etapeIdBloquee, delay_hours: 24 }],
+    });
+    await reprendreInscription(normal, { inscriptionId });
+    expect(appelsDe(normal).some((a) => /jr:reprendre_repli_echeance/.test(String(a[0])))).toBe(false);
   });
 
   it('pause paused_absence → reprise : resume_at posé à null par la même écriture', async () => {

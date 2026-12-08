@@ -20,6 +20,12 @@
 //   8. sequence.ts, reprendreAbsencesEchues : poser l'échéance avec candidat.current_step — V3 rougit.
 //   9. envoi-linkedin.ts / sequence.ts : retirer le `coalesce(next_action_at, now())` des branches « pas de rang » — V2b, V2c, V4b rougissent.
 //  10. sequence.ts, SQL_TICK_RELIRE : retirer `for no key update of e` — V5 rougit (la réponse n'est plus retenue, le tick la réécrase).
+//
+// Tâche 3 (cœur, appelé par le web), sections V6 et V7 :
+//  11. packages/core/src/fonctions/sequence.ts, reprendreInscription : retirer verrouillerSequence — V6a, V6b rougissent.
+//  12. sequence.ts, reprendreInscription : retirer le repli `jr:reprendre_repli_echeance` — V6c rougit.
+//  13. file-du-jour.ts, relancerEnvoiLinkedin : retirer verrouillerSequence — V7a rougit.
+//  (V7b n'a pas de mutation propre : le refus d'une étape supprimée vient de plusieurs gardes de rang, redondantes ; V7b fixe le comportement.)
 import pg from 'pg';
 import {
   tickDueEnrollments,
@@ -28,6 +34,9 @@ import {
   ecrireSousVerrou,
   arreterSequenceDeLaLigne,
   echeanceEtapeSuivante,
+  reprendreInscription,
+  relancerEnvoi,
+  actionIdempotencyKey,
 } from './_sequence-supprimer-bundle.mjs';
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 10 });
@@ -347,7 +356,114 @@ async function verrouInscription() {
   check('V5 la réponse n\'est pas écrasée : statut final replied', s.status === 'replied', JSON.stringify(s));
 }
 
-await jouer(verrouTick, verrouArreterSequence, verrouAbsences, verrouPauseSurEtape, verrouInscription);
+// ------------------------------------------------------------------------- tâche 3 : cœur appelé par le web
+
+const ctxOperateur = (m) => ({ ex: pool, organisationId: m.org, utilisateurId: null, role: 'operator' });
+const actionDb = async (id) => (await q(`select status::text as status, step_id, scheduled_for from actions where id = $1`, [id])).rows[0];
+
+async function verrouReprendreInscription() {
+  console.log('\n# V6. reprendreInscription : bloquée, rang relu sous le verrou, échéance jamais nulle');
+  // V6a : B en pause avec son action bloquée ; A (rang 0) supprimée : B passe au rang 0, l'action de B est rejouée.
+  {
+    const m = await monde();
+    const [a, b] = await etapes(m, 'email');
+    const e = await inscrire(m, { statut: 'paused', etape: 1, echeance: 'null' });
+    await q(`update enrollments set stop_reason = 'email_gate:x' where id = $1`, [e]);
+    const bloquee = await action(m, e, b, 'blocked', 'email');
+    await q(`update actions set idempotency_key = $2 where id = $1`, [bloquee, actionIdempotencyKey(e, b)]);
+    const { bloque } = await pendantLeVerrou(m, () => reprendreInscription(ctxOperateur(m), { inscriptionId: e }), supprimerEtapeEnSQL(a, 0, m.campagne));
+    const s = await etat(e);
+    const act = (await actionDb(bloquee)).status;
+    check('V6a bloquée par le verrou', bloque);
+    check('V6a inscription active au rang décalé (0), échéance laissée au départ réel du rejeu', s.status === 'active' && s.current_step === 0 && s.next_action_at === null, JSON.stringify(s));
+    check('V6a l\'action de B (étape retrouvée par le rang relu) est rejouée', ['scheduled', 'pending_approval'].includes(act), act);
+  }
+  // V6b : l'étape en attente (rang 0, A) est supprimée. Pas d'action à rejouer pour la nouvelle étape courante : l'échéance
+  // est posée (k = 0 : sans elle, l'inscription resterait active sans échéance pour toujours).
+  {
+    const m = await monde();
+    const [a, b] = await etapes(m, 'email');
+    const e = await inscrire(m, { statut: 'paused', etape: 0, echeance: 'null' });
+    await q(`update enrollments set stop_reason = 'email_gate:x' where id = $1`, [e]);
+    const bloquee = await action(m, e, a, 'blocked', 'email');
+    await q(`update actions set idempotency_key = $2 where id = $1`, [bloquee, actionIdempotencyKey(e, a)]);
+    const { bloque } = await pendantLeVerrou(m, () => reprendreInscription(ctxOperateur(m), { inscriptionId: e }), supprimerEtapeEnSQL(a, 0, m.campagne));
+    const s = await etat(e);
+    check('V6b bloquée par le verrou', bloque);
+    check('V6b inscription active avec une échéance non nulle (k = 0 compris)', s.status === 'active' && s.current_step === 0 && s.next_action_at !== null, JSON.stringify(s));
+    check('V6b aucune action réactivée pour l\'étape supprimée', (await actionDb(bloquee)).status === 'blocked');
+    void b;
+  }
+  // V6c : repli. Le rejeu attendu ne touche aucune ligne (l'action change d'état entre la lecture et le rejeu, dans la
+  // même transaction : le moteur l'a annulée) : l'échéance est posée par le repli, pas laissée nulle.
+  {
+    const m = await monde();
+    const [, b] = await etapes(m, 'email');
+    const e = await inscrire(m, { statut: 'paused', etape: 1, echeance: 'null' });
+    await q(`update enrollments set stop_reason = 'email_gate:x' where id = $1`, [e]);
+    const bloquee = await action(m, e, b, 'blocked', 'email');
+    await q(`update actions set idempotency_key = $2 where id = $1`, [bloquee, actionIdempotencyKey(e, b)]);
+    const exSabote = {
+      query: (...args) => pool.query(...args),
+      async connect() {
+        const c = await pool.connect();
+        const query = c.query.bind(c);
+        c.query = async (sql, ...reste) => {
+          if (typeof sql === 'string' && sql.includes('jr:reprendre_action')) await query(`update actions set status = 'cancelled' where id = $1`, [bloquee]);
+          return query(sql, ...reste);
+        };
+        return c;
+      },
+    };
+    await reprendreInscription({ ...ctxOperateur(m), ex: exSabote }, { inscriptionId: e });
+    const s = await etat(e);
+    check('V6c rejeu vide : l\'inscription active a une échéance (repli), pas nulle', s.status === 'active' && s.next_action_at !== null, JSON.stringify(s));
+  }
+}
+
+async function verrouRelancerEnvoi() {
+  console.log('\n# V7. relancerEnvoi (LinkedIn) : bloquée, rang relu sous le verrou, aucune réactivation pour une étape supprimée');
+  const montage = async () => {
+    const m = await monde();
+    const ids = await etapes(m, 'linkedin_message');
+    const e = await inscrire(m, { statut: 'paused', etape: 1, echeance: 'null' });
+    await q(`update enrollments set stop_reason = 'linkedin_refus:profile_not_found' where id = $1`, [e]);
+    const act = await action(m, e, ids[1], 'failed', 'linkedin_message');
+    await q(
+      `insert into linkedin_action_queue (organization_id, action_id, kind, linkedin_url, contact_id, status, error_code, method)
+       values ($1, $2, 'message', 'https://www.linkedin.com/in/x/', $3, 'failed', 'profile_not_found', 'serveur')`,
+      [m.org, act, m.contact],
+    );
+    return { m, ids, e, act };
+  };
+  // V7a : A (avant la nôtre) supprimée : B passe du rang 1 au rang 0 ET current_step de 1 à 0 : la garde de rang reste cohérente.
+  {
+    const { m, ids, e, act } = await montage();
+    const { bloque } = await pendantLeVerrou(m, () => relancerEnvoi(ctxOperateur(m), { actionId: act }), supprimerEtapeEnSQL(ids[0], 0, m.campagne));
+    const s = await etat(e);
+    check('V7a bloquée par le verrou', bloque);
+    check('V7a relance acceptée sur le rang relu : inscription active au rang 0, échéance au départ réel', s.status === 'active' && s.current_step === 0 && s.next_action_at === null, JSON.stringify(s));
+    check('V7a action rejouée (scheduled)', ['scheduled', 'pending_approval'].includes((await actionDb(act)).status), JSON.stringify(await actionDb(act)));
+  }
+  // V7b : l'étape de l'action (B) est supprimée : refus, rien n'est réactivé.
+  {
+    const { m, ids, e, act } = await montage();
+    let erreur = null;
+    const { bloque } = await pendantLeVerrou(
+      m,
+      () => relancerEnvoi(ctxOperateur(m), { actionId: act }).catch((x) => {
+        erreur = String(x?.message ?? x);
+      }),
+      supprimerEtapeEnSQL(ids[1], 1, m.campagne),
+    );
+    const s = await etat(e);
+    check('V7b bloquée par le verrou', bloque);
+    check('V7b refus « séquence arrêtée » (action sans étape), pas de réactivation', erreur === 'La séquence de ce contact est arrêtée : l’envoi ne peut pas repartir.', String(erreur));
+    check('V7b action toujours failed, inscription toujours en pause', (await actionDb(act)).status === 'failed' && s.status === 'paused', JSON.stringify(s));
+  }
+}
+
+await jouer(verrouTick, verrouArreterSequence, verrouAbsences, verrouPauseSurEtape, verrouInscription, verrouReprendreInscription, verrouRelancerEnvoi);
 
 await pool.end();
 console.log(failures === 0 ? '\nTOUT OK' : `\n${failures} ÉCHEC(S)`);
