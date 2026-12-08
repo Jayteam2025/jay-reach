@@ -74,6 +74,35 @@ async function main() {
   const m2 = (await pool.query(`select method from linkedin_action_queue where id = $1`, [id2])).rows[0].method;
   check('3b. le message porte aussi method = serveur', m2 === 'serveur', m2);
 
+  console.log('\n[lkd] 3c. Action annulée → rien n’est enfilé (garde de statut, #219)');
+  const cmp = (await pool.query(`insert into campaigns (organization_id, name, status) values ($1, 'Garde', 'active') returning id`, [ORG])).rows[0].id;
+  const cG = (await pool.query(`insert into contacts (organization_id, linkedin_url) values ($1, 'https://www.linkedin.com/in/garde-fictif') returning id`, [ORG])).rows[0].id;
+  const enr = (await pool.query(`insert into enrollments (organization_id, campaign_id, contact_id, status) values ($1, $2, $3, 'active') returning id`, [ORG, cmp, cG])).rows[0].id;
+  const act = async (statut) =>
+    (await pool.query(
+      `insert into actions (organization_id, enrollment_id, channel, status, idempotency_key) values ($1, $2, 'linkedin_invite', $3, gen_random_uuid()::text) returning id`,
+      [ORG, enr, statut],
+    )).rows[0].id;
+  const aAnnulee = await act('cancelled');
+  const nAvant = (await pool.query(`select count(*)::int n from linkedin_action_queue where organization_id = $1`, [ORG])).rows[0].n;
+  const idAnnulee = await runLinkedInDispatch(pool, {
+    organizationId: ORG,
+    channel: 'linkedin_invite',
+    actionId: aAnnulee,
+    linkedin: { linkedinUrl: 'https://www.linkedin.com/in/garde-fictif', contactId: cG },
+  });
+  const nApres = (await pool.query(`select count(*)::int n from linkedin_action_queue where organization_id = $1`, [ORG])).rows[0].n;
+  check('3c. action cancelled : 0 ligne enfilée', idAnnulee === null && nApres === nAvant, `id=${idAnnulee} avant=${nAvant} apres=${nApres}`);
+  const aProgrammee = await act('scheduled');
+  const idProg = await runLinkedInDispatch(pool, {
+    organizationId: ORG,
+    channel: 'linkedin_invite',
+    actionId: aProgrammee,
+    linkedin: { linkedinUrl: 'https://www.linkedin.com/in/garde-fictif', contactId: cG },
+  });
+  check('3d. action scheduled : enfilée (la garde ne bloque pas le chemin normal)', typeof idProg === 'string', String(idProg));
+  await pool.query(`delete from linkedin_action_queue where id = $1`, [idProg]);
+
   console.log('\n[lkd] 4. Aucun envoi : tout reste en pending');
   const pending = (await pool.query(`select count(*)::int n from linkedin_action_queue where organization_id = $1 and status = 'pending'`, [ORG])).rows[0].n;
   check('2 actions en attente (rien d’envoyé)', pending === 2, `pending=${pending}`);

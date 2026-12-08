@@ -195,7 +195,7 @@ async function bloquerAction(
   await pool.query(
     `update actions set status = 'blocked', block_reason = $2,
             payload = coalesce(payload, '{}'::jsonb) || $3::jsonb
-      where id = $1`,
+      where id = $1 and status in ('scheduled', 'approved')`,
     [actionId, blockReason, JSON.stringify(extraPayload)],
   );
 }
@@ -406,7 +406,7 @@ export async function envoyerEmailSalesBlink(
     return;
   }
   if (!inscription || (inscription.status !== 'active' && inscription.status !== 'completed')) {
-    await pool.query(`update actions set status = 'skipped', error = $2 where id = $1`, [
+    await pool.query(`update actions set status = 'skipped', error = $2 where id = $1 and status in ('scheduled', 'approved')`, [
       actionId,
       'enrollment_inactive',
     ]);
@@ -880,7 +880,7 @@ export async function envoyerEmailSalesBlink(
     }
     // Crédit (#198) : déjà rendu ci-dessus pour `limite` / `client` ; gardé pour `serveur` / `reseau` (l'email a
     // peut-être été reçu), il compte dans le quota du jour.
-    await pool.query(`update actions set status = 'failed', error = $2 where id = $1`, [
+    await pool.query(`update actions set status = 'failed', error = $2 where id = $1 and status in ('scheduled', 'approved')`, [
       actionId,
       messageErreurGenerique(err),
     ]);

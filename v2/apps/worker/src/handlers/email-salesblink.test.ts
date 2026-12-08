@@ -292,6 +292,8 @@ describe('envoyerEmailSalesBlink', () => {
     expect(blocage).toBeDefined();
     expect(blocage!.values[0]).toBe(ACTION_ID);
     expect(blocage!.values[1]).toBe('sender_unbound');
+    // #219 : une action annulée entre-temps ne redevient pas `blocked`.
+    expect(blocage!.sql).toMatch(/status in \('scheduled', ?'approved'\)/);
     // Aucun appel SalesBlink ne doit avoir eu lieu : bloqué avant tout envoi.
     expect(client.creerListe).not.toHaveBeenCalled();
     expect(client.pousserLeads).not.toHaveBeenCalled();
@@ -359,6 +361,8 @@ describe('envoyerEmailSalesBlink', () => {
     // et c'est CELLE-CI qui décide ensuite.
     expect(appels.some((a) => INSCRIPTION_ACTIVE.test(a.sql))).toBe(true);
     expect(appels.find((a) => UPDATE_SKIPPED.test(a.sql))?.values).toEqual([ACTION_ID, 'enrollment_inactive']);
+    // #219 : une action annulée entre-temps ne redevient pas `skipped`.
+    expect(appels.find((a) => UPDATE_SKIPPED.test(a.sql))?.sql).toMatch(/status in \('scheduled', ?'approved'\)/);
   });
 
   /**
@@ -999,6 +1003,8 @@ describe('envoyerEmailSalesBlink', () => {
     await envoyerEmailSalesBlink({ pool }, jobEmail(), client);
 
     const echec = appels.find((a) => UPDATE_ECHEC.test(a.sql));
+    // #219 : une action annulée entre-temps ne redevient pas `failed`.
+    expect(echec!.sql).toMatch(/status in \('scheduled', ?'approved'\)/);
     expect(echec).toBeDefined();
     expect(echec!.values[0]).toBe(ACTION_ID);
     // #198 : refus `client`, rien n'est parti, unité rendue une fois.

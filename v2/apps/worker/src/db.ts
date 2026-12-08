@@ -342,7 +342,9 @@ export const SQL_ENFILER_ACTION_LINKEDIN = `insert into linkedin_action_queue /*
      select $1, $2, $3, $4, $5, $6, $7, $8,
             greatest(now(), coalesce((select a.scheduled_for from actions a
                                        where a.id = $8::uuid and a.organization_id = $1::uuid for share), now()))
-     where not exists (
+     where ($8::uuid is null or exists (select 1 from actions a where a.id = $8::uuid and a.organization_id = $1::uuid
+                                          and a.status in ('scheduled', 'approved') for share))
+       and not exists (
        select 1 from linkedin_action_queue q
        where (q.status in ('pending', 'processing', 'sent')
               or (q.status = 'failed' and q.error_code = 'resultat_indetermine'))

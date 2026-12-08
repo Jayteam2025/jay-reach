@@ -122,6 +122,12 @@ describe('enqueueLinkedInAction — heure de l action (#196)', () => {
     expect(SQL_ENFILER_ACTION_LINKEDIN).toMatch(/greatest\(now\(\), coalesce\(\(select a\.scheduled_for from actions a/);
     expect(SQL_ENFILER_ACTION_LINKEDIN).toMatch(/a\.organization_id = \$1::uuid for share/);
   });
+
+  it('n enfile rien pour une action qui n est plus scheduled/approved (#219)', () => {
+    expect(SQL_ENFILER_ACTION_LINKEDIN).toMatch(
+      /\$8::uuid is null or exists \(select 1 from actions a where a\.id = \$8::uuid and a\.organization_id = \$1::uuid\s+and a\.status in \('scheduled', 'approved'\) for share\)/,
+    );
+  });
 });
 
 describe('enqueueLinkedInAction — deduplication par action', () => {
