@@ -10,6 +10,10 @@ grant execute on function auth.uid() to authenticated;
 -- ci-dessus, appliqué APRÈS les migrations, les rouvrirait dans la base de test.
 revoke insert, update, delete on public.credentials_public from authenticated;
 
+-- Exception : la migration 20261208120000 ferme l'écriture directe des étapes (#219) ;
+-- le grant global ci-dessus, appliqué APRÈS les migrations, la rouvrirait dans la base de test.
+revoke insert, update, delete on public.sequence_steps from authenticated;
+
 -- service_role : le serveur/worker (bypass RLS). Reproduit ce que Supabase accorde.
 grant usage on schema public, app, auth to service_role;
 grant select, insert, update, delete on all tables in schema public to service_role;

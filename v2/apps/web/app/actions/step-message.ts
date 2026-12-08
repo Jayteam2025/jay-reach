@@ -14,6 +14,7 @@ import {
   ForbiddenError,
 } from '@jay-reach/core';
 import { contexteCourant } from '../../lib/contexte';
+import { estInterblocage } from '../../lib/interblocage';
 
 export type StepMessageResult =
   | { ok: true; templateParentId: string }
@@ -27,6 +28,10 @@ export type EnregistrerEtapeResult = { ok: true; etapeId: string } | { ok: false
  * Action (même convention que `apps/web/app/actions/sources.ts`).
  */
 function resultatDErreur(err: unknown): { ok: false; error: string; issues?: string[]; code?: string } {
+  // Interblocage avec un envoi en cours : Postgres a tout annulé, l'écran traduit `reessayer`.
+  if (estInterblocage(err)) {
+    return { ok: false, error: 'Interblocage avec un envoi en cours.', code: 'reessayer' };
+  }
   if (err instanceof ForbiddenError) {
     return { ok: false, error: 'Droit administrateur requis.' };
   }

@@ -33,6 +33,9 @@ import {
   plafondDuJour,
   relectureRequise,
   fuseauDeLOrganisation,
+  dansUneTransaction,
+  verrouillerSequence,
+  type Executeur,
   type BusinessHours,
   type Binding,
   type SenderInfo,
@@ -602,7 +605,7 @@ export async function rangDeLEtapeDeLAction(
   return res.rows[0]?.rang;
 }
 
-export async function rangDeLEtape(pool: Pick<Pool, 'query'>, stepId: string): Promise<number | undefined> {
+export async function rangDeLEtape(pool: Executeur, stepId: string): Promise<number | undefined> {
   const res = await pool.query<{ rang: number }>(
     `select (select count(*)::int from sequence_steps o /* jr:rang_etape */
               where o.campaign_id = s.campaign_id and o.position < s.position) as rang
@@ -635,12 +638,30 @@ export async function rangDeLEtape(pool: Pick<Pool, 'query'>, stepId: string): P
  * est déjà en pause, un journal qui ne s'écrit pas ne doit pas faire retenter pg-boss.
  */
 export async function mettreInscriptionEnPause(
-  pool: Pool,
+  ex: Executeur,
   enrollmentId: string,
   currentStep: number,
   stopReason: string,
 ): Promise<void> {
-  const res = await pool.query<{ organization_id: string; contact_id: string; campaign_id: string }>(
+  const ligne = await pauserInscription(ex, enrollmentId, currentStep, stopReason);
+  if (!ligne) return;
+  await journaliserPause(ex, ligne, stopReason);
+}
+
+export interface InscriptionPausee {
+  organization_id: string;
+  contact_id: string;
+  campaign_id: string;
+}
+
+/** L'écriture seule de la pause (sans journal) : utilisable DANS une transaction, le journal se pose après le commit. */
+export async function pauserInscription(
+  ex: Executeur,
+  enrollmentId: string,
+  currentStep: number,
+  stopReason: string,
+): Promise<InscriptionPausee | undefined> {
+  const res = await ex.query<InscriptionPausee>(
     `update enrollments
         set status = 'paused',
             next_action_at = null,
@@ -650,11 +671,12 @@ export async function mettreInscriptionEnPause(
       returning organization_id, contact_id, campaign_id`,
     [enrollmentId, currentStep, stopReason],
   );
-  const ligne = res.rows[0];
-  if (!ligne) return;
+  return res.rows[0];
+}
 
+export async function journaliserPause(ex: Executeur, ligne: InscriptionPausee, stopReason: string): Promise<void> {
   try {
-    await ecrireEvenement(pool, {
+    await ecrireEvenement(ex, {
       organisationId: ligne.organization_id,
       entityType: 'contact',
       entityId: ligne.contact_id,
@@ -664,6 +686,36 @@ export async function mettreInscriptionEnPause(
   } catch (err) {
     console.warn('[journal] enrollment_paused', err);
   }
+}
+
+/**
+ * Pause d'une inscription SUR LE RANG DE L'ÉTAPE qui vient d'échouer, sous le verrou de séquence (#219).
+ * Le rang est relu APRÈS le verrou : une suppression d'étape concurrente a fini de décaler les rangs
+ * (ou nous attend). Étape supprimée entre-temps (rang introuvable) : aucune pause, rend false, l'action
+ * annulée par la suppression n'a plus rien à rembobiner. Journal après le commit.
+ * Rend true quand l'inscription a été mise en pause par CET appel.
+ */
+export async function mettreEnPauseSurEtape(
+  pool: Pool,
+  p: { organisationId: string; campagneId: string; inscriptionId: string; etapeId: string; motif: string },
+): Promise<boolean> {
+  const ligne = await dansUneTransaction(pool, async (tx) => {
+    if (!(await verrouillerSequence(tx, p.campagneId, p.organisationId))) return undefined;
+    const rang = await rangDeLEtape(tx, p.etapeId);
+    if (rang === undefined) {
+      // Étape supprimée : pas de pause, mais l'inscription active ne doit pas rester sans échéance.
+      await tx.query(
+        `update enrollments set next_action_at = coalesce(next_action_at, now()) /* jr:pause_etape_echeance */
+          where id = $1 and organization_id = $2 and status = 'active'`,
+        [p.inscriptionId, p.organisationId],
+      );
+      return undefined;
+    }
+    return pauserInscription(tx, p.inscriptionId, rang, p.motif);
+  });
+  if (!ligne) return false;
+  await journaliserPause(pool, ligne, p.motif);
+  return true;
 }
 
 /**
@@ -823,7 +875,7 @@ interface AbsenceEchueRow {
  * est déjà partie ou terminée. Filtré par organisation : le worker tourne avec la clé de service.
  */
 async function etapePrecedenteAttendSonDepart(
-  pool: Pool,
+  pool: Executeur,
   inscription: { id: string; organization_id: string; campaign_id: string; current_step: number },
 ): Promise<boolean> {
   if (inscription.current_step <= 0) return false;
@@ -943,106 +995,141 @@ export async function reprendreAbsencesEchues(pool: Pool, now: Date = new Date()
   );
   let reprises = 0;
   for (const candidat of candidats.rows) {
-    const activee = await pool.query(
-      `update enrollments
-          set status = 'active', resume_at = null, next_action_at = null, stop_reason = null
-        where id = $1 and status = 'paused_absence'`,
-      [candidat.id],
-    );
-    if ((activee.rowCount ?? 0) === 0) continue; // déjà reprise entre-temps (idempotence)
-
-    // Étape EN ATTENTE (cas normal) OU étape DÉJÀ TENTÉE, bloquée (exception,
-    // voir docstring) : même requête pour les deux, `current_step` désigne
-    // l'une ou l'autre selon l'historique de l'inscription. `delay_hours` sert
-    // aux DEUX issues possibles ci-dessous (poser l'échéance, ou calculer le
-    // `scheduled_for` du rejeu) : même formule, seule sa cible change.
-    const etape = await pool.query<{ id: string; delay_hours: number }>(
-      `select id, delay_hours from sequence_steps
-        where campaign_id = $1
-        order by position asc
-        offset $2
-        limit 1`,
-      [candidat.campaign_id, candidat.current_step],
-    );
-    const etapeId = etape.rows[0]?.id;
-    const delayHeures = etape.rows[0]?.delay_hours;
-
-    // Existe-t-il une action bloquée/en échec à rejouer pour cette étape ?
-    // Décidé AVANT d'écrire quoi que ce soit (voir docstring, « L'échéance et
-    // le rejeu ne visent JAMAIS la même étape ») : une inscription
-    // `paused_absence` « normale » n'a ici aucune action bloquée à trouver.
-    let ligneBloquee: { id: string; deja_envoyee: boolean } | undefined;
-    if (etapeId) {
-      const cle = actionIdempotencyKey(candidat.id, etapeId);
-      const bloquee = await pool.query<{ id: string; deja_envoyee: boolean }>(
-        `select id, (payload ->> 'message_id') is not null as deja_envoyee
-           from actions
-          where idempotency_key = $1 and organization_id = $2 and status in ('blocked', 'failed')`,
-        [cle, candidat.organization_id],
+    // #219 : tout ce qui suit lit ET écrit un rang (`current_step`) : sous le verrou de séquence, dans UNE
+    // transaction, tout par `tx` (jamais `pool` : la transaction s'attendrait elle-même). Le `current_step` du
+    // lot (lu avant le verrou) est périmé si une étape a été supprimée entre-temps : on n'utilise que celui
+    // que l'activation RENVOIE, relu sous le verrou. Journal et logs après le commit.
+    const issue = await dansUneTransaction(pool, async (tx) => {
+      if (!(await verrouillerSequence(tx, candidat.campaign_id, candidat.organization_id))) return undefined;
+      const activee = await tx.query<{ current_step: number }>(
+        `update enrollments
+            set status = 'active', resume_at = null, next_action_at = null, stop_reason = null
+          where id = $1 and status = 'paused_absence'
+          returning current_step`,
+        [candidat.id],
       );
-      ligneBloquee = bloquee.rows[0];
-    }
+      const courant = activee.rows[0]?.current_step;
+      if (courant === undefined) return undefined; // déjà reprise entre-temps (idempotence)
 
-    let ecrit = false;
-    let etapeRejouee = false;
-    let attendLeDepart = false;
-    if (etapeId && ligneBloquee && !ligneBloquee.deja_envoyee) {
-      // Rejeu de l'étape bloquée (paused -> paused_absence direct) : le délai
-      // repart entièrement depuis le retour (règle produit, F10) — jamais
-      // `now()`, qui ferait partir le message le jour même, exactement ce que
-      // l'absence devait empêcher (voir docstring, défaut 2 de la revue).
-      // L'échéance de l'inscription n'est PAS posée ici (défaut 1) : le
-      // départ réel de cette action, une fois `scheduled_for` atteint, la
-      // posera lui-même via `poserEcheanceApresDepart`.
-      const echeanceRejeu =
-        echeanceEtapeSuivante(new Date(candidat.resume_at).getTime(), candidat.id, delayHeures ?? 0) ??
-        new Date(candidat.resume_at).getTime();
-      const cle = actionIdempotencyKey(candidat.id, etapeId);
-      // L'état de retour N'EST PAS toujours `scheduled` : une action bloquée alors que l'accord
-      // d'un humain était exigé doit retourner dans la FILE, pas en partance. Le tick écrit
-      // `requiresApproval` dans le payload au moment du blocage `post_a_relire`
-      // (`apps/worker/src/handlers/sequence.ts`), et les trois chemins qui débloquent une action
-      // lisent le même drapeau — celui-ci, la relance de `validerPost`, et le retour d'absence.
-      // Pour tout autre motif il est absent du payload, donc rien ne change : c'est ce qui rend
-      // cette lecture sûre.
-      const rejeu = await pool.query(
-        `update actions a
+      // Étape EN ATTENTE (cas normal) OU étape DÉJÀ TENTÉE, bloquée (exception,
+      // voir docstring) : même requête pour les deux, `current_step` désigne
+      // l'une ou l'autre selon l'historique de l'inscription. `delay_hours` sert
+      // aux DEUX issues possibles ci-dessous (poser l'échéance, ou calculer le
+      // `scheduled_for` du rejeu) : même formule, seule sa cible change.
+      const etape = await tx.query<{ id: string; delay_hours: number }>(
+        `select id, delay_hours from sequence_steps
+          where campaign_id = $1
+          order by position asc
+          offset $2
+          limit 1`,
+        [candidat.campaign_id, courant],
+      );
+      const etapeId = etape.rows[0]?.id;
+      const delayHeures = etape.rows[0]?.delay_hours;
+
+      // Existe-t-il une action bloquée/en échec à rejouer pour cette étape ?
+      // Décidé AVANT d'écrire quoi que ce soit (voir docstring, « L'échéance et
+      // le rejeu ne visent JAMAIS la même étape ») : une inscription
+      // `paused_absence` « normale » n'a ici aucune action bloquée à trouver.
+      let ligneBloquee: { id: string; deja_envoyee: boolean } | undefined;
+      if (etapeId) {
+        const cle = actionIdempotencyKey(candidat.id, etapeId);
+        const bloquee = await tx.query<{ id: string; deja_envoyee: boolean }>(
+          `select id, (payload ->> 'message_id') is not null as deja_envoyee
+             from actions
+            where idempotency_key = $1 and organization_id = $2 and status in ('blocked', 'failed')`,
+          [cle, candidat.organization_id],
+        );
+        ligneBloquee = bloquee.rows[0];
+      }
+
+      let ecrit = false;
+      let etapeRejouee = false;
+      let attendLeDepart = false;
+      if (etapeId && ligneBloquee && !ligneBloquee.deja_envoyee) {
+        // Rejeu de l'étape bloquée (paused -> paused_absence direct) : le délai
+        // repart entièrement depuis le retour (règle produit, F10) — jamais
+        // `now()`, qui ferait partir le message le jour même, exactement ce que
+        // l'absence devait empêcher (voir docstring, défaut 2 de la revue).
+        // L'échéance de l'inscription n'est PAS posée ici (défaut 1) : le
+        // départ réel de cette action, une fois `scheduled_for` atteint, la
+        // posera lui-même via `poserEcheanceApresDepart`.
+        const echeanceRejeu =
+          echeanceEtapeSuivante(new Date(candidat.resume_at).getTime(), candidat.id, delayHeures ?? 0) ??
+          new Date(candidat.resume_at).getTime();
+        const cle = actionIdempotencyKey(candidat.id, etapeId);
+        // L'état de retour N'EST PAS toujours `scheduled` : une action bloquée alors que l'accord
+        // d'un humain était exigé doit retourner dans la FILE, pas en partance. Le tick écrit
+        // `requiresApproval` dans le payload au moment du blocage `post_a_relire`
+        // (`apps/worker/src/handlers/sequence.ts`), et les trois chemins qui débloquent une action
+        // lisent le même drapeau — celui-ci, la relance de `validerPost`, et le retour d'absence.
+        // Pour tout autre motif il est absent du payload, donc rien ne change : c'est ce qui rend
+        // cette lecture sûre.
+        const rejeu = await tx.query(
+          `update actions a
       -- Le drapeau dit ce qui était exigé AU MOMENT DU BLOCAGE : c'est un MINIMUM, pas la
       -- vérité du jour. Une politique passée à all depuis, ou un canal letter, exigent
       -- l'accord maintenant. On pose donc pending_approval dès que l'un des trois le dit :
       -- ça ne peut que durcir, jamais laisser partir davantage.
       -- (relecturePremiersEnvoisRequise n'est pas rejouée : elle compte les envois déjà
       -- partis, hors de portée d'une mise à jour en masse.)
-            set status = ${sqlEtatApresDeblocage('a', 'camp')},
-                scheduled_for = $3, error = null, block_reason = null,
-                body_frozen_at = null -- dégel : l'action repart d'un état bloqué, son texte est retouchable
-           from enrollments e
-           join campaigns camp on camp.id = e.campaign_id
-          where a.enrollment_id = e.id
-            and a.idempotency_key = $1 and a.organization_id = $2 and a.status in ('blocked', 'failed')`,
-        [cle, candidat.organization_id, new Date(echeanceRejeu).toISOString()],
-      );
-      etapeRejouee = (rejeu.rowCount ?? 0) > 0;
-    } else if (etapeId && (await etapePrecedenteAttendSonDepart(pool, candidat))) {
-      // #180. L'action de l'étape PRÉCÉDENTE (rang `current_step - 1`) n'est pas encore partie : typiquement un
-      // message LinkedIn qui attend l'acceptation de l'invitation (action `scheduled`, ligne de file replanifiée
-      // d'un jour à l'autre). Poser l'échéance ici, depuis `resume_at`, la rendrait vraie avant le départ : le tick
-      // journaliserait « étape précédente pas partie » à chaque passage, puis, à l'acceptation ou au saut,
-      // `poserEcheanceApresDepart` (garde `next_action_at is null`) ne réécrirait rien et l'étape suivante partirait
-      // sans son `delay_hours`. On laisse `next_action_at` à null, comme pour toute inscription entre la création
-      // d'une action et son départ : le départ réel, ou le saut, posera l'échéance (`cloreDepartReel`).
-      // `current_step` n'est PAS touché (il vaut déjà R + 1, l'invariant tient).
-      attendLeDepart = true;
-    } else if (etapeId) {
-      // Cas normal (aucune action bloquée à cette étape), ou l'action
-      // bloquée porte déjà une preuve d'envoi (garde M3) : rien à rejouer,
-      // l'échéance de l'inscription se pose comme avant.
-      ecrit = await poserEcheanceDepuisDispatch(
-        pool,
-        { enrollmentId: candidat.id, campaignId: candidat.campaign_id, currentStep: candidat.current_step },
-        candidat.resume_at,
-      );
-    }
+              set status = ${sqlEtatApresDeblocage('a', 'camp')},
+                  scheduled_for = $3, error = null, block_reason = null,
+                  body_frozen_at = null -- dégel : l'action repart d'un état bloqué, son texte est retouchable
+             from enrollments e
+             join campaigns camp on camp.id = e.campaign_id
+            where a.enrollment_id = e.id
+              and a.idempotency_key = $1 and a.organization_id = $2 and a.status in ('blocked', 'failed')`,
+          [cle, candidat.organization_id, new Date(echeanceRejeu).toISOString()],
+        );
+        etapeRejouee = (rejeu.rowCount ?? 0) > 0;
+      } else if (etapeId && (await etapePrecedenteAttendSonDepart(tx, { ...candidat, current_step: courant }))) {
+        // #180. L'action de l'étape PRÉCÉDENTE (rang `current_step - 1`) n'est pas encore partie : typiquement un
+        // message LinkedIn qui attend l'acceptation de l'invitation (action `scheduled`, ligne de file replanifiée
+        // d'un jour à l'autre). Poser l'échéance ici, depuis `resume_at`, la rendrait vraie avant le départ : le tick
+        // journaliserait « étape précédente pas partie » à chaque passage, puis, à l'acceptation ou au saut,
+        // `poserEcheanceApresDepart` (garde `next_action_at is null`) ne réécrirait rien et l'étape suivante partirait
+        // sans son `delay_hours`. On laisse `next_action_at` à null, comme pour toute inscription entre la création
+        // d'une action et son départ : le départ réel, ou le saut, posera l'échéance (`cloreDepartReel`).
+        // `current_step` n'est PAS touché (il vaut déjà R + 1, l'invariant tient).
+        attendLeDepart = true;
+      } else if (etapeId) {
+        // Cas normal (aucune action bloquée à cette étape), ou l'action
+        // bloquée porte déjà une preuve d'envoi (garde M3) : rien à rejouer,
+        // l'échéance de l'inscription se pose comme avant.
+        ecrit = await poserEcheanceDepuisDispatch(
+          tx,
+          { enrollmentId: candidat.id, campaignId: candidat.campaign_id, currentStep: courant },
+          candidat.resume_at,
+        );
+      }
+
+      let repli = false;
+      if (!(ecrit || etapeRejouee || attendLeDepart)) {
+        repli = true;
+        // Repli (trouvé à la relecture) : la séquence a perdu l'étape attendue
+        // pendant la pause (étape supprimée de la campagne) — ni
+        // `poserEcheanceDepuisDispatch` (aucun `delay_hours` à lire) ni le
+        // rejeu ci-dessus (aucune action bloquée à cette étape) n'ont pu agir.
+        // Sans repli, l'inscription resterait `active` avec `next_action_at =
+        // null` : invisible du tick (`next_action_at <= now` exclut NULL en
+        // SQL) ET de `rattraperEcheancesManquantes` (qui bute sur le même
+        // problème en silence) — pire qu'en retard, elle disparaîtrait pour de
+        // bon. Même repli que `reprendreInscription` (`?? Date.now()`,
+        // `fonctions/sequence.ts`) : `next_action_at = now()` la rend à
+        // nouveau due, et le tick suivant la referme proprement via la borne
+        // déjà gérée par `composeTick` (`currentStep >= steps.length` ->
+        // `completed`) — aucun nouveau cas à traiter côté tick.
+        await tx.query(
+          `update enrollments
+              set next_action_at = now()
+            where id = $1 and status = 'active' and next_action_at is null`,
+          [candidat.id],
+        );
+      }
+      return { repli };
+    });
+    if (!issue) continue;
 
     try {
       await ecrireEvenement(pool, {
@@ -1055,30 +1142,8 @@ export async function reprendreAbsencesEchues(pool: Pool, now: Date = new Date()
     } catch (err) {
       console.warn('[journal] enrollment_resumed', err);
     }
-
-    if (ecrit || etapeRejouee || attendLeDepart) {
-      reprises += 1;
-    } else {
-      // Repli (trouvé à la relecture) : la séquence a perdu l'étape attendue
-      // pendant la pause (étape supprimée de la campagne) — ni
-      // `poserEcheanceDepuisDispatch` (aucun `delay_hours` à lire) ni le
-      // rejeu ci-dessus (aucune action bloquée à cette étape) n'ont pu agir.
-      // Sans repli, l'inscription resterait `active` avec `next_action_at =
-      // null` : invisible du tick (`next_action_at <= now` exclut NULL en
-      // SQL) ET de `rattraperEcheancesManquantes` (qui bute sur le même
-      // problème en silence) — pire qu'en retard, elle disparaîtrait pour de
-      // bon. Même repli que `reprendreInscription` (`?? Date.now()`,
-      // `fonctions/sequence.ts`) : `next_action_at = now()` la rend à
-      // nouveau due, et le tick suivant la referme proprement via la borne
-      // déjà gérée par `composeTick` (`currentStep >= steps.length` ->
-      // `completed`) — aucun nouveau cas à traiter côté tick.
-      await pool.query(
-        `update enrollments
-            set next_action_at = now()
-          where id = $1 and status = 'active' and next_action_at is null`,
-        [candidat.id],
-      );
-      reprises += 1;
+    reprises += 1;
+    if (issue.repli) {
       console.warn(
         `[tick] absence ${candidat.id} réactivée sans échéance ni étape en attente (étape supprimée pendant la pause ?) — reprise immédiate pour rester rattrapable`,
       );
@@ -1224,6 +1289,49 @@ export async function reprendreInscriptionsSansCoordonnee(pool: Pool, limit = 20
     console.log(`[reprise] ${reprises} inscription(s) arrêtée(s) faute de coordonnée reprise(s) : la coordonnée attendue est arrivée`);
   }
   return reprises;
+}
+
+/**
+ * Relecture sous verrou des inscriptions du tick (#219) : état de l'inscription et ids des étapes de sa
+ * campagne, dans l'ordre des rangs, vus APRÈS le verrou de séquence ; la ligne d'inscription est verrouillée (ordre : campagne, inscription, actions)
+ * pour qu'une réponse ou une pause validée entre la relecture et l'écriture ne soit pas écrasée.
+ */
+export const SQL_TICK_RELIRE = `select e.current_step, e.status::text as status /* jr:tick_relire */,
+       coalesce((select array_agg(s.id::text order by s.position) from sequence_steps s where s.campaign_id = e.campaign_id), '{}') as etapes
+  from enrollments e
+ where e.id = $1 and e.organization_id = $2
+   for no key update of e`;
+
+/**
+ * Écrit pour le tick sous le verrou de séquence : verrou, relecture, puis `fn(tx)` SEULEMENT si rien n'a
+ * bougé depuis la lecture qui a fondé la décision (inscription toujours `active`, même `current_step`, même
+ * liste d'étapes : comparer la liste entière attrape aussi la suppression d'une étape plus loin).
+ * `perime: true` = rien n'a été écrit. Tout `fn` passe par `tx`, jamais par `pool`, et ne fait aucun appel réseau.
+ */
+export async function ecrireSousVerrou<T>(
+  pool: Pool,
+  row: { id: string; organization_id: string; campaign_id: string; current_step: number },
+  idsEtapesLus: readonly string[],
+  fn: (tx: Executeur) => Promise<T>,
+): Promise<{ perime: true } | { perime: false; valeur: T }> {
+  return dansUneTransaction<{ perime: true } | { perime: false; valeur: T }>(pool, async (tx) => {
+    if (!(await verrouillerSequence(tx, row.campaign_id, row.organization_id))) return { perime: true };
+    const relu = await tx.query<{ current_step: number; status: string; etapes: string[] }>(SQL_TICK_RELIRE, [
+      row.id,
+      row.organization_id,
+    ]);
+    const l = relu.rows[0];
+    if (
+      !l ||
+      l.status !== 'active' ||
+      l.current_step !== row.current_step ||
+      l.etapes.length !== idsEtapesLus.length ||
+      l.etapes.some((id, i) => id !== idsEtapesLus[i])
+    ) {
+      return { perime: true };
+    }
+    return { perime: false, valeur: await fn(tx) };
+  });
 }
 
 /**
@@ -1491,19 +1599,29 @@ export async function tickDueEnrollments(pool: Pool, now: Date = new Date(), lim
       if (decision.kind === 'block') {
         // L'action est bloquée mais l'inscription reste vivante : lever l'arrêt
         // global ou corriger la cause suffit à la voir repartir.
-        await pool.query(
-          `insert into actions (organization_id, enrollment_id, step_id, channel, status, block_reason, idempotency_key)
-           values ($1, $2, $3, $4, 'blocked', $5, $6)
-           on conflict (idempotency_key) do nothing`,
-          [
-            row.organization_id,
-            row.id,
-            step.id,
-            step.channel,
-            decision.reason,
-            actionIdempotencyKey(row.id, step.id),
-          ],
+        const ecrit = await ecrireSousVerrou(
+          pool,
+          row,
+          steps.map((s) => s.id),
+          (tx) =>
+            tx.query(
+              `insert into actions (organization_id, enrollment_id, step_id, channel, status, block_reason, idempotency_key)
+               values ($1, $2, $3, $4, 'blocked', $5, $6)
+               on conflict (idempotency_key) do nothing`,
+              [
+                row.organization_id,
+                row.id,
+                step.id,
+                step.channel,
+                decision.reason,
+                actionIdempotencyKey(row.id, step.id),
+              ],
+            ),
         );
+        if (ecrit.perime) {
+          console.warn(`[tick] inscription ${row.id} : séquence modifiée pendant le passage, rien écrit (blocage ${decision.reason})`);
+          continue;
+        }
         console.warn(`[tick] inscription ${row.id} bloquée — ${decision.reason}`);
         continue;
       }
@@ -1556,70 +1674,151 @@ export async function tickDueEnrollments(pool: Pool, now: Date = new Date(), lim
       nouveauLien = resolution.newBinding;
     }
 
-    // Insertion idempotente de l'action (si présente). L'avancement de
-    // l'inscription n'a lieu QUE si l'action est réellement insérée (rejeu sûr).
-    let inserted = true;
-    // Identifiant de l'action emise, transmis au dispatch pour qu'il puisse la
-    // marquer partie et enregistrer son resultat.
-    let actionId: string | null = null;
-    if (result.action) {
-      const a = result.action;
-      const payload: Record<string, unknown> = isLinkedIn(a.channel)
-        ? { linkedinUrl: row.linkedin_url, messageBody }
-        : a.channel === 'email'
-          ? { email: row.email }
-          : { messageBody }; // courrier : corps rendu localement
-      // Blocage variable : on nomme les champs manquants (UI : regroupement).
-      if (a.blockReason === 'missing_variable') payload.missingVariables = unresolvedVariables;
-      // Blocage par un post non relu : on garde l'état où l'action SERAIT allée sans lui.
-      // `requiresApproval` est décidé ici, avant `composeTick`, et la branche du post passe avant
-      // celle de l'approbation : sans cette trace, `relacherLesRetenuesDuPost` la relâcherait en
-      // `scheduled` et elle SAUTERAIT la file d'attente humaine. Ce n'est pas qu'une affaire de
-      // courrier : une politique de campagne, ou les trois premiers envois d'un couple
-      // gabarit+version, l'exigent aussi en email (règle non négociable #1).
-      if (a.blockReason === 'post_a_relire' || a.blockReason === 'accroche_en_attente') payload.requiresApproval = requiresApproval;
-      const ins = await pool.query<{ id: string }>(
-        `insert into actions
-           (organization_id, enrollment_id, step_id, channel, status, block_reason, scheduled_for, dispatch_after, payload, idempotency_key, template_id, sender_id)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12)
-         on conflict (idempotency_key) do nothing
-         returning id`,
-        [
-          row.organization_id,
-          row.id,
-          a.stepId,
-          a.channel,
-          a.status,
-          a.blockReason ?? null,
-          new Date(a.scheduledForMs).toISOString(),
-          // `dispatch_after` recule la remise au provider sans toucher à
-          // `scheduled_for` : un courrier qui doit arriver mardi part vendredi,
-          // mais la date promise au destinataire reste mardi.
-          new Date(applyLeadTime(a.scheduledForMs, LEAD_TIME_HEURES[a.channel] ?? 0)).toISOString(),
-          JSON.stringify(payload),
-          a.idempotencyKey,
-          templateId,
-          senderId,
-        ],
+    // Gate de délivrabilité (calcul pur, aucune lecture base) : décidé AVANT la transaction d'écriture,
+    // pour que la pause qu'il commande se pose dans la MÊME transaction que l'avancement.
+    let gateBloque: string | null = null;
+    if (result.dispatch && result.action && result.action.channel === 'email' && row.email) {
+      // Un email non vérifié `valid` n'est JAMAIS poussé (protection de la réputation du domaine). Le gate
+      // refuse par défaut tout ce qui n'est pas explicitement délivrable. `construireEntreeGate`
+      // (`message-values.ts`) est partagée avec l'envoi (`email-salesblink.ts`, B2, revue finale du 14/09) :
+      // seul le pattern de domaine change de source (ici, déjà chargé en lot pour tout le passage).
+      const gate = emailGateAllows(
+        construireEntreeGate(
+          {
+            organizationId: row.organization_id,
+            email: row.email,
+            emailStatus: row.email_status,
+            firstName: row.first_name,
+            lastName: row.last_name,
+          },
+          // Le pattern du domaine, quand on en a un : il permet au gate de laisser passer un email `risky`
+          // (CATCH_ALL) sur un domaine dont on connaît la convention d'adresse.
+          patternsParOrg.get(row.organization_id)?.get(domainOf(row.email) ?? '') ?? null,
+        ),
       );
-      inserted = (ins.rowCount ?? 0) > 0;
-      actionId = ins.rows[0]?.id ?? null;
-
-      // Le lien n'est écrit qu'une fois l'action réellement insérée : sur un rejeu,
-      // l'action existe déjà et il ne faut surtout pas relier le contact à un autre
-      // expéditeur. `on conflict do nothing` rend l'écriture idempotente et laisse
-      // gagner le premier lien en cas de tick concurrent.
-      if (inserted && nouveauLien && senderId && kind) {
-        await pool.query(
-          `insert into contact_sender_bindings (contact_id, sender_id, sender_kind)
-           values ($1, $2, $3)
-           on conflict (contact_id, sender_kind) do nothing`,
-          [row.contact_id, senderId, kind],
-        );
-      }
+      if (!gate.allow) gateBloque = gate.reason;
     }
 
-    if (!inserted) {
+    // Écriture (#219) : une seule transaction sous le verrou de séquence, avec relecture de
+    // l'inscription et des étapes. Une suppression d'étape concurrente a décalé les rangs : la décision
+    // ci-dessus est périmée, on n'écrit rien (le prochain tick recompose). Tout passe par `tx`.
+    // L'avancement de l'inscription n'a lieu QUE si l'action est réellement insérée (rejeu sûr).
+    const ecriture = await ecrireSousVerrou(
+      pool,
+      row,
+      steps.map((s) => s.id),
+      async (tx) => {
+        let inserted = true;
+        // Identifiant de l'action emise, transmis au dispatch pour qu'il puisse la
+        // marquer partie et enregistrer son resultat.
+        let actionId: string | null = null;
+        if (result.action) {
+          const a = result.action;
+          const payload: Record<string, unknown> = isLinkedIn(a.channel)
+            ? { linkedinUrl: row.linkedin_url, messageBody }
+            : a.channel === 'email'
+              ? { email: row.email }
+              : { messageBody }; // courrier : corps rendu localement
+          // Blocage variable : on nomme les champs manquants (UI : regroupement).
+          if (a.blockReason === 'missing_variable') payload.missingVariables = unresolvedVariables;
+          // Blocage par un post non relu : on garde l'état où l'action SERAIT allée sans lui.
+          // `requiresApproval` est décidé ici, avant `composeTick`, et la branche du post passe avant
+          // celle de l'approbation : sans cette trace, `relacherLesRetenuesDuPost` la relâcherait en
+          // `scheduled` et elle SAUTERAIT la file d'attente humaine. Ce n'est pas qu'une affaire de
+          // courrier : une politique de campagne, ou les trois premiers envois d'un couple
+          // gabarit+version, l'exigent aussi en email (règle non négociable #1).
+          if (a.blockReason === 'post_a_relire' || a.blockReason === 'accroche_en_attente') payload.requiresApproval = requiresApproval;
+          const ins = await tx.query<{ id: string }>(
+            `insert into actions
+               (organization_id, enrollment_id, step_id, channel, status, block_reason, scheduled_for, dispatch_after, payload, idempotency_key, template_id, sender_id)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12)
+             on conflict (idempotency_key) do nothing
+             returning id`,
+            [
+              row.organization_id,
+              row.id,
+              a.stepId,
+              a.channel,
+              a.status,
+              a.blockReason ?? null,
+              new Date(a.scheduledForMs).toISOString(),
+              // `dispatch_after` recule la remise au provider sans toucher à
+              // `scheduled_for` : un courrier qui doit arriver mardi part vendredi,
+              // mais la date promise au destinataire reste mardi.
+              new Date(applyLeadTime(a.scheduledForMs, LEAD_TIME_HEURES[a.channel] ?? 0)).toISOString(),
+              JSON.stringify(payload),
+              a.idempotencyKey,
+              templateId,
+              senderId,
+            ],
+          );
+          inserted = (ins.rowCount ?? 0) > 0;
+          actionId = ins.rows[0]?.id ?? null;
+
+          // Le lien n'est écrit qu'une fois l'action réellement insérée : sur un rejeu,
+          // l'action existe déjà et il ne faut surtout pas relier le contact à un autre
+          // expéditeur. `on conflict do nothing` rend l'écriture idempotente et laisse
+          // gagner le premier lien en cas de tick concurrent.
+          if (inserted && nouveauLien && senderId && kind) {
+            await tx.query(
+              `insert into contact_sender_bindings (contact_id, sender_id, sender_kind)
+               values ($1, $2, $3)
+               on conflict (contact_id, sender_kind) do nothing`,
+              [row.contact_id, senderId, kind],
+            );
+          }
+        }
+
+        if (!inserted) return { inserted: false as const };
+
+        // L'échéance de l'étape suivante n'est plus calculée ici (issue #111) :
+        // `composeTick` renvoie toujours `null` pour une action tout juste créée
+        // `scheduled` (branches `blocked`/`pending_approval`/dernière étape le
+        // valaient déjà) — elle attend le départ réel de CETTE action, posé par
+        // `poserEcheanceApresDepart` depuis le gestionnaire d'envoi concerné.
+        const prochaineEcheance = result.nextActionAtMs;
+
+        // Avancement de l'inscription.
+        const terminal = result.nextStatus === 'completed' || result.nextStatus === 'stopped';
+        await tx.query(
+          `update enrollments
+              set current_step = $2,
+                  status = $3,
+                  next_action_at = $4,
+                  stop_reason = coalesce($5, stop_reason),
+                  ended_at = case when $6 then now() else ended_at end
+            where id = $1`,
+          [
+            row.id,
+            result.nextStep,
+            result.nextStatus,
+            prochaineEcheance !== null ? new Date(prochaineEcheance).toISOString() : null,
+            result.stopReason,
+            terminal,
+          ],
+        );
+
+        // Email non délivrable → action bloquée, rien ne part. L'inscription est mise en pause SUR L'ÉTAPE
+        // BLOQUÉE (`row.current_step`, pas `result.nextStep` déjà écrit ci-dessus, et égal à la valeur relue
+        // sous le verrou) : sans ça, le tick suivant tente l'étape suivante, bloquée à son tour, et ainsi de
+        // suite jusqu'à `completed` sans qu'un seul email ne parte jamais. Journal après le commit.
+        let pause: InscriptionPausee | undefined;
+        if (gateBloque !== null && result.action) {
+          await tx.query(`update actions set status = 'blocked', block_reason = $2 where idempotency_key = $1`, [
+            result.action.idempotencyKey,
+            `email_gate:${gateBloque}`,
+          ]);
+          pause = await pauserInscription(tx, row.id, row.current_step, `email_gate:${gateBloque}`);
+        }
+        return { inserted: true as const, actionId, pause };
+      },
+    );
+
+    if (ecriture.perime) {
+      console.warn(`[tick] inscription ${row.id} : séquence ou inscription modifiée pendant le passage, rien écrit — repris au prochain tick`);
+      continue;
+    }
+    if (!ecriture.valeur.inserted) {
       // Garde-fou (revue transversale, lot 2) : une clé d'idempotence déjà
       // prise pour `current_step` est normalement un rejeu bénin (tick
       // concurrent). Mais c'est EXACTEMENT la signature d'une inscription
@@ -1631,33 +1830,7 @@ export async function tickDueEnrollments(pool: Pool, now: Date = new Date(), lim
       );
       continue; // déjà traité par un tick précédent
     }
-
-    // L'échéance de l'étape suivante n'est plus calculée ici (issue #111) :
-    // `composeTick` renvoie toujours `null` pour une action tout juste créée
-    // `scheduled` (branches `blocked`/`pending_approval`/dernière étape le
-    // valaient déjà) — elle attend le départ réel de CETTE action, posé par
-    // `poserEcheanceApresDepart` depuis le gestionnaire d'envoi concerné.
-    const prochaineEcheance = result.nextActionAtMs;
-
-    // Avancement de l'inscription.
-    const terminal = result.nextStatus === 'completed' || result.nextStatus === 'stopped';
-    await pool.query(
-      `update enrollments
-          set current_step = $2,
-              status = $3,
-              next_action_at = $4,
-              stop_reason = coalesce($5, stop_reason),
-              ended_at = case when $6 then now() else ended_at end
-        where id = $1`,
-      [
-        row.id,
-        result.nextStep,
-        result.nextStatus,
-        prochaineEcheance !== null ? new Date(prochaineEcheance).toISOString() : null,
-        result.stopReason,
-        terminal,
-      ],
-    );
+    const { actionId, pause } = ecriture.valeur;
 
     // Envoi LinkedIn autorisé → job de dispatch (l'appelant l'enfile).
     if (result.dispatch && result.action && isLinkedIn(result.action.channel)) {
@@ -1680,65 +1853,28 @@ export async function tickDueEnrollments(pool: Pool, now: Date = new Date(), lim
     // décider l'éligibilité (gate de délivrabilité) et transmettre des
     // références : le rendu (gabarit, variables) et la résolution des objets
     // SalesBlink (séquence, liste) ont lieu à l'envoi (`envoyerEmailSalesBlink`),
-    // pas ici — sans quoi un corps rendu attendrait dans la file pendant que
-    // la langue ou les variables auraient pu changer entre-temps.
-    if (result.dispatch && result.action && result.action.channel === 'email') {
-      if (row.email) {
-        // Gate de délivrabilité : un email non vérifié `valid` n'est JAMAIS poussé
-        // (protection de la réputation du domaine). Le gate refuse par défaut
-        // tout ce qui n'est pas explicitement délivrable. `construireEntreeGate`
-        // (`message-values.ts`) est partagée avec l'envoi (`email-salesblink.ts`,
-        // B2, revue finale du 14/09) : les deux appelants ne peuvent plus
-        // diverger sur la construction de l'entrée du gate, seul le pattern de
-        // domaine change de source (ici, déjà chargé en lot pour tout le
-        // passage — pas de requête par ligne dans cette boucle).
-        const gate = emailGateAllows(
-          construireEntreeGate(
-            {
-              organizationId: row.organization_id,
-              email: row.email,
-              emailStatus: row.email_status,
-              firstName: row.first_name,
-              lastName: row.last_name,
-            },
-            // Le pattern du domaine, quand on en a un. C'est lui qui permet au gate
-            // de laisser passer un email `risky` — un CATCH_ALL, par exemple — sur
-            // un domaine dont on connaît la convention d'adresse. Codé à `null`
-            // jusqu'ici, ce qui condamnait ces contacts sans les compter.
-            patternsParOrg.get(row.organization_id)?.get(domainOf(row.email) ?? '') ?? null,
-          ),
+    // pas ici.
+    if (result.dispatch && result.action && result.action.channel === 'email' && row.email) {
+      if (gateBloque === null) {
+        jobs.push({
+          organizationId: row.organization_id,
+          channel: 'email',
+          actionId,
+          email: {
+            enrollmentId: row.id,
+            contactId: row.contact_id,
+            stepId: step!.id,
+            campaignId: row.campaign_id,
+            templateParentId: step!.template_parent_id,
+            senderId,
+            locale: row.locale,
+          },
+        });
+      } else {
+        if (pause) await journaliserPause(pool, pause, `email_gate:${gateBloque}`);
+        console.warn(
+          `[tick] email du contact ${row.contact_id} NON poussé (gate: ${gateBloque}) — inscription ${row.id} en pause`,
         );
-        if (gate.allow) {
-          jobs.push({
-            organizationId: row.organization_id,
-            channel: 'email',
-            actionId,
-            email: {
-              enrollmentId: row.id,
-              contactId: row.contact_id,
-              stepId: step!.id,
-              campaignId: row.campaign_id,
-              templateParentId: step!.template_parent_id,
-              senderId,
-              locale: row.locale,
-            },
-          });
-        } else {
-          // Email non délivrable → action bloquée, rien ne part. L'inscription
-          // est mise en pause SUR L'ÉTAPE BLOQUÉE (`row.current_step`, pas
-          // `result.nextStep` déjà écrit ci-dessus) : sans ça, le tick suivant
-          // tente l'étape suivante, bloquée à son tour, et ainsi de suite
-          // jusqu'à `completed` sans qu'un seul email ne parte jamais.
-          const motif = `email_gate:${gate.reason}`;
-          await pool.query(
-            `update actions set status = 'blocked', block_reason = $2 where idempotency_key = $1`,
-            [result.action.idempotencyKey, motif],
-          );
-          await mettreInscriptionEnPause(pool, row.id, row.current_step, motif);
-          console.warn(
-            `[tick] email du contact ${row.contact_id} NON poussé (gate: ${gate.reason}) — inscription ${row.id} en pause`,
-          );
-        }
       }
     }
   }

@@ -14,6 +14,7 @@ import {
   ForbiddenError,
 } from '@jay-reach/core';
 import { contexteCourant } from '../../lib/contexte';
+import { estInterblocage, MESSAGE_INTERBLOCAGE } from '../../lib/interblocage';
 import { revaliderCoquille, revaliderLayoutCampagne } from '../../lib/revalidation-layouts';
 
 export type SimpleResult = { ok: true } | { ok: false; error: string; issues?: string[] };
@@ -25,6 +26,7 @@ export type SimpleResult = { ok: true } | { ok: false; error: string; issues?: s
  * une exception non attrapée).
  */
 function resultatDErreur(err: unknown): { ok: false; error: string; issues?: string[] } {
+  if (estInterblocage(err)) return { ok: false, error: MESSAGE_INTERBLOCAGE };
   if (err instanceof ForbiddenError) {
     return { ok: false, error: 'Droit insuffisant pour cette action.' };
   }

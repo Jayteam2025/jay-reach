@@ -8,3 +8,4 @@ export * from './guards.js';
 export * from './tick.js';
 export * from './relecture.js';
 export * from './echeance.js';
+export * from './verrou.js';

@@ -1020,7 +1020,10 @@
         "listVariables": "Imported list columns",
         "listVariablesEmpty": "A campaign fed by an imported file also offers its columns: '{{'liste_nom_de_la_colonne'}}'.",
         "openerPreview": "[opener written by the AI for each person]",
-        "errorOpenerTest": "The test cannot show the AI opener: it is written for each person. The preview shows where it goes."
+        "errorOpenerTest": "The test cannot show the AI opener: it is written for each person. The preview shows where it goes.",
+        "errorRetry": "The deletion ran into a send in progress. Try again in a moment: nothing was changed.",
+        "errorRetryGeneric": "A send was in progress at the same moment. Try again in a moment: nothing was changed.",
+        "deleteInviteBlocked": "This invitation comes before a LinkedIn message: delete the message first, it cannot go out without an invitation."
       },
       "avertissements": {
         "messageSansInvitation": "Step {n}: a LinkedIn message only reaches a 1st-degree connection. Add an invitation step before it, or it will never be sent.",

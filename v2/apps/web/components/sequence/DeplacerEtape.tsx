@@ -30,7 +30,7 @@ export function DeplacerEtape({ campagneId, etapeId, estPremiere, estDerniere, o
     setErreur(null);
     startTransition(async () => {
       const res = await actionDeplacerEtape(campagneId, etapeId, sens);
-      if (!res.ok) setErreur(res.error);
+      if (!res.ok) setErreur(res.code === 'reessayer' ? t('drawer.errorRetryGeneric') : res.error);
     });
   }
 
