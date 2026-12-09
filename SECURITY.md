@@ -38,11 +38,11 @@ Seule la branche `main` est actuellement supportée. Les correctifs de sécurit�
 
 Jay Reach suit les bonnes pratiques de sécurité :
 
-- **Row-Level Security (RLS)** activée sur toutes les tables Supabase
+- **Row-Level Security (RLS)** activée sur toutes les tables métier
 - **Validation des inputs** via Zod
 - **Pas de secrets committé** (clés API, tokens, mots de passe)
 - **HTTPS obligatoire** pour les redirections externes
-- **Authentification JWT** sur tous les endpoints Edge Functions
+- **Authentification des utilisateurs par Supabase Auth**, secrets des fournisseurs chiffrés en base
 
 Pour en savoir plus, consultez notre documentation de sécurité dans `docs/`.
 

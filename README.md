@@ -1,199 +1,130 @@
 > **Français** | [English](README.en.md)
 
-# Jay Reach — Moteur de Prospection B2B Self-Hosted
+# Jay Reach
 
-**Jay Reach** est un moteur de prospection open-source (self-hosted) configurable par workspace. Chaque opérateur définit ses déclencheurs de signaux, personas, templates et pousse ses campagnes via email. Pipeline complet : scraping d'annonces → scoring IA → enrichissement de profils → audit de délivrabilité → outreach Smartlead.
+Moteur de prospection multicanale, self-hosted. Il part d'une raison d'écrire, pas d'une liste à brûler.
 
-[![License: FSL-1.1-MIT](https://img.shields.io/badge/License-FSL--1.1--MIT-blue.svg)](LICENSE) [![CI](https://github.com/Jayteam2025/jay-reach/actions/workflows/ci.yml/badge.svg)](https://github.com/Jayteam2025/jay-reach/actions)
+Jay Reach détecte ce qui vient de changer chez vos prospects (un recrutement, une nomination, une participation à un salon) ou part de vos propres listes, puis déroule une séquence qui cite ce motif : email et LinkedIn aujourd'hui, courrier manuscrit prévu.
+
+Vos données restent chez vous. Vos comptes fournisseurs restent les vôtres.
+
+[![License: FSL-1.1-ALv2](https://img.shields.io/badge/License-FSL--1.1--ALv2-blue.svg)](v2/LICENSE.md) [![CI v2](https://github.com/Jayteam2025/jay-reach/actions/workflows/v2-ci.yml/badge.svg)](https://github.com/Jayteam2025/jay-reach/actions/workflows/v2-ci.yml)
+
+Le produit actif vit dans le dossier [`v2/`](v2/). Les autres dossiers à la racine appartiennent à une ancienne application : voir [Ancienne version](#ancienne-version).
 
 ---
 
-## Quickstart — 6 étapes, 10 minutes
+## Comment ça marche
 
-### Prérequis
+```
+détecter ou importer  →  qualifier  →  enrichir  →  engager  →  répondre
+```
 
-- **Node.js** ≥ 22.12, **pnpm** ≥ 10.0.0
-- **Supabase CLI** (local + déploiement)
-- Un compte **Supabase** (gratuit)
+**Détecter ou importer.** Des connecteurs surveillent des sources publiques (offres d'emploi, annuaire public des entreprises, LinkedIn). Ou vous déposez un fichier : directeurs commerciaux d'une verticale, contacts rencontrés sur un salon.
 
-### 1. Cloner et installer
+**Qualifier.** Règles puis modèle de langage (Anthropic). Chaque entreprise est rattachée à son identité légale.
+
+**Enrichir.** Entreprise et interlocuteurs complétés : emails trouvés puis vérifiés, profils LinkedIn.
+
+**Engager.** Séquence email et LinkedIn, en français, anglais ou néerlandais selon le contact. Les premiers envois d'une campagne peuvent attendre une relecture manuelle, réglable.
+
+**Répondre.** Boîte unifiée : les réponses email sont relevées directement dans la boîte, les fils LinkedIn se lisent dans l'application. Une réponse humaine sort la personne de la séquence.
+
+## Quickstart
+
+Prérequis : Node.js 22.12 ou plus, pnpm (via `corepack enable`), Docker, Supabase CLI, `zip`. macOS ou Linux ; Windows via WSL2.
 
 ```bash
 git clone https://github.com/Jayteam2025/jay-reach.git
-cd jay-reach
-pnpm install
+cd jay-reach/v2
+corepack enable && pnpm install
+supabase start                       # base locale, migrations et données de démonstration
+cp .env.example .env                 # à remplir avec `supabase status -o env`, et `openssl rand -base64 32` pour ENCRYPTION_KEY
+printf '%s' 'un-mot-de-passe-long' | node --env-file=.env apps/worker/scripts/creer-compte.mjs vous@example.com d0000000-0000-4000-8000-000000000001 owner
+pnpm dev                             # application sur http://localhost:3000
+pnpm --filter @jay-reach/worker dev  # moteur d'arrière-plan, dans un second terminal
 ```
 
-### 2. Configuration Supabase
+Il n'y a pas d'écran d'inscription : le premier compte se crée avec le script ci-dessus, ici rattaché à l'organisation de démonstration que charge `supabase start` (mot de passe de 12 caractères minimum). Le détail pas à pas (identifiant d'organisation, variables, premiers branchements) est dans le [guide d'installation](docs/installation.md).
 
-Créez un projet Supabase et récupérez (Settings → API) :
-- **URL** : `https://VOTRE-REF.supabase.co`
-- **Anon Key** : clé publique  
-- **Project Ref** : ID du projet
-- **Access Token** : depuis Account Settings → Tokens
+## Ce dont vous avez besoin
 
-Créez `.env` :
+Jay Reach n'inclut aucune donnée et aucun quota d'envoi. Vous branchez vos propres comptes.
+
+| Besoin | Fournisseurs supportés | Obligatoire |
+|---|---|---|
+| Sources de signaux | France Travail, Adzuna, Apify ; annuaire public des entreprises (sans clé) ; import de fichiers | Non si vous importez vos listes |
+| Enrichissement des contacts | FullEnrich, Dropcontact | Recommandé |
+| Vérification des adresses | Bouncer, Reoon | Recommandé |
+| Modèle de langage | Anthropic (seul modèle de langage pris en charge) | Oui |
+| Envoi email | SalesBlink | Si canal email |
+| Réponses email | Microsoft Graph (lecture directe de la boîte) | Recommandé |
+| LinkedIn, collecte et envoi | Navigateur dédié du serveur derrière un proxy résidentiel, sans fournisseur tiers ; sous plafonds réglables | Si canal LinkedIn |
+
+Prévu, pas encore disponible : le courrier manuscrit (les étapes courrier existent dans la séquence, mais aucun fournisseur d'envoi n'est branché), la poussée automatique vers un CRM (seul l'export CSV des contacts existe), d'autres modèles de langage (OpenAI, Ollama).
+
+## Écrire un connecteur
 
 ```bash
-cp .env.example .env
+pnpm reach:scaffold signal mon-connecteur
 ```
 
-Remplissez les variables :
+Deux fonctions à implémenter : `discover()` qui streame les événements, `normalize()` qui les transforme en signaux. Aucune modification du cœur nécessaire.
 
-```env
-VITE_SUPABASE_URL=https://VOTRE-REF.supabase.co
-VITE_SUPABASE_ANON_KEY=your_anon_key
-SUPABASE_ACCESS_TOKEN=your_token
-SUPABASE_PROJECT_REF=your-ref
-SUPABASE_DB_PASSWORD=your_password
-```
+Guide : [`v2/docs/03-sources.md`](v2/docs/03-sources.md)
 
-### 3. Vérification santé
+## Ce que Jay Reach n'est pas
 
-```bash
-pnpm run doctor
-```
+Pas un CRM. Pas une base de contacts à acheter. Pas un outil d'envoi de masse : les quotas et le blocage des messages incomplets sont structurels et ne se désactivent pas.
 
-Vérifie Node.js, pnpm, Supabase CLI, accès DB, variables d'environnement.
+## À savoir avant de l'utiliser
 
-### 4. Setup initial
+**Vous êtes responsable de traitement.** Jay Reach est self-hosted : HEY JAY édite le code et n'héberge, ne voit ni ne traite aucune de vos données. Les obligations RGPD liées à votre prospection vous incombent. Jay Reach fournit les outils pour les tenir : accès, effacement, opposition, purge automatique, registre. Voir [`v2/docs/10-conformite.md`](v2/docs/10-conformite.md).
 
-```bash
-pnpm run setup
-```
+**La boîte de réception ne stocke que ce qui vous concerne.** Un message dont aucun participant ne correspond à un contact de votre base est ignoré et ne laisse aucune trace.
 
-Applique migrations SQL, déploie 30 edge functions, crée workspace + user admin.
-
-### 5. Lancer l'app
-
-```bash
-pnpm dev
-```
-
-Ouvrez [http://localhost:8080](http://localhost:8080) → inscrivez-vous (1er user = admin).
-
-### 6. Configurer les providers
-
-Allez à l'onglet **Providers** et branchez vos clés API (chiffrées en DB) :
-- **LLM** : Anthropic Claude (Haiku/Sonnet pour la notation)
-- **Enrichissement** : FullEnrich (données B2B)
-- **Vérif email** : Bouncer ou Reoon
-- **Outreach** : Smartlead (cold email)
-- **Sourcing** : Adzuna + France Travail (gratuit)
-
-**[Guide complet](docs/self-host.md)** pour la mise en prod.
-
----
-
-## 7 Onglets Principaux
-
-| Onglet | Rôle |
-|--------|------|
-| **Entreprises** | Prospect list, scoring, enrichissement |
-| **Déclencheurs** | Définir les signaux à scraper (annonces RH, taille, etc.) |
-| **Personas** | Créer des profils cibles (secteur, géographie) |
-| **Templates** | Rédiger les messages email campagnes |
-| **Branding** | Signature, domaine, sender |
-| **Providers** | Connecter les API externes |
-| **Campagnes** | Mapper personas → campagnes Smartlead |
-
----
-
-## Pipeline Funnel
-
-```
-Sourcing     (Adzuna + France Travail)
-    ↓
-Scoring      (LLM : déclencheurs activés ?)
-    ↓
-Enrichissement (FullEnrich : données B2B)
-    ↓
-Gate Email   (Bouncer/Reoon : délivrable ?)
-    ↓
-Push Smartlead (campagne cold email)
-```
-
-Détail complet : **[ARCHITECTURE.md](docs/ARCHITECTURE.md)** (tables, RPC, 30 edge functions).
-
----
-
-## Stack Technique
-
-- **Frontend** : React 18 + TypeScript + Vite + Tailwind CSS + shadcn/ui + TanStack Query
-- **Backend** : Supabase (PostgreSQL 17) + Auth native + Edge Functions (Deno)
-- **Tests** : Vitest (front) + Deno test (back)
-- **Déploiement** : Supabase edge functions + RLS + chiffrement AES-GCM pour secrets
+**L'automatisation LinkedIn contrevient aux conditions d'utilisation de la plateforme.** Jay Reach parcourt LinkedIn depuis votre serveur, avec votre compte et votre session : il n'existe ni API officielle, ni intermédiaire qui rendrait cela conforme. Le risque de restriction ou de fermeture du compte est réel et vous appartient. Aucun réglage ne le supprime : les plafonds et la trace par requête servent à le mesurer et à le contenir, pas à l'annuler. Le seul moyen de ne pas le prendre est de ne connecter aucun compte : le canal reste alors inactif.
 
 ---
 
 ## Documentation
 
-- **[ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Pipeline, schéma DB, 30 edge functions
-- **[data-model.md](docs/data-model.md)** — Tables Supabase, RLS, token encryption
-- **[providers.md](docs/providers.md)** — Intégrer des providers (LLM, enrichissement)
-- **[self-host.md](docs/self-host.md)** — Déployer en production (étapes détaillées)
-- **[CONTRIBUTING.md](CONTRIBUTING.md)** — Contribuer au projet
-- **[SECURITY.md](SECURITY.md)** — Signaler les vulnérabilités en privé
-- **[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)** — Code de conduite
-- **[LICENSE](LICENSE)** — Licence FSL-1.1-MIT
-- **[adr/](docs/adr/)** — Architecture Decision Records
+La documentation de la v2 n'existe qu'en français.
 
----
+- [Guide d'installation](docs/installation.md) ([English](docs/installation.en.md))
+- [Guide de l'opérateur](v2/docs/14-guide-operateur.md) : l'application au quotidien
+- [Déploiement sur un serveur](v2/deploy/vps/README.md)
+- [Architecture](v2/docs/01-architecture.md)
+- [Modèle de données](v2/docs/02-data-model.md)
+- [Sources et connecteurs](v2/docs/03-sources.md)
+- [Conformité](v2/docs/10-conformite.md)
+- [Contribuer](CONTRIBUTING.md) · [Sécurité](SECURITY.md) · [Code de conduite](CODE_OF_CONDUCT.md)
 
-## Développement Local
+## Ancienne version
 
-### Checks obligatoires avant commit
+Les dossiers `src/`, `supabase/` et `scripts/` à la racine, ainsi que les documents `docs/ARCHITECTURE.md`, `docs/data-model.md`, `docs/providers.md` et `docs/self-host.md`, décrivent l'ancienne application (Vite, Supabase Edge Functions, Smartlead). Elle n'est plus maintenue et ne doit pas être installée. Pour installer Jay Reach, suivez le [guide d'installation](docs/installation.md) et travaillez dans `v2/`.
 
-```bash
-pnpm lint                # ESLint
-pnpm typecheck          # TypeScript strict
-pnpm build              # Build prod
-pnpm test:run           # Tests Vitest
-node scripts/check-no-jay-hardcodes.mjs --strict  # 0 hardcodes
-```
+## Signaler un bug ou proposer une idée
 
-### Tests
+- **Bug** : [ouvrir une issue](https://github.com/Jayteam2025/jay-reach/issues/new?template=bug_report.yml)
+- **Idée** : [ouvrir une issue](https://github.com/Jayteam2025/jay-reach/issues/new?template=feature_request.yml)
+- **Sécurité** : jamais d'issue publique. Voir [SECURITY.md](SECURITY.md) pour signaler en privé.
 
-```bash
-# Frontend
-pnpm test:run
+## Contribuer
 
-# Backend (Edge Functions)
-cd supabase/functions/_shared && deno test
-```
-
-### Branches et PR
-
-- **`main`** : protégée, PR + review requis
-- **`feat/*` / `fix/*`** : vos branches de travail
-
-Voir **[branch-protection.md](docs/branch-protection.md)** pour les règles détaillées.
-
----
-
-## Signaler un bug ou idée
-
-- **Bug** : [Ouvrir une Issue GitHub](https://github.com/Jayteam2025/jay-reach/issues/new?template=bug_report.md)
-- **Feature** : [Ouvrir une Issue GitHub](https://github.com/Jayteam2025/jay-reach/issues/new?template=feature_request.md)
-- **Sécurité** : **Jamais d'issue publique.** Voir **[SECURITY.md](SECURITY.md)** pour signaler en privé.
-
----
+1. Lire [CONTRIBUTING.md](CONTRIBUTING.md).
+2. Signer le CLA en commentaire de votre première PR.
+3. Ouvrir une PR avec une description claire.
+4. Relecture et fusion par un mainteneur.
 
 ## Licence
 
-Jay Reach est sous **Functional Source License (FSL-1.1-MIT)** avec conversion automatique en MIT 2 ans après la version publique initiale. Voir **[LICENSE](LICENSE)** pour les détails complets et la définition de « Competing Use ».
+Jay Reach est publié sous **FSL-1.1-ALv2** (Functional Source License, bascule en Apache 2.0 deux ans après chaque publication). Texte complet : [`v2/LICENSE.md`](v2/LICENSE.md).
 
----
+La FSL n'est pas une licence open source au sens de l'OSI : c'est une licence *fair source*. Le code est public, modifiable et utilisable librement, y compris commercialement pour votre propre prospection. La seule restriction : vous ne pouvez pas en faire un produit concurrent. Après deux ans, chaque version devient Apache 2.0, sans restriction.
 
-## Contribution
+## Édité par
 
-1. **Lire [CONTRIBUTING.md](CONTRIBUTING.md)** — processus de contribution
-2. **Signer le CLA** via case à cocher en PR (aucun document séparé)
-3. **Pousser une PR** avec description claire
-4. **Review + merge** par un mainteneur
-
-Merci de votre intérêt !
-
----
+[HEY JAY](https://jay-assistant.fr), Roubaix, France.
 
 **Mainteneur principal** : [@Jeeiib](https://github.com/Jeeiib)
