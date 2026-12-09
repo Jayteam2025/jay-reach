@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 export interface CaseACocherProps {
   coche: boolean;
   onChange: (coche: boolean) => void;
+  disabled?: boolean;
   children: ReactNode;
 }
 
@@ -16,13 +17,14 @@ export interface CaseACocherProps {
  * associé : correctement focusable et actionnable au clavier sans rôle ARIA
  * à poser à la main.
  */
-export function CaseACocher({ coche, onChange, children }: CaseACocherProps) {
+export function CaseACocher({ coche, onChange, disabled, children }: CaseACocherProps) {
   return (
     <button
       type="button"
       className={`jr-case${coche ? ' coche' : ''}`}
       role="checkbox"
       aria-checked={coche}
+      disabled={disabled}
       onClick={() => onChange(!coche)}
     >
       <i />

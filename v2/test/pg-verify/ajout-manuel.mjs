@@ -13,6 +13,7 @@ import {
   apercuAjoutManuel,
   ajouterManuellement,
   importerCsv,
+  listerContactsCampagne,
   inscrireAvecGarde,
   enqueueDiscoverForActiveSources,
   enqueueLinkedInTours,
@@ -548,7 +549,86 @@ async function demandes() {
   check('7m. les visites d une autre organisation ne comptent pas (defaut (100 - 20) / 2)', autreOrg === 40, String(autreOrg));
 }
 
-await jouer(concurrence, lanceurs, boutons, apercu, enregistrement, csv, demandes);
+async function statutsEntree() {
+  console.log('8. statut d entree des adresses saisies ou importees (defaut #228, ou verification Reoon demandee)');
+  const m = await monde();
+  const op = { ...m.ctx, role: 'operator', utilisateurId: null };
+  const c = await m.campagne();
+  const statutDe = async (email) => (await q(`select email_status::text s from contacts where organization_id = $1 and lower(email) = lower($2)`, [m.org, email])).rows[0]?.s;
+  const poser = (email, statut) => q(`insert into contacts (organization_id, email, first_name, email_status) values ($1, $2, 'Fictif', $3::email_status)`, [m.org, email, statut]);
+  const mapping = { Prenom: 'first_name', Email: 'email', Profil: 'linkedin_url' };
+  const fichier = (nom, rows, extra = {}) => importerCsv(op, { campagneId: c, nom, fileName: `${nom}.csv`, mapping, parsed: { headers: Object.keys(mapping), rows }, ...extra });
+  const ligne = (email, profil = '') => ({ Prenom: 'Fictif', Email: email, Profil: profil });
+
+  // (a) sans option, sans reglage : comportement de #228.
+  await poser('connu-a@exemple.test', 'unknown');
+  await poser('risque-a@exemple.test', 'risky');
+  await q(`insert into contacts (organization_id, linkedin_url, first_name) values ($1, 'https://www.linkedin.com/in/fiche-a', 'Fictif')`, [m.org]);
+  const ra = await fichier('a', [ligne('neuve-a@exemple.test'), ligne('connu-a@exemple.test'), ligne('risque-a@exemple.test'), ligne('lien-a@exemple.test', 'linkedin.com/in/fiche-a')]);
+  check('8a. CSV sans option : adresse neuve valid, connue unknown -> valid, risky inchange, fiche retrouvee par profil -> valid',
+    (await statutDe('neuve-a@exemple.test')) === 'valid' && (await statutDe('connu-a@exemple.test')) === 'valid'
+      && (await statutDe('risque-a@exemple.test')) === 'risky' && (await statutDe('lien-a@exemple.test')) === 'valid'
+      && !('adressesEnVerification' in ra), JSON.stringify(ra));
+
+  // Verification demandee sans cle Reoon : refus net, rien d ecrit.
+  const avant = (await q(`select count(*)::int n from contacts where organization_id = $1`, [m.org])).rows[0].n;
+  let refus = null;
+  try { await fichier('sans-cle', [ligne('sans-cle@exemple.test')], { verifierAdresses: true }); } catch (e) { refus = e; }
+  const apres = (await q(`select count(*)::int n from contacts where organization_id = $1`, [m.org])).rows[0].n;
+  check('8b. verification demandee sans cle Reoon : ErreurEntree, aucun contact ecrit', refus?.name === 'ErreurEntree' && avant === apres, `${refus?.name} ${avant}/${apres}`);
+
+  await q(`insert into credentials (organization_id, provider_id, status, config) values ($1, 'reoon', 'configured', '{"daily_cap": 2}'::jsonb)`, [m.org]);
+
+  // (c) option explicite a false malgre le reglage actif : comportement de #228.
+  await q(`insert into organization_settings (organization_id, key, value) values ($1, 'verification_adresses_saisies', 'true'::jsonb)`, [m.org]);
+  await fichier('c', [ligne('neuve-c@exemple.test')], { verifierAdresses: false });
+  check('8c. verifierAdresses false malgre le reglage actif : adresse neuve valid', (await statutDe('neuve-c@exemple.test')) === 'valid');
+
+  // (d) verification demandee (par le reglage, sans option) : tout reste unknown, sauf un verdict deja pose.
+  await poser('connu-d@exemple.test', 'unknown');
+  await poser('risque-d@exemple.test', 'risky');
+  await poser('casse-d@exemple.test', 'unknown');
+  await q(`insert into contacts (organization_id, linkedin_url, first_name) values ($1, 'https://www.linkedin.com/in/fiche-d', 'Fictif')`, [m.org]);
+  const rd = await fichier('d', [ligne('neuve-d@exemple.test'), ligne('connu-d@exemple.test'), ligne('risque-d@exemple.test'), ligne('CASSE-D@Exemple.test'), ligne('lien-d@exemple.test', 'linkedin.com/in/fiche-d')]);
+  check('8d. CSV avec verification : neuve unknown, connue unknown reste unknown, risky inchange, casse differente reste unknown, fiche par profil reste unknown',
+    (await statutDe('neuve-d@exemple.test')) === 'unknown' && (await statutDe('connu-d@exemple.test')) === 'unknown'
+      && (await statutDe('risque-d@exemple.test')) === 'risky' && (await statutDe('casse-d@exemple.test')) === 'unknown'
+      && (await statutDe('lien-d@exemple.test')) === 'unknown', JSON.stringify(rd));
+  check('8e. rapport : 4 adresses en verification (le contact risky ne compte pas), plafond 2 par jour -> 2 jours', rd.adressesEnVerification === 4 && rd.delaiVerificationJours === 2, JSON.stringify(rd));
+
+  // Ajout manuel : meme regle, defaut puis verification.
+  const lead = (email) => ({ prenom: 'Fictif', email });
+  await poser('connu-m@exemple.test', 'unknown');
+  await poser('risque-m@exemple.test', 'risky');
+  await poser('casse-m@exemple.test', 'unknown');
+  const rm = await ajouterManuellement(op, { campagneId: c, verifierAdresses: true, leads: [lead('neuve-m@exemple.test'), lead('connu-m@exemple.test'), lead('risque-m@exemple.test'), lead('CASSE-M@exemple.test')] });
+  check('8f. ajout manuel avec verification : neuve unknown, connue unknown, risky inchange, casse differente unknown',
+    (await statutDe('neuve-m@exemple.test')) === 'unknown' && (await statutDe('connu-m@exemple.test')) === 'unknown'
+      && (await statutDe('risque-m@exemple.test')) === 'risky' && (await statutDe('casse-m@exemple.test')) === 'unknown'
+      && rm.adressesEnVerification === 3 && rm.delaiVerificationJours === 2, JSON.stringify(rm));
+
+  await poser('connu-n@exemple.test', 'unknown');
+  await poser('risque-n@exemple.test', 'risky');
+  const rn = await ajouterManuellement(op, { campagneId: c, verifierAdresses: false, leads: [lead('neuve-n@exemple.test'), lead('connu-n@exemple.test'), lead('risque-n@exemple.test')] });
+  check('8g. ajout manuel sans verification : neuve valid, connue unknown -> valid, risky inchange, resultat sans champ de verification',
+    (await statutDe('neuve-n@exemple.test')) === 'valid' && (await statutDe('connu-n@exemple.test')) === 'valid'
+      && (await statutDe('risque-n@exemple.test')) === 'risky' && !('adressesEnVerification' in rn), JSON.stringify(rn));
+
+  // (h) « en verification » affiche = ce que le balayage va reellement prendre (cle Reoon configuree, pas de verdict en cache).
+  const enCours = async (email) => {
+    const r = await listerContactsCampagne(op, { campagneId: c, filtre: 'tous' });
+    return r.lignes.find((l) => l.email?.toLowerCase() === email)?.verificationEnCours;
+  };
+  check('8h. cle Reoon configuree, aucun cache : adresse unknown en cours de verification', (await enCours('neuve-d@exemple.test')) === true);
+  await q(`insert into provider_cache (organization_id, cache_type, cache_key, data, expires_at) values ($1, 'reoon_verify', 'neuve-d@exemple.test', '{}'::jsonb, now() + interval '10 days')`, [m.org]);
+  await q(`insert into provider_cache (organization_id, cache_type, cache_key, data, expires_at) values ($1, 'reoon_verify', 'connu-d@exemple.test', '{}'::jsonb, now() - interval '1 day')`, [m.org]);
+  check('8i. verdict Reoon en cache valide : plus « en verification » ; cache perime : toujours en verification',
+    (await enCours('neuve-d@exemple.test')) === false && (await enCours('connu-d@exemple.test')) === true);
+  await q(`update credentials set status = 'unconfigured' where organization_id = $1 and provider_id = 'reoon'`, [m.org]);
+  check('8j. sans cle Reoon configuree : jamais « en verification »', (await enCours('connu-d@exemple.test')) === false);
+}
+
+await jouer(concurrence, lanceurs, boutons, apercu, enregistrement, csv, demandes, statutsEntree);
 await pool.end();
 console.log(failures === 0 ? '\nTOUS LES CONTROLES PASSENT' : `\n${failures} CONTROLE(S) EN ECHEC`);
 process.exit(failures === 0 ? 0 : 1);

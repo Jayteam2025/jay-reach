@@ -41,6 +41,7 @@ import {
 
 export type StatutContactCampagne =
   | 'a_contacter'
+  | 'en_verification'
   | 'sans_email'
   | 'en_pause'
   | 'en_sequence'
@@ -63,9 +64,35 @@ export const ORDRE_STATUTS: readonly StatutContactCampagne[] = [
   'termine',
   'en_pause',
   'en_sequence',
+  'en_verification',
   'sans_email',
   'a_contacter',
 ];
+
+/**
+ * Fragment SQL : « l'adresse de ce contact est en attente de vérification », pour un alias de `contacts`.
+ * C'est EXACTEMENT la condition de sélection du balayage du worker (`SQL_CONTACTS_A_VERIFIER`,
+ * `apps/worker/src/verification-emails.ts`) : le worker n'importe pas le cœur, les deux textes doivent
+ * rester identiques. Hors de ce prédicat (organisation sans clé Reoon configurée, verdict déjà en cache),
+ * rien ne vérifiera l'adresse : afficher « en vérification » serait faux.
+ * Filtrage `organization_id` explicite sur chaque sous-requête.
+ */
+export function sqlAdresseEnVerification(alias = 'c'): string {
+  return `(${alias}.email is not null
+        and btrim(${alias}.email) <> ''
+        and ${alias}.email_status = 'unknown'
+        and exists (
+          select 1 from credentials cr
+           where cr.organization_id = ${alias}.organization_id
+             and cr.provider_id = 'reoon'
+             and cr.status = 'configured')
+        and not exists (
+          select 1 from provider_cache pc
+           where pc.organization_id = ${alias}.organization_id
+             and pc.cache_type = 'reoon_verify'
+             and pc.cache_key = lower(btrim(${alias}.email))
+             and pc.expires_at > now()))`;
+}
 
 /**
  * Expression SQL du statut dérivé, dans l'ordre de `ORDRE_STATUTS`. `c` = le
@@ -101,6 +128,8 @@ export const CASE_STATUT_DERIVE = `case
       when e.status = 'completed' then 'termine'
       when e.status in ('paused', 'paused_absence') then 'en_pause'
       when e.status = 'active' then 'en_sequence'
+      -- Adresse saisie ou importée, en attente du verdict Reoon : ce n'est pas « sans email ».
+      when ${sqlAdresseEnVerification('c')} then 'en_verification'
       when c.email is null or c.email_status <> 'valid' then 'sans_email'
       else 'a_contacter'
     end`;
@@ -646,6 +675,10 @@ export interface ContactCampagne {
   /** Tranche LinkedIn mesurée (`max` nul = « et plus ») — `null` sans taille mesurée. */
   readonly trancheTaille: { readonly min: number; readonly max: number | null } | null;
   readonly email: string | null;
+  /** `contacts.email_status` : sert au libellé du motif de pause (`email_gate:email_non_verifie`). */
+  readonly emailStatut: string | null;
+  /** `sqlAdresseEnVerification` : le balayage Reoon va réellement vérifier cette adresse. */
+  readonly verificationEnCours: boolean;
   /** `contacts.linkedin_url` : le nom de la ligne ouvre ce profil. `null` quand la personne n'en a pas. */
   readonly linkedinUrl: string | null;
   readonly statut: StatutContactCampagne;
@@ -1474,6 +1507,8 @@ interface LigneContactCampagne {
   last_name: string | null;
   job_title: string | null;
   email: string | null;
+  email_status?: string | null;
+  verification_en_cours?: boolean | null;
   linkedin_url: string | null;
   entreprise: string | null;
   taille_min: number | null;
@@ -1580,13 +1615,13 @@ export async function listerContactsCampagne(
 
   const motif = motifRecherche(recherche);
   const lignesRes = await ctx.ex.query<LigneContactCampagne>(
-    `select signal_id, contact_id, first_name, last_name, job_title, email, linkedin_url, entreprise, taille_min, taille_max, current_step, statut, score, pourquoi, explication,
+    `select signal_id, contact_id, first_name, last_name, job_title, email, email_status, verification_en_cours, linkedin_url, entreprise, taille_min, taille_max, current_step, statut, score, pourquoi, explication,
             enrollment_id, e_status, stop_reason, resume_at, next_action_at, intitule_poste_liste
        from (
          select
            s.id as signal_id,
            c.id as contact_id,
-           c.first_name, c.last_name, c.job_title, c.email, c.linkedin_url,
+           c.first_name, c.last_name, c.job_title, c.email, c.email_status, ${sqlAdresseEnVerification('c')} as verification_en_cours, c.linkedin_url,
            coalesce(ac.name, s.company_hint) as entreprise,
            ac.taille_tranche_min as taille_min,
            ac.taille_tranche_max as taille_max,
@@ -1632,6 +1667,8 @@ export async function listerContactsCampagne(
     categorieTaille: typeof r.taille_min === 'number' ? categorieDeTranche({ min: r.taille_min, max: null }) : null,
     trancheTaille: typeof r.taille_min === 'number' ? { min: r.taille_min, max: r.taille_max ?? null } : null,
     email: r.email,
+    emailStatut: r.email_status ?? null,
+    verificationEnCours: r.verification_en_cours === true,
     linkedinUrl: r.linkedin_url ?? null,
     statut: r.statut,
     etape: etapeAffichee(r.current_step, totalEtapes),

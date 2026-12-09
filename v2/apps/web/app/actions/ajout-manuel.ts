@@ -69,10 +69,12 @@ export async function actionAjouterPersonnes(
   leads: unknown,
   /** Clés `deja_ailleurs` que l'opérateur a acceptées (le cœur refait le classement). */
   forcer: string[],
+  /** Case « Faire vérifier ces adresses » du tiroir ; `undefined` laisse le réglage de l'organisation décider. */
+  verifierAdresses?: boolean,
 ): Promise<ResultatAjoutPersonnes> {
   try {
     const ctx = await contexteCourant();
-    const r = await ajouterManuellement(ctx, { campagneId, leads, forcer });
+    const r = await ajouterManuellement(ctx, { campagneId, leads, forcer, verifierAdresses });
     revalidatePath(`/campaigns/${campagneId}/contacts`);
     return {
       ok: true,

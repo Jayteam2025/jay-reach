@@ -8,7 +8,7 @@ set -uo pipefail
 DOCKER="$(command -v docker || echo /usr/local/bin/docker)"
 DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 CT=jr_ajout_manuel
-PORT=55490
+PORT="${PORT:-55490}"
 EMPREINTE="$(cat "$DIR/test/pg-verify/auth-shim.sql" "$DIR"/supabase/migrations/*.sql "$DIR/test/pg-verify/grants.sql" | cksum | awk '{print $1"-"$2}')"
 
 echo "[ajout-manuel] démarrage de Docker…"

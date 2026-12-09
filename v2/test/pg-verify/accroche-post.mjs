@@ -200,6 +200,7 @@ import {
   enrollContact,
   tickDueEnrollments,
   reprendreInscriptionsSansCoordonnee,
+  reprendreInscriptionsVerifiees,
   envoiRetenuParUnPost,
   clePost,
   enregistrerEngageur,
@@ -3476,8 +3477,148 @@ async function repriseFauteDeCoordonnee() {
   }
 }
 
+/**
+ * Une inscription mise en pause par le gate faute d'adresse vérifiée (`paused / email_gate:email_non_verifie`)
+ * repart quand le balayage pose `valid` : la MÊME ligne, à la même étape, l'action bloquée supprimée, UNE action
+ * neuve au tick suivant. Mutations qui font rougir (une garde retirée à la fois) : retirer `ct.email_status = 'valid'`
+ * (V3 rougit), retirer le motif `email_gate:email_non_verifie` du `where` (V6 rougit), retirer `SQL_GARDES_REPRISE`
+ * (V8, V9 rougissent), retirer la CTE `supprimee` (V1b rougit : l'étape ne repart pas).
+ */
+async function repriseVerifiee() {
+  console.log('\n# une inscription en pause faute d\'adresse vérifiée reprend quand elle devient valid');
+  await demarrerBoss();
+  let k = 0;
+  async function enPause(motif = null) {
+    k += 1;
+    const m = await monde();
+    await etapeAvecCorps(m, SANS_ACCROCHE, { canal: 'email', position: 0, sujet: 'A', nom: `VA${k}` });
+    await etapeAvecCorps(m, SANS_ACCROCHE, { canal: 'email', position: 1, sujet: 'B', nom: `VB${k}` });
+    // Une troisième étape : la bloquée (rang 1) n'est pas la dernière ; le cas de la dernière a sa section (V12).
+    await etapeAvecCorps(m, SANS_ACCROCHE, { canal: 'email', position: 2, sujet: 'C', nom: `VC${k}` });
+    await expediteurEmail(m.org, `exp-verif${k}@exemple.invalid`);
+    const adresse = `vera${k}${seq}@exemple.invalid`;
+    const contactId = (await q(`insert into contacts (organization_id, first_name, last_name, persona_id, email, email_status) values ($1, 'Marie', 'Durand', $2, $3, 'valid') returning id`, [m.org, m.persona, adresse])).rows[0].id;
+    const inscription = await enrollContact(pool, { organizationId: m.org, campaignId: m.campagne, contactId, signalId: null });
+    await q(`update enrollments set next_action_at = now() - interval '1 minute' where id = $1`, [inscription]);
+    await tickDueEnrollments(pool, new Date());
+    await q(`update actions set status = 'dispatched', dispatched_at = now() where enrollment_id = $1`, [inscription]);
+    await q(`update enrollments set next_action_at = now() - interval '1 minute' where id = $1`, [inscription]);
+    // L'adresse redevient à vérifier : le gate bloque l'étape 1 et met l'inscription en pause.
+    await q(`update contacts set email_status = 'unknown' where id = $1`, [contactId]);
+    await tickDueEnrollments(pool, new Date());
+    if (motif) await q(`update enrollments set stop_reason = $2 where id = $1`, [inscription, motif]);
+    return { m, contactId, inscription, adresse };
+  }
+  const etatV = async (id) => (await q(`select status::text as status, stop_reason, current_step, next_action_at from enrollments where id = $1`, [id])).rows[0];
+  const actionsV = async (id) => (await q(`select s.position, a.status::text as status, a.block_reason from actions a join sequence_steps s on s.id = a.step_id where a.enrollment_id = $1 order by s.position, a.created_at`, [id])).rows;
+  const verdict = (x, v) => q(`update contacts set email_status = $2::email_status where id = $1`, [x.contactId, v]);
+  const horizon = () => new Date(Date.now() + 60_000);
+
+  const s = await enPause();
+  const avant = await etatV(s.inscription);
+  const actionsAvant = await actionsV(s.inscription);
+  check('V0. précondition : en pause `email_gate:email_non_verifie` sur le rang 1, étape 0 partie, étape 1 bloquée',
+    avant.status === 'paused' && avant.stop_reason === 'email_gate:email_non_verifie' && avant.current_step === 1
+      && actionsAvant.length === 2 && actionsAvant[0].status === 'dispatched' && actionsAvant[1].status === 'blocked'
+      && actionsAvant[1].block_reason === 'email_gate:email_non_verifie', JSON.stringify([avant, actionsAvant]));
+
+  // V2. témoin : contact encore unknown, rien n'est repris.
+  const n2 = await reprendreInscriptionsVerifiees(pool);
+  check('V2. contact encore `unknown` : rien repris', n2 === 0 && (await etatV(s.inscription)).status === 'paused', String(n2));
+
+  // V3. risky : reste en pause.
+  await verdict(s, 'risky');
+  const n3 = await reprendreInscriptionsVerifiees(pool);
+  check('V3. contact `risky` : reste en pause', n3 === 0 && (await etatV(s.inscription)).status === 'paused', String(n3));
+
+  // V1. valid : reprise.
+  await verdict(s, 'valid');
+  const n1 = await reprendreInscriptionsVerifiees(pool);
+  const repris = await etatV(s.inscription);
+  const actionsRepris = await actionsV(s.inscription);
+  check('V1. contact `valid` : une inscription reprise, la MÊME ligne, `active`, motif nul, même étape (1)',
+    n1 === 1 && repris.status === 'active' && repris.stop_reason === null && repris.current_step === 1 && repris.next_action_at !== null, JSON.stringify([n1, repris]));
+  check('V1a. une seule inscription pour la personne dans la campagne',
+    (await q(`select count(*)::int as n from enrollments where contact_id = $1 and campaign_id = $2`, [s.contactId, s.m.campagne])).rows[0].n === 1);
+  check('V1b. l\'action bloquée est retirée, l\'étape 0 partie n\'est pas touchée',
+    actionsRepris.length === 1 && actionsRepris[0].position === 0 && actionsRepris[0].status === 'dispatched', JSON.stringify(actionsRepris));
+  await tickDueEnrollments(pool, horizon());
+  const apres = await etatV(s.inscription);
+  const actionsApres = await actionsV(s.inscription);
+  check('V1c. le tick recompose UNE action neuve pour l\'étape 1, non bloquée ; l\'étape 0 n\'est pas renvoyée',
+    actionsApres.length === 2 && actionsApres.filter((a) => a.position === 0).length === 1 && actionsApres.filter((a) => a.position === 1).length === 1
+      && actionsApres[1].status !== 'blocked' && actionsApres[1].block_reason === null && actionsApres[0].status === 'dispatched', JSON.stringify(actionsApres));
+  check('V1d. l\'invariant de rang tient : current_step 2 après le départ de l\'étape 1', apres.current_step === 2 && apres.status === 'active', JSON.stringify(apres));
+  const n4 = await reprendreInscriptionsVerifiees(pool);
+  await tickDueEnrollments(pool, horizon());
+  check('V1e. repasser ne crée rien de plus : toujours deux actions, rien repris', n4 === 0 && (await actionsV(s.inscription)).length === 2);
+
+  // Ne reprend pas : le même montage, un seul terme change.
+  const refus = [
+    ['V6. motif `email_gate:fullenrich_risky_no_pattern`', 'email_gate:fullenrich_risky_no_pattern', () => Promise.resolve()],
+    ['V7. campagne qui n\'est plus active', null, (x) => q(`update campaigns set status = 'paused' where id = $1`, [x.m.campagne])],
+    ['V8. contact exclu (ne plus contacter)', null, (x) => q(`update contacts set status = 'do_not_contact' where id = $1`, [x.contactId])],
+    ['V8a. désinscrit (suppression active sur son adresse)', null, (x) => q(`insert into suppressions (organization_id, scope, value, reason) values ($1, 'email', $2, 'unsubscribe')`, [x.m.org, x.adresse])],
+  ];
+  for (const [libelle, motif, sortir] of refus) {
+    const x = await enPause(motif);
+    await verdict(x, 'valid');
+    await sortir(x);
+    const n = await reprendreInscriptionsVerifiees(pool);
+    const e = await etatV(x.inscription);
+    const a = await actionsV(x.inscription);
+    check(`${libelle} : pas reprise, son action bloquée reste`, n === 0 && e.status === 'paused' && a.length === 2 && a[1].status === 'blocked', JSON.stringify([n, e, a]));
+  }
+  // V9. une inscription `replied` du contact (autre campagne), contact encore actif.
+  {
+    const x = await enPause();
+    await verdict(x, 'valid');
+    const autre = (await q(`insert into campaigns (organization_id, name, status, entry_rules) values ($1, 'Autre reponse', 'active', $2::jsonb) returning id`, [x.m.org, JSON.stringify({ personas: [x.m.persona] })])).rows[0].id;
+    await q(`insert into enrollments (organization_id, campaign_id, contact_id, status, ended_at, current_step) values ($1, $2, $3, 'replied', now(), 1)`, [x.m.org, autre, x.contactId]);
+    const n = await reprendreInscriptionsVerifiees(pool);
+    const e = await etatV(x.inscription);
+    check('V9. une inscription `replied` du contact : pas reprise', n === 0 && e.status === 'paused', JSON.stringify([n, e]));
+  }
+  // V10 (autre inscription vivante) : non constructible ici, `enrollments_one_active_uidx` couvre aussi `paused` : la base
+  // refuse elle-même une seconde inscription vivante à côté de la pausée. La garde du SQL reste, par symétrie avec la reprise sans coordonnée.
+  // V12. DERNIÈRE étape : une campagne à UNE étape email, adresse `unknown`. Avant le correctif du tick, l'inscription
+  // était écrite `completed` (current_step 1, ended_at posé) et `pauserInscription` (filtre `active`) ne faisait rien.
+  {
+    k += 1;
+    const m = await monde();
+    await etapeAvecCorps(m, SANS_ACCROCHE, { canal: 'email', position: 0, sujet: 'U', nom: `VU${k}` });
+    await expediteurEmail(m.org, `exp-verif-u${k}@exemple.invalid`);
+    const contactId = (await q(`insert into contacts (organization_id, first_name, last_name, persona_id, email, email_status) values ($1, 'Marie', 'Durand', $2, $3, 'unknown') returning id`, [m.org, m.persona, `veru${k}${seq}@exemple.invalid`])).rows[0].id;
+    const inscription = await enrollContact(pool, { organizationId: m.org, campaignId: m.campagne, contactId, signalId: null });
+    await q(`update enrollments set next_action_at = now() - interval '1 minute' where id = $1`, [inscription]);
+    await tickDueEnrollments(pool, new Date());
+    const e0 = await q(`select status::text as status, stop_reason, current_step, ended_at from enrollments where id = $1`, [inscription]);
+    const a0 = await actionsV(inscription);
+    check('V12. dernière étape, adresse `unknown` : `paused` / `email_gate:email_non_verifie` au rang 0, pas `completed`, pas de fin',
+      e0.rows[0].status === 'paused' && e0.rows[0].stop_reason === 'email_gate:email_non_verifie' && e0.rows[0].current_step === 0 && e0.rows[0].ended_at === null
+        && a0.length === 1 && a0[0].status === 'blocked', JSON.stringify([e0.rows[0], a0]));
+    await q(`update contacts set email_status = 'valid' where id = $1`, [contactId]);
+    const nU = await reprendreInscriptionsVerifiees(pool);
+    await tickDueEnrollments(pool, horizon());
+    const aU = await actionsV(inscription);
+    const eU = await etatV(inscription);
+    check('V12a. `valid` : reprise, le tick crée UNE action non bloquée pour l\'étape unique, l\'inscription se termine',
+      nU === 1 && aU.length === 1 && aU[0].status !== 'blocked' && aU[0].block_reason === null && eU.status === 'completed', JSON.stringify([nU, aU, eU]));
+  }
+  // V11. signal écarté : pas reprise.
+  {
+    const x = await enPause();
+    await verdict(x, 'valid');
+    const source = (await q(`insert into sources (organization_id, name, provider_id, config) values ($1, 'Offres verif', 'adzuna', '{}'::jsonb) returning id`, [x.m.org])).rows[0].id;
+    const signal = (await q(`insert into signals (organization_id, source_id, external_id, kind, occurred_at, title, status) values ($1, $2, $3, 'job_posting', now(), 'Directeur commercial', 'discarded') returning id`, [x.m.org, source, `verif-${k}`])).rows[0].id;
+    await q(`update enrollments set signal_id = $2 where id = $1`, [x.inscription, signal]);
+    const n = await reprendreInscriptionsVerifiees(pool);
+    check('V11. le signal lié est `discarded` : pas reprise', n === 0 && (await etatV(x.inscription)).status === 'paused');
+  }
+}
+
 async function main() {
-  await jouer(ficheCreeeDeuxFois, deuxSourcesMemePost, rattachementDuSignal, sujetOperateurSurvit, collecteEnModePost, collecteEnModePages, captureEnPanne, rattrapageSelection, rattrapageCritere, rattrapageCibleCeQuiSert, rattrapageLot, rattrapageTraitement, sujetSansRelecture, sujetCredit, deuxCheminsDeRendu, gardeDEntree, contactExcluNeRevientPas, campagneSansAccrocheNonGelee, retraitDeLaVariable, epargneReelle, gelDeLaDepense, fenetreReglable, decompteLisible, indexDeJointureDesGabarits, repriseDeLExistant, scoringNourri, ecranDesPosts, validationExigeCeQuiPartira, repliNeDispensePasDeRelire, repliNExigeRienDeLaFiche, gabaritMixte, accrocheDansLeNomDuGabarit, gardeALEnvoi, rienARelireNeRetientPas, gardeAuxRejeuxLinkedIn, validerRelanceLesRetenues, repriseRestitueLaFile, approuveePart, approuveVisibleParLesEcrans, lienHistoriqueSourceCampagne, uneInscriptionParCampagne, repriseFauteDeCoordonnee);
+  await jouer(ficheCreeeDeuxFois, deuxSourcesMemePost, rattachementDuSignal, sujetOperateurSurvit, collecteEnModePost, collecteEnModePages, captureEnPanne, rattrapageSelection, rattrapageCritere, rattrapageCibleCeQuiSert, rattrapageLot, rattrapageTraitement, sujetSansRelecture, sujetCredit, deuxCheminsDeRendu, gardeDEntree, contactExcluNeRevientPas, campagneSansAccrocheNonGelee, retraitDeLaVariable, epargneReelle, gelDeLaDepense, fenetreReglable, decompteLisible, indexDeJointureDesGabarits, repriseDeLExistant, scoringNourri, ecranDesPosts, validationExigeCeQuiPartira, repliNeDispensePasDeRelire, repliNExigeRienDeLaFiche, gabaritMixte, accrocheDansLeNomDuGabarit, gardeALEnvoi, rienARelireNeRetientPas, gardeAuxRejeuxLinkedIn, validerRelanceLesRetenues, repriseRestitueLaFile, approuveePart, approuveVisibleParLesEcrans, lienHistoriqueSourceCampagne, uneInscriptionParCampagne, repriseFauteDeCoordonnee, repriseVerifiee);
   console.log(`\n[accroche-post] ${failures === 0 ? 'TOUT VERT' : `${failures} ÉCHEC(S)`}`);
   await boss.stop({ graceful: false, wait: false }).catch(() => undefined);
   await pool.end();

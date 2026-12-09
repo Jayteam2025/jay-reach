@@ -30,6 +30,7 @@ import { ecrireEvenement } from '../journal.js';
 import { creerDemandeAjout, urlDePostLinkedin } from './ajout-manuel-demande.js';
 import { lireReglages } from './plafonds.js';
 import { reglageTaille } from './taille-entreprise.js';
+import { delaiVerificationJours, lireVerificationAdresses, resoudreVerificationAdresses } from './verification-adresses.js';
 import { sourcesNonScorables, type MotifNonScorable } from './scorabilite.js';
 import { LONGUEUR_MIN_CONSIGNE_NOTATION, sqlEstSourceOffres, TYPES_LINKEDIN_COLLECTES } from './sources-offres.js';
 
@@ -1310,6 +1311,8 @@ export const schemaImporterCsv = z.object({
   fileName: z.string().nullable().default(null),
   parsed: z.object({ headers: z.array(z.string()), rows: z.array(z.record(z.string())) }),
   mapping: z.record(z.string()),
+  // Absent : le réglage de l'organisation décide ; sans réglage, l'adresse importée entre en `valid` (#228).
+  verifierAdresses: z.boolean().optional(),
 });
 
 export interface ResultatImportCsv {
@@ -1319,6 +1322,10 @@ export interface ResultatImportCsv {
   readonly sansEmailValide: number;
   /** Lignes devenues des demandes d'ajout en attente (colonne `post_url`) ; 0 pour un fichier sans post. */
   readonly demandesEnAttente: number;
+  /** Lignes à adresse laissées ou créées en `unknown` pour que le balayage Reoon les vérifie. Absent sans vérification : le rapport reste celui de #228. */
+  readonly adressesEnVerification?: number;
+  /** Jours que le plafond Reoon demande pour vérifier ce lot ; `null` si tout passe dans la journée. Présent avec `adressesEnVerification`. */
+  readonly delaiVerificationJours?: number | null;
 }
 
 function domaineDe(site: string | undefined): string | null {
@@ -1404,8 +1411,10 @@ async function resoudreCompteImport(ctx: Contexte, row: MappedRow): Promise<stri
 
 export async function importerCsv(ctx: Contexte, entree: unknown): Promise<ResultatImportCsv> {
   exiger(ctx, 'operator');
-  const { campagneId, nom, fileName, parsed, mapping } = valider(schemaImporterCsv, entree);
+  const { campagneId, nom, fileName, parsed, mapping, verifierAdresses } = valider(schemaImporterCsv, entree);
   await verifierCampagne(ctx, campagneId);
+  // Décidé une fois, avant toute écriture : une vérification voulue sans clé Reoon refuse tout l'import.
+  const verifier = await resoudreVerificationAdresses(ctx.ex, ctx.organisationId, verifierAdresses);
 
   const outcome = processImport(parsed as ParsedRows, mapping as ColumnMapping);
   if (outcome.rows.length === 0) {
@@ -1415,6 +1424,7 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
       dejaConnus: 0,
       sansEmailValide: outcome.report.emailsMissing,
       demandesEnAttente: 0,
+      ...(verifier ? { adressesEnVerification: 0, delaiVerificationJours: null } : {}),
     };
   }
 
@@ -1428,6 +1438,8 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
   let contactsNouveaux = 0;
   let dejaConnus = 0;
   let demandesEnAttente = 0;
+  // Contacts réellement laissés en `unknown` avec l'adresse du fichier, chacun une seule fois : seul chiffre que l'on mesure.
+  const enVerification = new Set<string>();
 
   /**
    * Une personne peut DÉJÀ être un contact sous cette adresse LinkedIn : née
@@ -1466,9 +1478,14 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
            source_list_id = coalesce(source_list_id, $7)${
              avecEmail
                ? `,
-           email = coalesce(email, $8),
+           email = coalesce(email, $8)${
+             // Vérification demandée : l'adresse reste `unknown`, c'est le balayage Reoon qui rend le verdict.
+             verifier
+               ? ''
+               : `,
            email_status = case when email_status = 'unknown' and (email is null or lower(email) = lower($8))
              then 'valid'::email_status else email_status end`
+           }`
                : ''
            }
          where organization_id = $1 and linkedin_url = $2
@@ -1552,10 +1569,15 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
         // Adresse fournie par l'utilisateur, qui la vérifie avant (décision produit du 09/12/2026) ;
         // un verdict de vérification déjà posé n'est jamais écrasé (seul 'unknown' passe à 'valid').
         `insert into contacts (organization_id, first_name, last_name, email, job_title, linkedin_url, account_id, source_list_id, email_status) /* jr:sources_csv_contact_email */
-         values ($1, $2, $3, $4, $5, $6, $7, $8, 'valid')
+         values ($1, $2, $3, $4, $5, $6, $7, $8, ${verifier ? `'unknown'` : `'valid'`})
          on conflict (organization_id, lower(email)) where email is not null
          do update set
-           email_status = case when contacts.email_status = 'unknown' then 'valid'::email_status else contacts.email_status end,
+           email_status = ${
+             // Vérification demandée : le rattrapage ne relève jamais `unknown` en `valid` (même adresse en casse différente, doublon).
+             verifier
+               ? 'contacts.email_status'
+               : `case when contacts.email_status = 'unknown' then 'valid'::email_status else contacts.email_status end`
+           },
            first_name = coalesce(contacts.first_name, excluded.first_name),
            last_name = coalesce(contacts.last_name, excluded.last_name),
            job_title = coalesce(contacts.job_title, excluded.job_title),
@@ -1604,6 +1626,17 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
        on conflict (list_id, contact_id) do nothing`,
       [listId, contactId, JSON.stringify(row.raw)],
     );
+    if (verifier && email) {
+      const etat = await ctx.ex.query<{ email: string | null; email_status: string }>(
+        `select email, email_status::text as email_status from contacts /* jr:sources_csv_statut_adresse */
+          where id = $1 and organization_id = $2`,
+        [contactId, ctx.organisationId],
+      );
+      const c = etat.rows[0];
+      if (c?.email_status === 'unknown' && c.email !== null && c.email.toLowerCase() === email.toLowerCase()) {
+        enVerification.add(contactId);
+      }
+    }
 
     // Une ligne qui porte un post (colonne facultative `post_url`) n'est pas inscrite ici : elle devient une demande
     // d'ajout (même table et même garde d'inscription que l'ajout manuel), que le worker traitera après lecture du
@@ -1683,6 +1716,15 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
     dejaConnus,
     sansEmailValide: outcome.report.emailsMissing,
     demandesEnAttente,
+    ...(verifier
+      ? {
+          adressesEnVerification: enVerification.size,
+          delaiVerificationJours:
+            enVerification.size > 0
+              ? delaiVerificationJours(enVerification.size, (await lireVerificationAdresses(ctx)).plafondJour)
+              : null,
+        }
+      : {}),
   };
 }
 

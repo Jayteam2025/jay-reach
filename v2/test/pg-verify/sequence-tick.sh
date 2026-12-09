@@ -8,7 +8,7 @@ set -uo pipefail
 DOCKER="$(command -v docker || echo /usr/local/bin/docker)"
 DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 CT=jr_dev
-PORT=54329
+PORT="${PORT:-54329}"
 
 if ! "$DOCKER" ps --format '{{.Names}}' 2>/dev/null | grep -q "^$CT$"; then
   echo "[seq] base locale absente — lancement de scripts/dev-db.sh…"
