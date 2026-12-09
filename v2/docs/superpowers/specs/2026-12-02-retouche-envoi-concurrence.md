@@ -1,6 +1,6 @@
 # Retouche d'un envoi : note de conception (concurrence)
 
-Préalable au point 3 de `2026-12-02-retouches-alex-design.md`, à relire avant le code. Chemins relatifs à `v2/`.
+Préalable au point 3 de `2026-12-02-retouches-client-design.md`, à relire avant le code. Chemins relatifs à `v2/`.
 
 ## États retouchables par canal
 Statuts : `action_status` (`supabase/migrations/20260817120000_init_schema.sql:24`). Aucun canal ne pose d'état intermédiaire

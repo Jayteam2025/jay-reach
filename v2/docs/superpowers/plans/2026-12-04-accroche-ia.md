@@ -16,7 +16,7 @@
 - Anthropic uniquement via `packages/providers` (CLAUDE.md règle 4). Ne pas toucher `apps/worker/src/sujet-post-anthropic.ts` ni `scorer-anthropic.ts`.
 - `organization_id` et RLS sur chaque nouvelle table ; le worker filtre explicitement par organisation dans chaque requête.
 - Zod sur la sortie du modèle. Pas de `any`, pas de `@ts-ignore`, pas de `as` dans les tests (dériver des types réels).
-- Aucune vraie personne ni vraie entreprise dans les fixtures. Les exemples de ton d'Alex ne vont jamais dans le dépôt.
+- Aucune vraie personne ni vraie entreprise dans les fixtures. Les exemples de ton du client ne vont jamais dans le dépôt.
 - Trois langues (fr, en, nl) pour chaque libellé ; branche ICU `=0` d'au moins deux mots.
 - Aucun changement de comportement pour une campagne dont aucune étape n'utilise `{{accroche_ia}}`.
 - `zod` n'est pas une dépendance de `apps/web` ; un composant client n'importe jamais le baril `@jay-reach/core`.
@@ -228,5 +228,5 @@ Contenu : exemples de l'opérateur (ajout, modification, désactivation) ; règl
 2. Revue de toute la branche en `opus`.
 3. Migration appliquée sur la base OSS avant la fusion, puis vérifiée en base.
 4. PR, fusion avec l'accord de JB, redéploiement du worker.
-5. JB saisit les exemples de ton d'Alex dans l'écran ; passage à blanc sur 20 leads (tâche 9) ; résultats montrés à JB et Alex (taux `guard_failed` ≤ 20 %, ton qui ne « fait pas IA »). Les sorties restent hors du dépôt.
+5. JB saisit les exemples de ton du client dans l'écran ; passage à blanc sur 20 leads (tâche 9) ; résultats montrés à JB et le client (taux `guard_failed` ≤ 20 %, ton qui ne « fait pas IA »). Les sorties restent hors du dépôt.
 6. Recette en prod avec le compte recette-e2e.

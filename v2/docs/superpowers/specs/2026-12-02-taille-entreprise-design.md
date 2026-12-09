@@ -1,12 +1,12 @@
 # Taille d'entreprise : fiche et filtre du sourcing LinkedIn
 
-Carte Trello #500 (demandes d'Alexandre), deux points traités ensemble :
+Carte Trello #500 (demandes du client), deux points traités ensemble :
 - par profil, une fiche entreprise avec le nombre d'employés, le nombre de commerciaux et une étiquette TPE / PME / ETI / Grand compte ;
 - filtrer le sourcing sur la taille de l'entreprise.
 
 ## Intention
 
-Alexandre veut **écarter** les entreprises hors de sa cible avant de les contacter, et voir sur chaque profil retenu la taille de l'entreprise et la taille de son équipe commerciale. Le nombre de commerciaux est son vrai critère : Jay s'adresse à des directions commerciales, une entreprise sans équipe de vente n'a rien à acheter.
+Le client veut **écarter** les entreprises hors de sa cible avant de les contacter, et voir sur chaque profil retenu la taille de l'entreprise et la taille de son équipe commerciale. Le nombre de commerciaux est son vrai critère : Jay s'adresse à des directions commerciales, une entreprise sans équipe de vente n'a rien à acheter.
 
 ## Constat de départ (mesuré le 02/12/2026)
 
@@ -48,7 +48,7 @@ Alexandre veut **écarter** les entreprises hors de sa cible avant de les contac
 |---|---|---|
 | **A. Tout depuis LinkedIn : profil → page entreprise → onglet Personnes** (retenue) | Une source, couvre tous les contacts LinkedIn, seul endroit où le nombre de commerciaux existe | 2 requêtes LinkedIn par personne retenue (1 si l'entreprise est en cache), pièges de la page entreprise |
 | B. Effectif SIRENE + recherche de personnes LinkedIn par fonction | Effectif gratuit | Il faut d'abord le SIREN (absent des contacts LinkedIn) ; la recherche de personnes consomme le quota mensuel de recherche et sous-estime |
-| C. Filtrer sur l'effectif seul, commerciaux à la demande | Le moins cher | Ne répond pas au critère d'Alexandre |
+| C. Filtrer sur l'effectif seul, commerciaux à la demande | Le moins cher | Ne répond pas au critère du client |
 
 JB a retenu A le 02/12/2026, après mesure.
 

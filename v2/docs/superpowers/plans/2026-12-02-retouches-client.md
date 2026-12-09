@@ -1,4 +1,4 @@
-# Retouches demandées par Alex — plan d'implémentation
+# Retouches demandées par le client — plan d'implémentation
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -8,7 +8,7 @@
 
 **Tech Stack:** Next.js 15 (RSC, Server Actions), TypeScript strict, Zod, node-postgres, pg-boss, Postgres 16, Vitest, harnais `test/pg-verify` (Docker).
 
-**Spec:** `v2/docs/superpowers/specs/2026-12-02-retouches-alex-design.md` et la note de conception relue `v2/docs/superpowers/specs/2026-12-02-retouche-envoi-concurrence.md` (elle fait foi pour tout le SQL, les fichier:ligne et les preuves). Chemins ci-dessous relatifs à `v2/`.
+**Spec:** `v2/docs/superpowers/specs/2026-12-02-retouches-client-design.md` et la note de conception relue `v2/docs/superpowers/specs/2026-12-02-retouche-envoi-concurrence.md` (elle fait foi pour tout le SQL, les fichier:ligne et les preuves). Chemins ci-dessous relatifs à `v2/`.
 
 ## Global Constraints
 
@@ -26,7 +26,7 @@
 
 1. Un envoi LinkedIn réclamé (ligne `processing`) pendant que l'opérateur enregistre : « trop tard », rien écrasé (preuve pg-verify 3, tâche 5).
 2. Une retouche enregistrée juste avant la réclamation ou juste avant l'appel SalesBlink doit être celle qui part (preuves 2 et 5).
-3. Un envoi remis en route sans être parti (attente d'acceptation, `rien_parti`, relance d'un `failed`, déblocage) doit redevenir retouchable : un gel oublié bloque Alex à tort pour toujours (preuves 4 et 4 bis).
+3. Un envoi remis en route sans être parti (attente d'acceptation, `rien_parti`, relance d'un `failed`, déblocage) doit redevenir retouchable : un gel oublié bloque le client à tort pour toujours (preuves 4 et 4 bis).
 4. Deux retouches successives par le même opérateur dans le même tiroir doivent réussir (version entière, pas horodatage : preuve 5 bis).
 5. Un contact sans `linkedin_url` : le nom reste du texte, aucun lien vide ni `href="null"` (test de la tâche 1).
 
