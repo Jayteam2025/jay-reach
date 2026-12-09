@@ -45,7 +45,8 @@ const FOURNISSEUR_REOON = 'reoon';
  *   $2 uuid[]   : organisations à écarter (sans clé Reoon, plafond atteint, en erreur) ;
  *   $3 uuid[]   : contacts déjà traités pendant ce passage.
  *
- * Candidat = email présent, `email_status = 'unknown'`, et aucune entrée de cache Reoon valide
+ * Candidat = email présent, `email_status = 'unknown'`, organisation qui a une clé Reoon enregistrée
+ * (sans elle, rien à faire : on ne la sélectionne pas, plutôt que d'avertir à chaque passage), et aucune entrée de cache Reoon valide
  * pour cette adresse dans son organisation (clé de cache = adresse `trim` + `lower`, comme
  * `verifyDeliverability`). Ordre : d'abord les contacts inscrits (active, paused ou paused_absence), puis les
  * plus anciens.
@@ -58,6 +59,10 @@ export const SQL_CONTACTS_A_VERIFIER = `
      and c.email_status = 'unknown'
      and not (c.organization_id = any($2::uuid[]))
      and not (c.id = any($3::uuid[]))
+     and exists (
+           select 1 from credentials cr
+            where cr.organization_id = c.organization_id
+              and cr.provider_id = 'reoon')
      and not exists (
            select 1 from provider_cache pc
             where pc.organization_id = c.organization_id
@@ -114,6 +119,8 @@ function bilanVide(): BilanVerifications {
 }
 
 function journaliserBilan(bilan: BilanVerifications): void {
+  // Passage à vide (rien à vérifier) : pas de ligne toutes les cinq minutes dans les journaux.
+  if (bilan.verifies === 0 && bilan.sautes === 0 && bilan.erreurs === 0 && bilan.ignore === null) return;
   const ecrits = Object.entries(bilan.ecrits).map(([verdict, n]) => `${verdict}=${n}`).join(',') || 'aucun';
   console.log(
     `[verif-balayage] vérifiés=${bilan.verifies} écrits=${ecrits} inconnus=${bilan.inconnus} sautés=${bilan.sautes} erreurs=${bilan.erreurs}`
