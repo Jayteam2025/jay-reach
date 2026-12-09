@@ -1463,7 +1463,14 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
            last_name = coalesce(last_name, $4),
            job_title = coalesce(job_title, $5),
            account_id = coalesce(account_id, $6),
-           source_list_id = coalesce(source_list_id, $7)${avecEmail ? ',\n           email = coalesce(email, $8)' : ''}
+           source_list_id = coalesce(source_list_id, $7)${
+             avecEmail
+               ? `,
+           email = coalesce(email, $8),
+           email_status = case when email_status = 'unknown' and (email is null or lower(email) = lower($8))
+             then 'valid'::email_status else email_status end`
+               : ''
+           }
          where organization_id = $1 and linkedin_url = $2
          returning id`,
         avecEmail ? [...champs, email] : champs,
