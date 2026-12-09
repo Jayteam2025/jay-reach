@@ -47,6 +47,7 @@ const FICHE: Fiche = {
     linkedinUrl: null,
     email: 'k.benali@woodpecker-studio.example',
     emailStatut: 'valid',
+    verificationEnCours: false,
     telephone: null,
   },
   statut: 'a_repondu',

@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition, type ClipboardEvent } from 'react';
 import Link from 'next/link';
+import { texteVerificationEnCours } from '../contact/verification-adresses-texte';
 import { useRouter } from 'next/navigation';
 import { useFormatter, useTranslations } from 'next-intl';
 import { parseCsv, type ParsedRows } from '@jay-reach/core/import/parse.js';
@@ -37,6 +38,8 @@ export interface TiroirAjoutPersonnesProps {
   reserve: number;
   /** Lien de fermeture : la page sans `?ajout=`. */
   fermerHref: string;
+  /** Réglage de vérification des adresses de l'organisation (lu côté serveur par la page). */
+  verification: { active: boolean; cleReoon: boolean };
 }
 
 type Apercu = Extract<ResultatApercuAjout, { ok: true }>;
@@ -50,8 +53,9 @@ const FORMULAIRE_VIDE: Formulaire = { prenom: '', nom: '', entreprise: '', titre
  * puis aperçu classé par le serveur, puis ajout. Rien n'est écrit avant le bouton d'ajout ; le serveur refait le
  * classement et ne croit pas la case « Ajouter quand même » sur parole.
  */
-export function TiroirAjoutPersonnes({ campagneId, ongletInitial, lecturesRestantes, reserve, fermerHref }: TiroirAjoutPersonnesProps) {
+export function TiroirAjoutPersonnes({ campagneId, ongletInitial, lecturesRestantes, reserve, fermerHref, verification }: TiroirAjoutPersonnesProps) {
   const t = useTranslations('ajoutManuel');
+  const tVerif = useTranslations('verificationAdresses');
   const tChamps = useTranslations('campagne.sources.drawer.csvFields');
   const format = useFormatter();
   const router = useRouter();
@@ -67,7 +71,10 @@ export function TiroirAjoutPersonnes({ campagneId, ongletInitial, lecturesRestan
   const [apercu, setApercu] = useState<{ leads: LeadSaisi[]; resultat: Apercu } | null>(null);
   const [forcer, setForcer] = useState<Set<string>>(new Set());
   const [erreur, setErreur] = useState<string | null>(null);
+  const [faireVerifier, setFaireVerifier] = useState(verification.active && verification.cleReoon);
   const [erreursLeads, setErreursLeads] = useState<string[]>([]);
+  // Échec partiel : les leads enregistrés ont pu partir en vérification, on le dit tant que le tiroir reste ouvert.
+  const [verificationPartielle, setVerificationPartielle] = useState<string | null>(null);
 
   const toutesLignes = nouvelle.profil.trim() !== '' ? [...lignes, nouvelle] : lignes;
   const fautes = toutesLignes.map((l) => fauteProfil(l.profil));
@@ -112,6 +119,7 @@ export function TiroirAjoutPersonnes({ campagneId, ongletInitial, lecturesRestan
       }
       setForcer(new Set());
       setErreursLeads([]);
+      setVerificationPartielle(null);
       setApercu({ leads, resultat: res });
     });
   }
@@ -120,7 +128,7 @@ export function TiroirAjoutPersonnes({ campagneId, ongletInitial, lecturesRestan
     if (!apercu) return;
     setErreur(null);
     startTransition(async () => {
-      const res = await actionAjouterPersonnes(campagneId, apercu.leads, [...forcer]);
+      const res = await actionAjouterPersonnes(campagneId, apercu.leads, [...forcer], faireVerifier);
       if (!res.ok) {
         setErreur(message(res));
         return;
@@ -129,10 +137,13 @@ export function TiroirAjoutPersonnes({ campagneId, ongletInitial, lecturesRestan
         // Le reste du lot est enregistré : on le dit, et on garde le tiroir ouvert sur les personnes en échec.
         // `actionAjouterPersonnes` revalide déjà la page : le bloc « Ajouts en cours » se met à jour sans refresh.
         setErreursLeads(res.erreurs.map((e) => e.cle));
+        setVerificationPartielle(texteVerificationEnCours(tVerif, res.adressesEnVerification, res.delaiVerificationJours));
         return;
       }
       const sep = fermerHref.includes('?') ? '&' : '?';
-      router.push(`${fermerHref}${sep}ajoutes=${res.inscrits}&attente=${res.enAttente}`, { scroll: false });
+      // Le délai de vérification se lit sur la page, avec le compte des inscrits : il part dans l'adresse.
+      const verif = (res.adressesEnVerification ?? 0) > 0 ? `&verif=${res.adressesEnVerification}${res.delaiVerificationJours != null ? `&delai=${res.delaiVerificationJours}` : ''}` : '';
+      router.push(`${fermerHref}${sep}ajoutes=${res.inscrits}&attente=${res.enAttente}${verif}`, { scroll: false });
     });
   }
 
@@ -573,6 +584,24 @@ export function TiroirAjoutPersonnes({ campagneId, ongletInitial, lecturesRestan
             <div className="jr-bandeau erreur" role="alert">
               {t('apercu.erreurs', { n: erreursLeads.length })}
             </div>
+          )}
+
+          {verificationPartielle && (
+            <div className="jr-notification bon" role="status">
+              {verificationPartielle}
+            </div>
+          )}
+
+          <CaseACocher coche={faireVerifier} onChange={setFaireVerifier} disabled={!verification.cleReoon}>
+            {tVerif('case')}
+          </CaseACocher>
+          {!verification.cleReoon && (
+          <small className="jr-secondaire">
+            {tVerif('aideSansCle')}{' '}
+            <Link href="/settings/providers" className="jr-lien">
+              {tVerif('lienFournisseurs')}
+            </Link>
+          </small>
           )}
         </div>
       )}

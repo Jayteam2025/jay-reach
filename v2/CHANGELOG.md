@@ -27,6 +27,16 @@ Versionnement sémantique.
   À traiter ; marquer un fil intéressé pose un drapeau qui le garde visible sous Intéressés sans l'y enfermer.
 
 ### Ajouté
+- **Jay Reach peut vérifier lui-même les adresses saisies ou importées, au lieu de leur faire confiance d'office.** Un
+  interrupteur dans Réglages › Fournisseurs (« Jay Reach vérifie les adresses que j'ajoute ou j'importe »), éteint par défaut,
+  pré-coche une case « Faire vérifier ces adresses par Jay Reach » à l'import CSV et à l'ajout manuel ; la case l'emporte pour
+  cet import. Cochée, l'adresse entre en `unknown` au lieu de `valid` et le balayage Reoon existant la vérifie (aucun appel
+  pendant l'import). Le contact inscrit ne reçoit rien avant le verdict : son inscription attend en pause (« Adresse en cours
+  de vérification ») et repart seule si l'adresse sort `valid` ; `risky` ou `invalid`, elle reste en pause. Exception
+  acceptée : sur un domaine dont le motif d'adresse est jugé fort, le premier e-mail peut partir avant le verdict. Sans clé
+  Reoon, la vérification ne peut pas être demandée. Chaque vérification consomme un crédit Reoon, dans la limite du plafond
+  quotidien de l'organisation (20 par défaut) : l'import annonce le nombre d'adresses en vérification et le délai estimé.
+  Éteint, tout se passe exactement comme avant ; les adresses déjà passées en `valid` ne sont pas revérifiées.
 - **Passage à blanc des accroches : `--corps` et jetons relevés.** `jay-reach accroche essai --campagne <uuid> --corps "<texte avec {{accroche_ia}}>"` essaie un corps fourni à la place de celui de l'étape de référence (rien n'est enregistré), pour mesurer un message où l'accroche remplace la phrase d'ouverture. Chaque ligne par lead et le bilan donnent les jetons consommés et le modèle utilisé, sans coût en argent.
 - **Jay Reach est en français seul : en et nl se replient sur fr** (fusion profonde des catalogues dans `apps/web/lib/messages-repli.ts`) ; le test de parité n'exige plus que en/nl couvrent fr, il garde « aucune clé hors fr » et les variables ICU identiques.
 - **Une accroche écrite par l'IA, dans le ton de l'opérateur, pour chaque personne : la variable `{{accroche_ia}}`.** L'opérateur la
@@ -118,6 +128,10 @@ Versionnement sémantique.
   déjà appliquée : elle échoue si la RLS reste inactive ou si un des deux rôles garde un droit.
 
 ### Corrigé
+- **Une inscription bloquée par le contrôle de délivrabilité à la dernière étape de sa séquence reste en pause au lieu d'être
+  close.** Elle finissait `completed` sans rien envoyer, invisible et jamais reprise ; c'était le cas de toute campagne à une
+  seule étape e-mail. Une inscription en pause parce que son adresse n'était pas encore vérifiée repart désormais seule quand
+  l'adresse devient `valid`. Le balayage de vérification ignore aussi une ligne Reoon sans clé (`unconfigured`).
 - **Les adresses saisies à l'ajout manuel ou importées en CSV ne sont plus bloquées par le contrôle de délivrabilité.** Fournies par
   l'utilisateur, qui les vérifie avant, elles entrent désormais en `valid` au lieu de `unknown`. Un contact déjà connu passe de
   `unknown` à `valid` ; un verdict de vérification déjà posé (`valid`, `risky`, `invalid`...) n'est jamais écrasé. Vaut aussi

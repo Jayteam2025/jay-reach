@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { getTranslations } from 'next-intl/server';
 import {
   configFormulaireDepuisStockee,
+  lireVerificationAdresses,
   listerListesOrganisation,
   listerPersonasCampagne,
   listerSourcesCampagne,
@@ -127,7 +128,8 @@ export default async function CampagneSourcesPage({
       />
     );
   } else if (brutAjouter === 'csv') {
-    tiroir = <TiroirSourceCsv campagneId={id} />;
+    const verification = await lireVerificationAdresses(ctx);
+    tiroir = <TiroirSourceCsv campagneId={id} verification={{ active: verification.active, cleReoon: verification.cleReoon }} />;
   } else if (brutAjouter === 'list') {
     tiroir = <TiroirSourceListe campagneId={id} listes={listes} />;
   } else if (brutAjouter === 'directory') {

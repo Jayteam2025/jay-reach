@@ -7,7 +7,10 @@ vi.mock('./email-verification.js', () => ({
   verifyDeliverability: vi.fn(),
 }));
 
+vi.mock('./handlers/sequence.js', () => ({ reprendreInscriptionsVerifiees: vi.fn() }));
+
 import { resolveProviderCredentials } from './credentials.js';
+import { reprendreInscriptionsVerifiees } from './handlers/sequence.js';
 import { verifyDeliverability, type VerificationResult } from './email-verification.js';
 import {
   balayerVerificationsEmail,
@@ -24,6 +27,7 @@ interface Requete { sql: string; params: unknown[]; connexion: 'pool' }
 
 const creds = vi.mocked(resolveProviderCredentials);
 const verif = vi.mocked(verifyDeliverability);
+const reprise = vi.mocked(reprendreInscriptionsVerifiees);
 
 function resultat(status: VerificationResult['status'], source: VerificationResult['source'] = 'reoon'): VerificationResult {
   return { status, confidence: 0.5, source };
@@ -72,6 +76,7 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   creds.mockResolvedValue({ api_key: 'cle-reoon' });
+  reprise.mockResolvedValue(0);
 });
 
 describe('balayerVerificationsEmail', () => {
@@ -153,5 +158,52 @@ describe('balayerVerificationsEmail', () => {
     expect((await premier).ecrits).toEqual({ valid: 1 });
     verif.mockResolvedValue(resultat('valid'));
     expect((await balayerVerificationsEmail(montage().pool, 'k')).ignore).toBeNull();
+  });
+
+  it("sélectionne seulement une clé Reoon configurée, pas une ligne de config seule (status = 'configured')", () => {
+    expect(SQL_CONTACTS_A_VERIFIER).toMatch(/cr\.provider_id = 'reoon'\s+and cr\.status = 'configured'/);
+  });
+
+  it("un passage qui écrit un valid appelle la reprise une fois et range le nombre repris dans le bilan", async () => {
+    const m = montage({ lignes: [ligne(1), ligne(2)] });
+    verif.mockResolvedValue(resultat('valid'));
+    reprise.mockResolvedValue(2);
+    const bilan = await balayerVerificationsEmail(m.pool, 'k');
+    expect(reprise).toHaveBeenCalledTimes(1);
+    expect(reprise).toHaveBeenCalledWith(m.pool);
+    expect(bilan.reprises).toBe(2);
+  });
+
+  it("un passage sans valid (risky seulement) appelle quand même la reprise : un valid posé ailleurs doit être repris", async () => {
+    const m = montage({ lignes: [ligne(1)] });
+    verif.mockResolvedValue(resultat('risky'));
+    await balayerVerificationsEmail(m.pool, 'k');
+    expect(reprise).toHaveBeenCalledTimes(1);
+  });
+
+  it("un passage sans rien à vérifier appelle la reprise", async () => {
+    await balayerVerificationsEmail(montage().pool, 'k');
+    expect(reprise).toHaveBeenCalledTimes(1);
+  });
+
+  it("un passage qui lève appelle quand même la reprise, dans son propre try/catch", async () => {
+    const m = montage();
+    reprise.mockResolvedValue(3);
+    const options = { get limite(): number { throw new Error('passage casse'); } };
+    const bilan = await balayerVerificationsEmail(m.pool, 'k', options);
+    expect(reprise).toHaveBeenCalledTimes(1);
+    expect(bilan.reprises).toBe(3);
+    expect(bilan.erreurs).toBe(1);
+  });
+
+  it("une reprise qui lève ne fait pas échouer le bilan, sans adresse dans le journal", async () => {
+    const m = montage({ lignes: [ligne(1)] });
+    verif.mockResolvedValue(resultat('valid'));
+    reprise.mockRejectedValue(new Error('p1@exemple.fr'));
+    const bilan = await balayerVerificationsEmail(m.pool, 'k');
+    expect(bilan.ecrits).toEqual({ valid: 1 });
+    expect(bilan.reprises).toBe(0);
+    expect(bilan.erreurs).toBe(1);
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('exemple.fr');
   });
 });

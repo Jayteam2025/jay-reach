@@ -5,6 +5,7 @@ import type { Contexte } from './contexte.js';
 import { ErreurEntree, ErreurIntrouvable } from './contexte.js';
 import {
   CASE_STATUT_DERIVE,
+  sqlAdresseEnVerification,
   ORDRE_STATUTS,
   archiver,
   creerCampagne,
@@ -212,9 +213,34 @@ describe('ORDRE_STATUTS', () => {
       'termine',
       'en_pause',
       'en_sequence',
+      'en_verification',
       'sans_email',
       'a_contacter',
     ]);
+  });
+});
+
+describe('CASE_STATUT_DERIVE : adresse en attente de vérification', () => {
+  it('se lit `en_verification` (prédicat du balayage) avant `sans_email`', () => {
+    const i = CASE_STATUT_DERIVE.indexOf(`when ${sqlAdresseEnVerification('c')} then 'en_verification'`);
+    expect(i).toBeGreaterThan(-1);
+    expect(i).toBeLessThan(CASE_STATUT_DERIVE.indexOf("then 'sans_email'"));
+  });
+});
+
+describe('sqlAdresseEnVerification : même condition que la sélection du balayage', () => {
+  it('reprend la clé Reoon configurée et l\u2019absence de cache, par organisation', () => {
+    const sql = sqlAdresseEnVerification('c').replace(/\s+/g, ' ');
+    expect(sql).toContain("c.email_status = 'unknown'");
+    expect(sql).toContain("cr.organization_id = c.organization_id and cr.provider_id = 'reoon' and cr.status = 'configured'");
+    expect(sql).toContain(
+      "pc.organization_id = c.organization_id and pc.cache_type = 'reoon_verify' and pc.cache_key = lower(btrim(c.email)) and pc.expires_at > now()",
+    );
+  });
+
+  it('suit l\u2019alias demandé', () => {
+    expect(sqlAdresseEnVerification('x')).toContain('x.email_status');
+    expect(sqlAdresseEnVerification('x')).not.toContain('c.email');
   });
 });
 
