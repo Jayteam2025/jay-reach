@@ -63,6 +63,8 @@ const HASHES = new Map([
   ['89c8a88face3bead9b356eddb90bde6c02cd0a19361bd554a842177409db2f29', 'nom'],
   ['119802b51df9434ce77354870d2b359afd4ecd72a19a7ce1dd5fd5d460cb72e8', 'nom'],
   ['deca3d8ad6e4b10dbe2d180957baf79a7372123ef4a0ca3a15f5f7babe52a9e7', 'nom'],
+  // identifiant de profil LinkedIn réel (nom et prénom attachés)
+  ['5b096e6134cae73c4aa9370396c8064a62e70260d7c3878761e3c929141bd6e0', 'nom'],
 ]);
 
 // Chemins où le nom d'auteur / éditeur est légitime (licence, CLA, ADR, journal).

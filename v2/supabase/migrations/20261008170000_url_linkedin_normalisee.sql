@@ -8,7 +8,7 @@
 -- exclue et le message partait. C'est la promesse la plus forte de l'outil.
 --
 -- Les deux graphies coexistent déjà dans nos données : une ligne de file du 28/08 porte
--- `.../in/alexandredeclercq/`, le contact d'aujourd'hui `.../in/alexandredeclercq`.
+-- `.../in/camillemartin/`, le contact d'aujourd'hui `.../in/camillemartin`.
 --
 -- Cette fonction est la MÊME règle que `normalizeLinkedin`
 -- (`packages/core/src/import/pipeline.ts`), qui dédoublonne les imports : une seule
