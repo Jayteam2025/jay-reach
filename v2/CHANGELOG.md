@@ -118,6 +118,18 @@ Versionnement sémantique.
   déjà appliquée : elle échoue si la RLS reste inactive ou si un des deux rôles garde un droit.
 
 ### Corrigé
+- **Les adresses des contacts ajoutés à la main ou importés en CSV sont maintenant vérifiées, et le blocage dit enfin pourquoi.**
+  La vérification Reoon n'avait lieu qu'à l'enrichissement FullEnrich : ces contacts restaient en `email_status = 'unknown'` pour
+  toujours, et le gate de délivrabilité les bloquait avec le motif trompeur `fullenrich_risky_no_pattern`, même inscrits dans
+  une campagne (126 en production). Un balayage du worker vérifie désormais, toutes les 5 minutes, au plus 20 adresses restées
+  `unknown` sans résultat en cache, les contacts inscrits d'abord, avec la clé et le plafond Reoon de leur organisation ; il
+  n'écrit rien tant que le verdict reste `unknown`, et ne remplace jamais un statut écrit entre-temps. Pas de verrou entre
+  workers : il immobiliserait une des quatre connexions du worker pendant tout un passage (jusqu'à 20 appels Reoon de 35 s),
+  pour éviter au pire un crédit en double lors d'un chevauchement au déploiement. Un index partiel
+  (`contacts_email_a_verifier_idx`) sert la sélection, pour ne pas parcourir toute la table à chaque passage. Le gate rend
+  `email_non_verifie` pour une adresse `unknown`, et garde `fullenrich_risky_no_pattern` pour `risky`. Vérifié : typecheck
+  du worker et des providers propres, lint propre sur les fichiers touchés, tests unitaires du balayage et du gate, plan de
+  la sélection relu sur la base réelle.
 - **« Reporter » un envoi LinkedIn le décale vraiment (#196).** Le report décale aussi sa ligne dans la file LinkedIn, qui
   décide seule de l'heure de départ ; un envoi pas encore en file (en attente d'accord puis approuvé) y entre à l'heure
   reportée ; un envoi retenu depuis la veille est reporté d'un jour à partir de maintenant, plus à partir de son heure

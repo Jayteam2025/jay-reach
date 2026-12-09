@@ -26,6 +26,7 @@ import {
 } from './traitements.js';
 import { enqueueLinkedInTours } from './producer.js';
 import { balayerAccroches } from './handlers/accroche.js';
+import { balayerVerificationsEmail } from './verification-emails.js';
 import { enqueueFichesPostALire } from './handlers/fiche-post.js';
 import { enqueueReleveLinkedIn } from './handlers/releve-linkedin.js';
 import { enqueueAjoutManuelLinkedIn } from './handlers/ajout-manuel-linkedin.js';
@@ -54,6 +55,8 @@ const REQUESTED_RUN_POLL_MS = Number(process.env.REQUESTED_RUN_POLL_MS ?? 10_000
 const RELEVE_SALESBLINK_POLL_MS = 60_000;
 /** Balayage des accroches IA : création des lignes manquantes, enfilage, garde de temps, relâche. */
 const ACCROCHE_BALAYAGE_POLL_MS = 5 * 60_000;
+/** Balayage de vérification Reoon des adresses restées `unknown` (ajouts manuels, imports). */
+const VERIFICATION_EMAILS_POLL_MS = 5 * 60_000;
 /** Alerte courriel d'une session LinkedIn bloquée : première alerte dans la minute, rappel toutes les 2 h (tenu par la fonction). */
 const ALERTE_SESSION_LINKEDIN_POLL_MS = 60_000;
 
@@ -212,6 +215,17 @@ async function main(): Promise<void> {
     balayageAccroches = setInterval(balayer, ACCROCHE_BALAYAGE_POLL_MS);
     balayageAccroches.unref();
   }
+  // Pas de file : le balayage ne lève jamais et son drapeau en mémoire empêche deux passages de se
+  // chevaucher dans le process. Pas de verrou entre workers (un seul en production, écriture gardée) :
+  // voir l'en-tête du module. Aucune file à ignorer ici, il ne dépend pas de pg-boss.
+  const verifierEmails = (): void => {
+    void balayerVerificationsEmail(pool, encryptionKey).catch(() => {
+      console.error('[verif-balayage] passage impossible (verification_emails_balayage)');
+    });
+  };
+  verifierEmails();
+  const verificationEmails = setInterval(verifierEmails, VERIFICATION_EMAILS_POLL_MS);
+  verificationEmails.unref();
   // Passage direct, sans file : la fonction ne lève jamais et son verrou consultatif évite le double envoi.
   const alerter = (): void => {
     void alerterSessionLinkedInBloquee(dependancesAlerteSessionReelles(pool, encryptionKey)).catch(() => {
@@ -365,6 +379,7 @@ async function main(): Promise<void> {
     clearInterval(releveGraph);
     clearInterval(alerteSession);
     if (balayageAccroches) clearInterval(balayageAccroches);
+    clearInterval(verificationEmails);
     clearInterval(purge);
     if (envoiLinkedIn) clearInterval(envoiLinkedIn);
     if (purgeConnexions) clearInterval(purgeConnexions);
