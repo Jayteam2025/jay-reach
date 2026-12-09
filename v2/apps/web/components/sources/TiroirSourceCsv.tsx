@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -178,7 +179,14 @@ export function TiroirSourceCsv({ campagneId, verification }: TiroirSourceCsvPro
         <CaseACocher coche={verifier} onChange={setVerifier} disabled={!verification.cleReoon}>
           {tVerif('case')}
         </CaseACocher>
-        {!verification.cleReoon && <small className="jr-secondaire">{tVerif('aideSansCle')}</small>}
+        {!verification.cleReoon && (
+        <small className="jr-secondaire">
+          {tVerif('aideSansCle')}{' '}
+          <Link href="/settings/providers" className="jr-lien">
+            {tVerif('lienFournisseurs')}
+          </Link>
+        </small>
+        )}
         {verificationEnCours && (
           <div className="jr-notification bon" role="status">
             {verificationEnCours}

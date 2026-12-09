@@ -86,7 +86,7 @@ export function TiroirFiche({ fiche, campagneId, fuseau, fermerHref, enrichissem
       }
     >
       <SectionPourquoiLui pourquoi={fiche.pourquoi} score={fiche.score} accroche={fiche.accroche} fuseau={fuseau} />
-      <SectionOuEnEstOn sequence={fiche.sequence} campagneId={campagneId ?? null} fuseau={fuseau} emailStatut={fiche.contact.emailStatut} />
+      <SectionOuEnEstOn sequence={fiche.sequence} campagneId={campagneId ?? null} fuseau={fuseau} emailStatut={fiche.contact.emailStatut} verificationEnCours={fiche.contact.verificationEnCours} />
       <SectionEchanges echanges={fiche.echanges} filId={fiche.filId} contactNom={nom} fuseau={fuseau} />
       <SectionEntreprise taille={fiche.taille} fuseau={fuseau} />
       <SectionCoordonnees contact={fiche.contact} enrichissementEnPause={enrichissementEnPause} />

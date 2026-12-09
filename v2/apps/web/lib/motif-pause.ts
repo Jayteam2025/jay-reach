@@ -40,11 +40,13 @@ export function libelleMotifPause(
   fuseau: string,
   locale = 'fr-FR',
   emailStatus?: string | null,
+  verificationEnCours = false,
 ): LibelleMotifPause {
   if (motif === 'email_gate:email_non_verifie') {
-    // Adresse saisie ou importée, en attente du verdict Reoon : l'état de l'adresse dit où on en est.
+    // Adresse saisie ou importée : l'état de l'adresse dit où on en est. « En cours » seulement si le
+    // balayage Reoon va réellement la vérifier (`verificationEnCours`) ; sinon rien ne la vérifiera.
     if (emailStatus === undefined || emailStatus === null || emailStatus === 'unknown') {
-      return { texte: t('emailEnVerification'), title: null };
+      return { texte: t(verificationEnCours ? 'emailEnVerification' : 'emailNonVerifie'), title: null };
     }
     if (emailStatus === 'risky') return { texte: t('emailRisque'), title: null };
     if (emailStatus === 'invalid') return { texte: t('emailInvalide'), title: null };

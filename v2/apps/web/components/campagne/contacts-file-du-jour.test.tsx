@@ -55,6 +55,7 @@ function ligne(overrides: Partial<LigneTableContacts> = {}): LigneTableContacts 
     entreprise: 'Maison Verdier',
     email: null,
     emailStatut: null,
+    verificationEnCours: false,
     statut: 'sans_email',
     etape: null,
     etapeTexte: null,

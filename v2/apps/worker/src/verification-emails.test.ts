@@ -186,6 +186,16 @@ describe('balayerVerificationsEmail', () => {
     expect(reprise).toHaveBeenCalledTimes(1);
   });
 
+  it("un passage qui lève appelle quand même la reprise, dans son propre try/catch", async () => {
+    const m = montage();
+    reprise.mockResolvedValue(3);
+    const options = { get limite(): number { throw new Error('passage casse'); } };
+    const bilan = await balayerVerificationsEmail(m.pool, 'k', options);
+    expect(reprise).toHaveBeenCalledTimes(1);
+    expect(bilan.reprises).toBe(3);
+    expect(bilan.erreurs).toBe(1);
+  });
+
   it("une reprise qui lève ne fait pas échouer le bilan, sans adresse dans le journal", async () => {
     const m = montage({ lignes: [ligne(1)] });
     verif.mockResolvedValue(resultat('valid'));

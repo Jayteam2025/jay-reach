@@ -13,6 +13,7 @@ import {
   apercuAjoutManuel,
   ajouterManuellement,
   importerCsv,
+  listerContactsCampagne,
   inscrireAvecGarde,
   enqueueDiscoverForActiveSources,
   enqueueLinkedInTours,
@@ -612,6 +613,19 @@ async function statutsEntree() {
   check('8g. ajout manuel sans verification : neuve valid, connue unknown -> valid, risky inchange, resultat sans champ de verification',
     (await statutDe('neuve-n@exemple.test')) === 'valid' && (await statutDe('connu-n@exemple.test')) === 'valid'
       && (await statutDe('risque-n@exemple.test')) === 'risky' && !('adressesEnVerification' in rn), JSON.stringify(rn));
+
+  // (h) « en verification » affiche = ce que le balayage va reellement prendre (cle Reoon configuree, pas de verdict en cache).
+  const enCours = async (email) => {
+    const r = await listerContactsCampagne(op, { campagneId: c, filtre: 'tous' });
+    return r.lignes.find((l) => l.email?.toLowerCase() === email)?.verificationEnCours;
+  };
+  check('8h. cle Reoon configuree, aucun cache : adresse unknown en cours de verification', (await enCours('neuve-d@exemple.test')) === true);
+  await q(`insert into provider_cache (organization_id, cache_type, cache_key, data, expires_at) values ($1, 'reoon_verify', 'neuve-d@exemple.test', '{}'::jsonb, now() + interval '10 days')`, [m.org]);
+  await q(`insert into provider_cache (organization_id, cache_type, cache_key, data, expires_at) values ($1, 'reoon_verify', 'connu-d@exemple.test', '{}'::jsonb, now() - interval '1 day')`, [m.org]);
+  check('8i. verdict Reoon en cache valide : plus « en verification » ; cache perime : toujours en verification',
+    (await enCours('neuve-d@exemple.test')) === false && (await enCours('connu-d@exemple.test')) === true);
+  await q(`update credentials set status = 'unconfigured' where organization_id = $1 and provider_id = 'reoon'`, [m.org]);
+  check('8j. sans cle Reoon configuree : jamais « en verification »', (await enCours('connu-d@exemple.test')) === false);
 }
 
 await jouer(concurrence, lanceurs, boutons, apercu, enregistrement, csv, demandes, statutsEntree);

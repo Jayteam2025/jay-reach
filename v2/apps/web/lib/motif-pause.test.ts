@@ -19,9 +19,6 @@ function fauxT() {
 describe('libelleMotifPause', () => {
   it('email_gate:email_non_verifie selon le statut de l\u2019adresse', () => {
     const cas: Array<[string | null | undefined, string]> = [
-      ['unknown', 'emailEnVerification'],
-      [undefined, 'emailEnVerification'],
-      [null, 'emailEnVerification'],
       ['risky', 'emailRisque'],
       ['invalid', 'emailInvalide'],
       ['valid', 'emailGate'],
@@ -30,6 +27,17 @@ describe('libelleMotifPause', () => {
       const t = fauxT();
       const r = libelleMotifPause('email_gate:email_non_verifie', null, t, 'Europe/Paris', 'fr-FR', statut);
       expect(r).toEqual({ texte: cle, title: null });
+    }
+  });
+
+  it('adresse unknown : « en cours de vérification » seulement si le balayage la prendra', () => {
+    for (const statut of ['unknown', undefined, null] as const) {
+      const enCours = libelleMotifPause('email_gate:email_non_verifie', null, fauxT(), 'Europe/Paris', 'fr-FR', statut, true);
+      expect(enCours).toEqual({ texte: 'emailEnVerification', title: null });
+      const pas = libelleMotifPause('email_gate:email_non_verifie', null, fauxT(), 'Europe/Paris', 'fr-FR', statut, false);
+      expect(pas).toEqual({ texte: 'emailNonVerifie', title: null });
+      const defaut = libelleMotifPause('email_gate:email_non_verifie', null, fauxT(), 'Europe/Paris', 'fr-FR', statut);
+      expect(defaut).toEqual({ texte: 'emailNonVerifie', title: null });
     }
   });
 
@@ -222,7 +230,7 @@ describe('tout refus que le worker peut produire a sa phrase, dans les trois lan
 
   // Les trois clés d'attente de vérification d'adresse sont posées en français seulement (interface en
   // français, comme #222) : en/nl ne doivent pas avoir de clé orpheline, et doivent tout le reste.
-  const FR_SEULEMENT = ['emailEnVerification', 'emailRisque', 'emailInvalide'];
+  const FR_SEULEMENT = ['emailEnVerification', 'emailNonVerifie', 'emailRisque', 'emailInvalide'];
 
   it('les trois langues portent les mêmes clés, aux clés françaises seules près', () => {
     const [fr, ...autres] = blocs;

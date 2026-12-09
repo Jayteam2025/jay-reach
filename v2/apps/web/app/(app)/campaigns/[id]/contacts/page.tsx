@@ -124,7 +124,7 @@ export default async function CampagneContactsPage({
     ),
     motifPauseAffiche:
       ligne.statut === 'en_pause' && ligne.motifPause
-        ? libelleMotifPause(ligne.motifPause, ligne.repriseLe, (cle, valeurs) => tMotifs(cle, valeurs), fuseau, 'fr-FR', ligne.emailStatut)
+        ? libelleMotifPause(ligne.motifPause, ligne.repriseLe, (cle, valeurs) => tMotifs(cle, valeurs), fuseau, 'fr-FR', ligne.emailStatut, ligne.verificationEnCours)
         : null,
     prochainMessageAffiche: libelleProchainMessage(ligne.prochainMessageLe, (cle, valeurs) => t(`contacts.${cle}`, valeurs), fuseau),
   }));

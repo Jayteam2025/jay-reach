@@ -23,6 +23,7 @@ import { comparerInstantsDesc } from '../temps.js';
 import { lireAttentesAcceptation, type AttenteAcceptation } from '../linkedin/file.js';
 import {
   CASE_STATUT_DERIVE,
+  sqlAdresseEnVerification,
   etapeAffichee,
   FROM_POPULATION_CAMPAGNE,
   marqueBoite,
@@ -65,6 +66,8 @@ export interface FicheContact {
   readonly linkedinUrl: string | null;
   readonly email: string | null;
   readonly emailStatut: EmailStatut;
+  /** `sqlAdresseEnVerification` : le balayage Reoon va réellement vérifier cette adresse. */
+  readonly verificationEnCours: boolean;
   /**
    * Aucune colonne de téléphone n'existe encore dans le schéma (`contacts`,
    * vérifié dans `supabase/migrations`) — toujours `null` pour l'instant. La
@@ -229,6 +232,7 @@ interface LigneContactBrut {
   job_title: string | null;
   email: string | null;
   email_status: EmailStatut;
+  verification_en_cours?: boolean | null;
   linkedin_url: string | null;
   photo_url: string | null;
   account_id: string | null;
@@ -349,7 +353,7 @@ export function tailleDeFiche(ligne: LigneContactBrut): FicheTaille | null {
 /** Statut minimal, sans inscription ni signal qualifié pour une campagne : population insuffisante pour `CASE_STATUT_DERIVE`. */
 function statutMinimal(ligne: LigneContactBrut): StatutContactCampagne {
   if (ligne.status === 'do_not_contact') return 'ne_plus_contacter';
-  if (ligne.email && ligne.email_status === 'unknown') return 'en_verification';
+  if (ligne.verification_en_cours === true) return 'en_verification';
   if (!ligne.email || ligne.email_status !== 'valid') return 'sans_email';
   return 'a_contacter';
 }
@@ -360,6 +364,7 @@ export async function lireFiche(ctx: Contexte, entree: unknown): Promise<Fiche> 
 
   const contactRes = await ctx.ex.query<LigneContactBrut>(
     `select c.id, c.first_name, c.last_name, c.job_title, c.email, c.email_status,
+            ${sqlAdresseEnVerification('c')} as verification_en_cours,
             c.linkedin_url, c.photo_url, c.account_id, c.source_signal_id, c.status,
             ac.name as entreprise, ac.city as ville,
             ac.linkedin_url as compte_linkedin_url, ac.taille_statut as compte_taille_statut,
@@ -603,6 +608,7 @@ export async function lireFiche(ctx: Contexte, entree: unknown): Promise<Fiche> 
       linkedinUrl: ligne.linkedin_url,
       email: ligne.email,
       emailStatut: ligne.email_status,
+      verificationEnCours: ligne.verification_en_cours === true,
       telephone: null,
     },
     statut,
@@ -970,7 +976,7 @@ with lignes as (
      select
        s.id as signal_id,
        c.id as contact_id,
-       c.first_name, c.last_name, c.job_title, c.email, c.email_status, c.linkedin_url,
+       c.first_name, c.last_name, c.job_title, c.email, c.email_status, ${sqlAdresseEnVerification('c')} as verification_en_cours, c.linkedin_url,
        coalesce(ac.name, s.company_hint) as entreprise,
        ac.taille_tranche_min as taille_min,
        ac.taille_tranche_max as taille_max,
@@ -1023,6 +1029,7 @@ interface LigneContactGlobalBrut {
   job_title: string | null;
   email: string | null;
   email_status?: string | null;
+  verification_en_cours?: boolean | null;
   linkedin_url: string | null;
   entreprise: string | null;
   taille_min: number | null;
@@ -1085,6 +1092,7 @@ async function collecterContactsGlobaux(
       trancheTaille: typeof r.taille_min === 'number' ? { min: r.taille_min, max: r.taille_max ?? null } : null,
       email: r.email,
       emailStatut: r.email_status ?? null,
+      verificationEnCours: r.verification_en_cours === true,
       linkedinUrl: r.linkedin_url ?? null,
       statut: r.statut,
       etape: etapeAffichee(r.current_step, r.total_etapes ?? 0),

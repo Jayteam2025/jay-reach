@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition, type ClipboardEvent } from 'react';
 import Link from 'next/link';
+import { texteVerificationEnCours } from '../contact/verification-adresses-texte';
 import { useRouter } from 'next/navigation';
 import { useFormatter, useTranslations } from 'next-intl';
 import { parseCsv, type ParsedRows } from '@jay-reach/core/import/parse.js';
@@ -72,6 +73,8 @@ export function TiroirAjoutPersonnes({ campagneId, ongletInitial, lecturesRestan
   const [erreur, setErreur] = useState<string | null>(null);
   const [faireVerifier, setFaireVerifier] = useState(verification.active && verification.cleReoon);
   const [erreursLeads, setErreursLeads] = useState<string[]>([]);
+  // Échec partiel : les leads enregistrés ont pu partir en vérification, on le dit tant que le tiroir reste ouvert.
+  const [verificationPartielle, setVerificationPartielle] = useState<string | null>(null);
 
   const toutesLignes = nouvelle.profil.trim() !== '' ? [...lignes, nouvelle] : lignes;
   const fautes = toutesLignes.map((l) => fauteProfil(l.profil));
@@ -116,6 +119,7 @@ export function TiroirAjoutPersonnes({ campagneId, ongletInitial, lecturesRestan
       }
       setForcer(new Set());
       setErreursLeads([]);
+      setVerificationPartielle(null);
       setApercu({ leads, resultat: res });
     });
   }
@@ -133,6 +137,7 @@ export function TiroirAjoutPersonnes({ campagneId, ongletInitial, lecturesRestan
         // Le reste du lot est enregistré : on le dit, et on garde le tiroir ouvert sur les personnes en échec.
         // `actionAjouterPersonnes` revalide déjà la page : le bloc « Ajouts en cours » se met à jour sans refresh.
         setErreursLeads(res.erreurs.map((e) => e.cle));
+        setVerificationPartielle(texteVerificationEnCours(tVerif, res.adressesEnVerification, res.delaiVerificationJours));
         return;
       }
       const sep = fermerHref.includes('?') ? '&' : '?';
@@ -581,10 +586,23 @@ export function TiroirAjoutPersonnes({ campagneId, ongletInitial, lecturesRestan
             </div>
           )}
 
+          {verificationPartielle && (
+            <div className="jr-notification bon" role="status">
+              {verificationPartielle}
+            </div>
+          )}
+
           <CaseACocher coche={faireVerifier} onChange={setFaireVerifier} disabled={!verification.cleReoon}>
             {tVerif('case')}
           </CaseACocher>
-          {!verification.cleReoon && <small className="jr-secondaire">{tVerif('aideSansCle')}</small>}
+          {!verification.cleReoon && (
+          <small className="jr-secondaire">
+            {tVerif('aideSansCle')}{' '}
+            <Link href="/settings/providers" className="jr-lien">
+              {tVerif('lienFournisseurs')}
+            </Link>
+          </small>
+          )}
         </div>
       )}
 

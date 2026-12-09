@@ -221,7 +221,7 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
       etapeTexte: texteEtape(ligne.etape, ligne.statut, libellesStatut[ligne.statut], t),
       motifPauseAffiche:
         ligne.statut === 'en_pause' && ligne.motifPause
-          ? libelleMotifPause(ligne.motifPause, ligne.repriseLe, (cle, valeurs) => tMotifs(cle, valeurs), fuseau, 'fr-FR', ligne.emailStatut)
+          ? libelleMotifPause(ligne.motifPause, ligne.repriseLe, (cle, valeurs) => tMotifs(cle, valeurs), fuseau, 'fr-FR', ligne.emailStatut, ligne.verificationEnCours)
           : null,
       prochainMessageAffiche: libelleProchainMessage(ligne.prochainMessageLe, (cle, valeurs) => t(cle, valeurs), fuseau),
     }));
