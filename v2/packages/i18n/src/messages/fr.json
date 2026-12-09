@@ -2490,5 +2490,13 @@
     "linkedinRefus": "LinkedIn a refusé cette action.",
     "linkedinSansMessage": "Cette étape n'a pas de message à envoyer. Ajoutez-en un dans la séquence.",
     "linkedinDejaEnAttente": "Une autre action LinkedIn est déjà en cours pour ce contact, dans une autre campagne. Reprenez cette inscription quand elle sera terminée."
+  },
+  "verificationAdresses": {
+    "libelle": "Jay Reach vérifie les adresses que j'ajoute ou j'importe",
+    "aide": "Chaque adresse vérifiée consomme un crédit Reoon. Plafond actuel : {plafond} vérifications par jour.",
+    "aideSansCle": "Ajoutez une clé Reoon pour activer la vérification.",
+    "case": "Faire vérifier ces adresses par Jay Reach",
+    "enCours": "{n, plural, one {# adresse en cours de vérification.} other {# adresses en cours de vérification.}}",
+    "enCoursAvecDelai": "{n, plural, one {# adresse en cours de vérification} other {# adresses en cours de vérification}}, environ {j, plural, one {# jour} other {# jours}} au plafond actuel."
   }
 }

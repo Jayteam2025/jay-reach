@@ -14,6 +14,8 @@ import {
 } from '@jay-reach/core';
 import { Bouton, Champ, CleValeur, Table, Tiroir } from '../ui';
 import { actionImporterCsvDansCampagne } from '../../app/actions/import';
+import { CaseACocher } from '../sources/CaseACocher';
+import { texteVerificationEnCours } from './verification-adresses-texte';
 
 export interface ImportContactsProps {
   /**
@@ -24,6 +26,8 @@ export interface ImportContactsProps {
    * n'est pas lancée.
    */
   campagnes: { id: string; nom: string; statut: CampagneListeResume['statut'] }[];
+  /** Réglage de vérification des adresses de l'organisation (lu côté serveur par la page). */
+  verification: { active: boolean; cleReoon: boolean };
 }
 
 /**
@@ -35,12 +39,15 @@ export interface ImportContactsProps {
  * 11, Sources d'une campagne) : la campagne cible est choisie ICI (un menu),
  * puisque cette page n'a pas de campagne de contexte.
  */
-export function ImportContacts({ campagnes }: ImportContactsProps) {
+export function ImportContacts({ campagnes, verification }: ImportContactsProps) {
   const t = useTranslations('contacts');
   const tChamps = useTranslations('campagne.sources');
+  const tVerif = useTranslations('verificationAdresses');
   const [pending, startTransition] = useTransition();
   const [ouvert, setOuvert] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [verifier, setVerifier] = useState(verification.active && verification.cleReoon);
+  const [verificationEnCours, setVerificationEnCours] = useState<string | null>(null);
 
   const [campagneId, setCampagneId] = useState(campagnes[0]?.id ?? '');
   const [nom, setNom] = useState('');
@@ -55,6 +62,7 @@ export function ImportContacts({ campagnes }: ImportContactsProps) {
   function fermer() {
     setOuvert(false);
     setErreur(null);
+    setVerificationEnCours(null);
   }
 
   async function choisirFichier(e: React.ChangeEvent<HTMLInputElement>) {
@@ -81,9 +89,12 @@ export function ImportContacts({ campagnes }: ImportContactsProps) {
     if (!parsed || !campagneId) return;
     setErreur(null);
     startTransition(async () => {
-      const res = await actionImporterCsvDansCampagne(campagneId, { nom, fileName, parsed, mapping });
+      const res = await actionImporterCsvDansCampagne(campagneId, { nom, fileName, parsed, mapping, verifierAdresses: verifier });
       if (res.ok) {
-        fermer();
+        const enCours = texteVerificationEnCours(tVerif, res.adressesEnVerification, res.delaiVerificationJours);
+        // Rien à annoncer : on referme comme avant. Sinon le tiroir reste ouvert le temps de lire le délai.
+        if (enCours === null) fermer();
+        else setVerificationEnCours(enCours);
       } else {
         setErreur(res.issues?.join(' ') ?? res.error);
       }
@@ -104,11 +115,11 @@ export function ImportContacts({ campagnes }: ImportContactsProps) {
             <>
               <span />
               <div className="jr-carte-h-actions">
-                <Bouton onClick={fermer}>{t('importDialog.cancel')}</Bouton>
+                <Bouton onClick={fermer}>{verificationEnCours ? t('importDialog.close') : t('importDialog.cancel')}</Bouton>
                 <Bouton
                   variante="principal"
                   onClick={importer}
-                  disabled={pending || !parsed || !campagneId || (rapport?.rowsUnique ?? 0) === 0}
+                  disabled={pending || verificationEnCours !== null || !parsed || !campagneId || (rapport?.rowsUnique ?? 0) === 0}
                 >
                   {t('importDialog.submit', { n: rapport?.rowsUnique ?? 0 })}
                 </Bouton>
@@ -181,6 +192,15 @@ export function ImportContacts({ campagnes }: ImportContactsProps) {
                   </div>
                 )}
               </>
+            )}
+            <CaseACocher coche={verifier} onChange={setVerifier} disabled={!verification.cleReoon}>
+              {tVerif('case')}
+            </CaseACocher>
+            {!verification.cleReoon && <small className="jr-secondaire">{tVerif('aideSansCle')}</small>}
+            {verificationEnCours && (
+              <div className="jr-notification bon" role="status">
+                {verificationEnCours}
+              </div>
             )}
             {erreur && (
               <div className="jr-notification erreur" role="alert">

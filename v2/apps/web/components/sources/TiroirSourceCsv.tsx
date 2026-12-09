@@ -14,9 +14,13 @@ import {
 } from '@jay-reach/core';
 import { Bouton, Champ, CleValeur, Table, Tiroir } from '../ui';
 import { actionImporterCsvDansCampagne } from '../../app/actions/import';
+import { texteVerificationEnCours } from '../contact/verification-adresses-texte';
+import { CaseACocher } from './CaseACocher';
 
 export interface TiroirSourceCsvProps {
   campagneId: string;
+  /** Réglage de vérification des adresses de l'organisation (lu côté serveur par la page). */
+  verification: { active: boolean; cleReoon: boolean };
 }
 
 /**
@@ -27,11 +31,14 @@ export interface TiroirSourceCsvProps {
  * juste pour prévisualiser. L'import lui-même (`importerCsv`) rejoue le même
  * calcul côté serveur avant d'écrire.
  */
-export function TiroirSourceCsv({ campagneId }: TiroirSourceCsvProps) {
+export function TiroirSourceCsv({ campagneId, verification }: TiroirSourceCsvProps) {
   const t = useTranslations('campagne.sources');
+  const tVerif = useTranslations('verificationAdresses');
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [erreur, setErreur] = useState<string | null>(null);
+  const [verifier, setVerifier] = useState(verification.active && verification.cleReoon);
+  const [verificationEnCours, setVerificationEnCours] = useState<string | null>(null);
 
   const [nom, setNom] = useState('');
   const [fileName, setFileName] = useState<string | null>(null);
@@ -76,9 +83,13 @@ export function TiroirSourceCsv({ campagneId }: TiroirSourceCsvProps) {
         fileName,
         parsed,
         mapping,
+        verifierAdresses: verifier,
       });
       if (res.ok) {
-        fermer();
+        const enCours = texteVerificationEnCours(tVerif, res.adressesEnVerification, res.delaiVerificationJours);
+        // Rien à annoncer : on referme comme avant. Sinon le tiroir reste ouvert le temps de lire le délai.
+        if (enCours === null) fermer();
+        else setVerificationEnCours(enCours);
       } else {
         setErreur(res.issues?.join(' ') ?? res.error);
       }
@@ -96,11 +107,11 @@ export function TiroirSourceCsv({ campagneId }: TiroirSourceCsvProps) {
         <>
           <span />
           <div className="jr-carte-h-actions">
-            <Bouton onClick={fermer}>{t('drawer.cancel')}</Bouton>
+            <Bouton onClick={fermer}>{verificationEnCours ? t('drawer.close') : t('drawer.cancel')}</Bouton>
             <Bouton
               variante="principal"
               onClick={importer}
-              disabled={pending || !parsed || (rapport?.rowsUnique ?? 0) === 0}
+              disabled={pending || verificationEnCours !== null || !parsed || (rapport?.rowsUnique ?? 0) === 0}
             >
               {t('drawer.csvImport', { n: rapport?.rowsUnique ?? 0 })}
             </Bouton>
@@ -163,6 +174,15 @@ export function TiroirSourceCsv({ campagneId }: TiroirSourceCsvProps) {
               </div>
             )}
           </>
+        )}
+        <CaseACocher coche={verifier} onChange={setVerifier} disabled={!verification.cleReoon}>
+          {tVerif('case')}
+        </CaseACocher>
+        {!verification.cleReoon && <small className="jr-secondaire">{tVerif('aideSansCle')}</small>}
+        {verificationEnCours && (
+          <div className="jr-notification bon" role="status">
+            {verificationEnCours}
+          </div>
         )}
         {erreur && (
           <div className="jr-notification erreur" role="alert">

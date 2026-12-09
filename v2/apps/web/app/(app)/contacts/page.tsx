@@ -5,6 +5,7 @@ import {
   ErreurIntrouvable,
   lireFiche,
   lireReglages,
+  lireVerificationAdresses,
   listerCampagnesPourFiltre,
   listerClientsEtExclusions,
   listerContacts,
@@ -90,13 +91,14 @@ function qsFiltres(args: {
 
 export default async function ContactsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const ctx = await contexteCourant();
-  const [t, tCampagne, tMotifs, sp, campagnesRes, reglages] = await Promise.all([
+  const [t, tCampagne, tMotifs, sp, campagnesRes, reglages, verification] = await Promise.all([
     getTranslations('contacts'),
     getTranslations('campagne'),
     getTranslations('motifsPause'),
     searchParams,
     listerCampagnesPourFiltre(ctx),
     lireReglages(ctx),
+    lireVerificationAdresses(ctx),
   ]);
 
   const onglet = ongletDemande(sp);
@@ -386,7 +388,10 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
         description={t('description')}
         action={
           <div style={{ display: 'flex', gap: 8 }}>
-            <ImportContacts campagnes={campagnesOptions} />
+            <ImportContacts
+              campagnes={campagnesOptions}
+              verification={{ active: verification.active, cleReoon: verification.cleReoon }}
+            />
             {onglet === 'tous' && (
               <Link href={`/contacts/export${qsExport.toString() ? `?${qsExport.toString()}` : ''}`} className="jr-bouton">
                 {t('export')}

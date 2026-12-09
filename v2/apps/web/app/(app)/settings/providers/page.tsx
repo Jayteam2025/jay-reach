@@ -1,5 +1,6 @@
 import { getTranslations } from 'next-intl/server';
 import {
+  lireVerificationAdresses,
   listerFournisseurs,
   normaliserDelaiRelanceMax,
   normaliserIntervalleReleve,
@@ -18,6 +19,7 @@ import {
   type InfoFournisseur,
   type MasqueFournisseur,
 } from '../../../../components/reglages/CarteFournisseur';
+import { VerificationAdresses } from '../../../../components/reglages/VerificationAdresses';
 import { etatFournisseur, FOURNISSEURS_FACULTATIFS } from '../../../../components/reglages/fournisseur-affichage';
 import type { PuceTon, TuileLogoMarque } from '../../../../components/ui';
 
@@ -102,9 +104,12 @@ export default async function ProvidersPage() {
   // `labelKey`/`hintKey` en chemin complet depuis la racine des messages (`providers.field.apiKey`),
   // déjà traduits pour l'ancien écran — réutilisés tels quels, pas de doublon sous `reglages.fournisseurs`.
   const tChamps = await getTranslations();
+  const tVerif = await getTranslations('verificationAdresses');
   const ctx = await contexteCourant();
-  const fournisseurs = await listerFournisseurs(ctx);
+  const [fournisseurs, verification] = await Promise.all([listerFournisseurs(ctx), lireVerificationAdresses(ctx)]);
   const peutModifier = ctx.role === 'admin' || ctx.role === 'owner';
+  // L'interrupteur des adresses s'écrit dès le rôle opérateur (clés et plafonds restent admin).
+  const peutBasculerVerification = ctx.role !== 'viewer';
   const maintenant = new Date();
   // `reglages.fuseau` n'est pas relu ici (dette R67 bis, `lireReglages` non appelé sur cet
   // écran) : cette page ne montre pas de date propre à l'organisation à part « Dernier
@@ -239,6 +244,17 @@ export default async function ProvidersPage() {
           );
         })}
       </div>
+
+      <VerificationAdresses
+        actif={verification.active}
+        cleReoon={verification.cleReoon}
+        peutModifier={peutBasculerVerification}
+        libelles={{
+          libelle: tVerif('libelle'),
+          aide: tVerif('aide', { plafond: verification.plafondJour }),
+          aideSansCle: tVerif('aideSansCle'),
+        }}
+      />
     </div>
   );
 }

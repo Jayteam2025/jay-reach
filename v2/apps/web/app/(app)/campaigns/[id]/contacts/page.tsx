@@ -5,6 +5,7 @@ import {
   ErreurIntrouvable,
   lireFiche,
   lireReglages,
+  lireVerificationAdresses,
   listerContactsCampagne,
   listerDemandesAjout,
   ORDRE_STATUTS,
@@ -19,6 +20,7 @@ import { TableContacts, type LigneTableContacts } from '../../../../../component
 import { texteEtape } from '../../../../../lib/etape-contact';
 import { libelleMotifPause, libelleProchainMessage } from '../../../../../lib/motif-pause';
 import { TiroirFiche } from '../../../../../components/contact/TiroirFiche';
+import { texteVerificationEnCours } from '../../../../../components/contact/verification-adresses-texte';
 import { TiroirAjoutPersonnes, type OngletAjout } from '../../../../../components/campagne/TiroirAjoutPersonnes';
 import { BoutonRetirerDemande } from '../../../../../components/campagne/BoutonRetirerDemande';
 import { adresseCourte } from '../../../../../components/campagne/ajout-personnes';
@@ -71,12 +73,14 @@ export default async function CampagneContactsPage({
 }) {
   const { id } = await params;
   const ctx = await contexteCourant();
-  const [t, tMotifs, tAjout, sp, reglages] = await Promise.all([
+  const [t, tMotifs, tAjout, tVerif, sp, reglages, verification] = await Promise.all([
     getTranslations('campagne'),
     getTranslations('motifsPause'),
     getTranslations('ajoutManuel'),
+    getTranslations('verificationAdresses'),
     searchParams,
     lireReglages(ctx),
+    lireVerificationAdresses(ctx),
   ]);
   const fuseau = String(reglages.fuseau);
   // Constat produit (18/09, tour de correction G4) : voir le commentaire équivalent dans
@@ -100,6 +104,8 @@ export default async function CampagneContactsPage({
   const onglet = ongletAjout(sp.ajout);
   const ajoutes = entierPositif(sp.ajoutes);
   const enAttente = entierPositif(sp.attente);
+  const enVerification = entierPositif(sp.verif);
+  const delaiVerification = entierPositif(sp.delai);
 
   const total = resultat.total;
   const debut = total === 0 ? 0 : (page - 1) * TAILLE_PAGE + 1;
@@ -289,16 +295,18 @@ export default async function CampagneContactsPage({
           lecturesRestantes={lecturesRestantes}
           reserve={RESERVE_VISITES_AJOUT_MANUEL}
           fermerHref={fermerHref}
+          verification={{ active: verification.active, cleReoon: verification.cleReoon }}
         />
       )}
 
       {ajoutes !== null && enAttente !== null && !onglet && (
         <div className="jr-notification bon" role="status">
-          {ajoutes + enAttente === 0
+          {ajoutes + enAttente === 0 && !enVerification
             ? tAjout('notification.rien')
             : [
                 ajoutes > 0 ? tAjout('notification.inscrits', { n: ajoutes }) : null,
                 enAttente > 0 ? tAjout('notification.enAttente', { n: enAttente }) : null,
+                texteVerificationEnCours(tVerif, enVerification ?? undefined, delaiVerification),
               ]
                 .filter(Boolean)
                 .join(' ')}

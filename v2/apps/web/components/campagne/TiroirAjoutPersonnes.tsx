@@ -37,6 +37,8 @@ export interface TiroirAjoutPersonnesProps {
   reserve: number;
   /** Lien de fermeture : la page sans `?ajout=`. */
   fermerHref: string;
+  /** Réglage de vérification des adresses de l'organisation (lu côté serveur par la page). */
+  verification: { active: boolean; cleReoon: boolean };
 }
 
 type Apercu = Extract<ResultatApercuAjout, { ok: true }>;
@@ -50,8 +52,9 @@ const FORMULAIRE_VIDE: Formulaire = { prenom: '', nom: '', entreprise: '', titre
  * puis aperçu classé par le serveur, puis ajout. Rien n'est écrit avant le bouton d'ajout ; le serveur refait le
  * classement et ne croit pas la case « Ajouter quand même » sur parole.
  */
-export function TiroirAjoutPersonnes({ campagneId, ongletInitial, lecturesRestantes, reserve, fermerHref }: TiroirAjoutPersonnesProps) {
+export function TiroirAjoutPersonnes({ campagneId, ongletInitial, lecturesRestantes, reserve, fermerHref, verification }: TiroirAjoutPersonnesProps) {
   const t = useTranslations('ajoutManuel');
+  const tVerif = useTranslations('verificationAdresses');
   const tChamps = useTranslations('campagne.sources.drawer.csvFields');
   const format = useFormatter();
   const router = useRouter();
@@ -67,6 +70,7 @@ export function TiroirAjoutPersonnes({ campagneId, ongletInitial, lecturesRestan
   const [apercu, setApercu] = useState<{ leads: LeadSaisi[]; resultat: Apercu } | null>(null);
   const [forcer, setForcer] = useState<Set<string>>(new Set());
   const [erreur, setErreur] = useState<string | null>(null);
+  const [faireVerifier, setFaireVerifier] = useState(verification.active && verification.cleReoon);
   const [erreursLeads, setErreursLeads] = useState<string[]>([]);
 
   const toutesLignes = nouvelle.profil.trim() !== '' ? [...lignes, nouvelle] : lignes;
@@ -120,7 +124,7 @@ export function TiroirAjoutPersonnes({ campagneId, ongletInitial, lecturesRestan
     if (!apercu) return;
     setErreur(null);
     startTransition(async () => {
-      const res = await actionAjouterPersonnes(campagneId, apercu.leads, [...forcer]);
+      const res = await actionAjouterPersonnes(campagneId, apercu.leads, [...forcer], faireVerifier);
       if (!res.ok) {
         setErreur(message(res));
         return;
@@ -132,7 +136,9 @@ export function TiroirAjoutPersonnes({ campagneId, ongletInitial, lecturesRestan
         return;
       }
       const sep = fermerHref.includes('?') ? '&' : '?';
-      router.push(`${fermerHref}${sep}ajoutes=${res.inscrits}&attente=${res.enAttente}`, { scroll: false });
+      // Le délai de vérification se lit sur la page, avec le compte des inscrits : il part dans l'adresse.
+      const verif = (res.adressesEnVerification ?? 0) > 0 ? `&verif=${res.adressesEnVerification}${res.delaiVerificationJours != null ? `&delai=${res.delaiVerificationJours}` : ''}` : '';
+      router.push(`${fermerHref}${sep}ajoutes=${res.inscrits}&attente=${res.enAttente}${verif}`, { scroll: false });
     });
   }
 
@@ -574,6 +580,11 @@ export function TiroirAjoutPersonnes({ campagneId, ongletInitial, lecturesRestan
               {t('apercu.erreurs', { n: erreursLeads.length })}
             </div>
           )}
+
+          <CaseACocher coche={faireVerifier} onChange={setFaireVerifier} disabled={!verification.cleReoon}>
+            {tVerif('case')}
+          </CaseACocher>
+          {!verification.cleReoon && <small className="jr-secondaire">{tVerif('aideSansCle')}</small>}
         </div>
       )}
 
