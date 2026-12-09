@@ -310,7 +310,14 @@ export async function contactDuLead(
          email = coalesce(ct.email, case when $7::text is not null and not exists (
            select 1 from contacts o where o.organization_id = $1 and lower(o.email) = lower($7::text)) then $7::text end),
          account_id = coalesce(ct.account_id, $8::uuid),
-         source_list_id = coalesce(ct.source_list_id, $9::uuid)
+         source_list_id = coalesce(ct.source_list_id, $9::uuid),
+         -- adresse fournie par l'utilisateur, qui la vérifie avant (décision produit du 09/12/2026) ;
+         -- un verdict de vérification déjà posé n'est jamais écrasé (seul 'unknown' passe à 'valid').
+         email_status = case when ct.email_status = 'unknown' and $7::text is not null and (
+             lower(ct.email) = lower($7::text)
+             or (ct.email is null and not exists (
+               select 1 from contacts o where o.organization_id = $1 and lower(o.email) = lower($7::text))))
+           then 'valid'::email_status else ct.email_status end
        where ct.id = $2 and ct.organization_id = $1`,
       [ctx.organisationId, id, lead.prenom ?? null, lead.nom ?? null, lead.titre ?? null, url, email, await compteDe(ex, ctx, lead), listId],
     );
@@ -319,17 +326,20 @@ export async function contactDuLead(
 
   const compteId = await compteDe(ex, ctx, lead);
   const valeurs = [ctx.organisationId, lead.prenom ?? null, lead.nom ?? null, email, lead.titre ?? null, url, compteId, listId];
-  const colonnes = `(organization_id, first_name, last_name, email, job_title, linkedin_url, account_id, source_list_id)`;
+  const colonnes = `(organization_id, first_name, last_name, email, job_title, linkedin_url, account_id, source_list_id, email_status)`;
+  // Adresse fournie par l'utilisateur, qui la vérifie avant (décision produit du 09/12/2026) ;
+  // un verdict de vérification déjà posé n'est jamais écrasé. Sans adresse, le statut reste 'unknown'.
+  const statut = `case when $4::text is not null then 'valid'::email_status else 'unknown'::email_status end`;
   // `on conflict` avec le predicat EXACT de l'index qui peut refuser : `contacts_org_linkedin_url_uidx` pour une
   // adresse, `contacts_org_email_uidx` pour un email seul. Perdre la course = relire la fiche du gagnant.
   const cree = url
     ? await ex.query<{ id: string }>(
-        `insert into contacts ${colonnes} /* jr:ajout_contact_creer_url */ values ($1, $2, $3, $4, $5, $6, $7, $8)
+        `insert into contacts ${colonnes} /* jr:ajout_contact_creer_url */ values ($1, $2, $3, $4, $5, $6, $7, $8, ${statut})
          on conflict (organization_id, linkedin_url) where linkedin_url is not null do nothing returning id`,
         valeurs,
       )
     : await ex.query<{ id: string }>(
-        `insert into contacts ${colonnes} /* jr:ajout_contact_creer_email */ values ($1, $2, $3, $4, $5, $6, $7, $8)
+        `insert into contacts ${colonnes} /* jr:ajout_contact_creer_email */ values ($1, $2, $3, $4, $5, $6, $7, $8, ${statut})
          on conflict (organization_id, lower(email)) where email is not null do nothing returning id`,
         valeurs,
       );

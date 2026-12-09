@@ -716,6 +716,60 @@ describe('importerCsv', () => {
   });
 });
 
+describe('importerCsv : statut de l’adresse importée', () => {
+  const entree = {
+    campagneId: CAMPAGNE_ID,
+    nom: 'Import · Test',
+    fileName: 'test.csv',
+    mapping: { Prenom: 'first_name', Email: 'email' },
+    parsed: { headers: ['Prenom', 'Email'], rows: [{ Prenom: 'Camille', Email: 'camille@exemple.fr' }] },
+  };
+  async function sqlEnvoye(): Promise<string> {
+    const { ctx, appels } = faux({
+      'jr:sources_campagne': [{ id: 'camp-1' }],
+      'jr:sources_csv_liste': [{ id: 'list-1' }],
+      'jr:sources_csv_contact_email': [{ id: 'contact-1', inserted: true }],
+    });
+    await importerCsv(ctx, entree);
+    return appels.find(([sql]) => sql.includes('jr:sources_csv_contact_email'))![0];
+  }
+
+  it('insère l’adresse en valid', async () => {
+    const sql = await sqlEnvoye();
+    expect(sql).toMatch(/\(organization_id,[^)]*source_list_id, email_status\)/);
+    expect(sql).toMatch(/values \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, \$8, 'valid'\)/);
+  });
+
+  // Le pool factice n'exécute pas le SQL : on lit le texte réellement envoyé. Le comportement par statut
+  // existant est prouvé par un harnais pg-verify, pas ici.
+  it.each(['valid', 'risky', 'invalid'])('contact existant en %s : seule la garde unknown écrit valid', async () => {
+    const sql = await sqlEnvoye();
+    expect(sql).toMatch(
+      /email_status = case when contacts\.email_status = 'unknown' then 'valid'::email_status else contacts\.email_status end/,
+    );
+  });
+
+  it('fiche déjà connue par son adresse LinkedIn : l’adresse du fichier la passe en valid si elle était unknown', async () => {
+    const { ctx, appels } = faux({
+      'jr:sources_campagne': [{ id: 'camp-1' }],
+      'jr:sources_csv_liste': [{ id: 'list-1' }],
+      'jr:sources_csv_contact_linkedin': [{ id: 'contact-1' }],
+    });
+    await importerCsv(ctx, {
+      ...entree,
+      mapping: { Prenom: 'first_name', Email: 'email', Profil: 'linkedin_url' },
+      parsed: {
+        headers: ['Prenom', 'Email', 'Profil'],
+        rows: [{ Prenom: 'Camille', Email: 'camille@exemple.fr', Profil: 'https://www.linkedin.com/in/camille-test' }],
+      },
+    });
+    const sql = appels.find(([s]) => s.includes('jr:sources_csv_contact_linkedin'))![0];
+    expect(sql).toMatch(
+      /email_status = case when email_status = 'unknown' and \(email is null or lower\(email\) = lower\(\$8\)\)\s+then 'valid'::email_status else email_status end/,
+    );
+  });
+});
+
 describe('ajouterDepuisAnnuaire', () => {
   const entree = {
     campagneId: CAMPAGNE_ID,

@@ -118,6 +118,10 @@ Versionnement sémantique.
   déjà appliquée : elle échoue si la RLS reste inactive ou si un des deux rôles garde un droit.
 
 ### Corrigé
+- **Les adresses saisies à l'ajout manuel ou importées en CSV ne sont plus bloquées par le contrôle de délivrabilité.** Fournies par
+  l'utilisateur, qui les vérifie avant, elles entrent désormais en `valid` au lieu de `unknown`. Un contact déjà connu passe de
+  `unknown` à `valid` ; un verdict de vérification déjà posé (`valid`, `risky`, `invalid`...) n'est jamais écrasé. Vaut aussi
+  pour une fiche retrouvée par son adresse LinkedIn à l'import, quand le fichier lui apporte son e-mail.
 - **Les adresses des contacts ajoutés à la main ou importés en CSV sont maintenant vérifiées, et le blocage dit enfin pourquoi.**
   La vérification Reoon n'avait lieu qu'à l'enrichissement FullEnrich : ces contacts restaient en `email_status = 'unknown'` pour
   toujours, et le gate de délivrabilité les bloquait avec le motif trompeur `fullenrich_risky_no_pattern`, même inscrits dans
