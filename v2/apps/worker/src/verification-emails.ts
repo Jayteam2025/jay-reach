@@ -25,6 +25,7 @@
  */
 import type { Pool } from 'pg';
 import { resolveProviderCredentials } from './credentials.js';
+import { reprendreInscriptionsVerifiees } from './handlers/sequence.js';
 import { PLAFOND_REOON_PAR_DEFAUT, verifyDeliverability, type Deliverability } from './email-verification.js';
 
 /** Nombre maximal d'adresses vérifiées par passage (toutes organisations confondues). */
@@ -45,7 +46,8 @@ const FOURNISSEUR_REOON = 'reoon';
  *   $2 uuid[]   : organisations à écarter (sans clé Reoon, plafond atteint, en erreur) ;
  *   $3 uuid[]   : contacts déjà traités pendant ce passage.
  *
- * Candidat = email présent, `email_status = 'unknown'`, organisation qui a une clé Reoon enregistrée
+ * Candidat = email présent, `email_status = 'unknown'`, organisation qui a une clé Reoon CONFIGURÉE (`credentials.status = 'configured'` : une ligne de
+ * config seule, `unconfigured`, ne compte pas)
  * (sans elle, rien à faire : on ne la sélectionne pas, plutôt que d'avertir à chaque passage), et aucune entrée de cache Reoon valide
  * pour cette adresse dans son organisation (clé de cache = adresse `trim` + `lower`, comme
  * `verifyDeliverability`). Ordre : d'abord les contacts inscrits (active, paused ou paused_absence), puis les
@@ -62,7 +64,8 @@ export const SQL_CONTACTS_A_VERIFIER = `
      and exists (
            select 1 from credentials cr
             where cr.organization_id = c.organization_id
-              and cr.provider_id = 'reoon')
+              and cr.provider_id = 'reoon'
+              and cr.status = 'configured')
      and not exists (
            select 1 from provider_cache pc
             where pc.organization_id = c.organization_id
@@ -106,6 +109,8 @@ export interface BilanVerifications {
   inconnus: number;
   /** Erreurs absorbées (base, lecture de clé, écriture). */
   erreurs: number;
+  /** Inscriptions en pause `email_gate:email_non_verifie` reprises après un verdict `valid`. */
+  reprises: number;
   /** Renseigné quand le passage n'a pas eu lieu. */
   ignore: 'deja_en_cours' | null;
 }
@@ -115,7 +120,7 @@ export interface OptionsBalayageVerifications {
 }
 
 function bilanVide(): BilanVerifications {
-  return { verifies: 0, ecrits: {}, sautes: 0, inconnus: 0, erreurs: 0, ignore: null };
+  return { verifies: 0, ecrits: {}, sautes: 0, inconnus: 0, erreurs: 0, reprises: 0, ignore: null };
 }
 
 function journaliserBilan(bilan: BilanVerifications): void {
@@ -123,7 +128,7 @@ function journaliserBilan(bilan: BilanVerifications): void {
   if (bilan.verifies === 0 && bilan.sautes === 0 && bilan.erreurs === 0 && bilan.ignore === null) return;
   const ecrits = Object.entries(bilan.ecrits).map(([verdict, n]) => `${verdict}=${n}`).join(',') || 'aucun';
   console.log(
-    `[verif-balayage] vérifiés=${bilan.verifies} écrits=${ecrits} inconnus=${bilan.inconnus} sautés=${bilan.sautes} erreurs=${bilan.erreurs}`
+    `[verif-balayage] vérifiés=${bilan.verifies} écrits=${ecrits} inconnus=${bilan.inconnus} repris=${bilan.reprises} sautés=${bilan.sautes} erreurs=${bilan.erreurs}`
       + (bilan.ignore ? ` ignoré=${bilan.ignore}` : ''),
   );
 }
@@ -156,6 +161,17 @@ export async function balayerVerificationsEmail(
   passageEnCours = true;
   try {
     await passage(pool, encryptionKey, options.limite ?? VERIFICATIONS_PAR_PASSAGE, bilan);
+    // Un verdict `valid` vient d'être écrit : les inscriptions en pause faute d'adresse vérifiée peuvent repartir.
+    // Un échec de la reprise n'invalide pas le passage (les verdicts sont écrits) ; elle ne sera rejouée qu'au
+    // prochain passage qui écrit un `valid` (limite connue).
+    if ((bilan.ecrits.valid ?? 0) > 0) {
+      try {
+        bilan.reprises = await reprendreInscriptionsVerifiees(pool);
+      } catch (err) {
+        console.error(`[verif-balayage] reprise des inscriptions impossible (${nomErreur(err)})`);
+        bilan.erreurs += 1;
+      }
+    }
   } catch (err) {
     console.error(`[verif-balayage] passage interrompu (${nomErreur(err)})`);
     bilan.erreurs += 1;

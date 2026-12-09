@@ -8,7 +8,7 @@ set -uo pipefail
 DOCKER="$(command -v docker || echo /usr/local/bin/docker)"
 DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 CT=jr_accroche_post
-PORT=55466
+PORT="${PORT:-55466}"
 EMPREINTE="$(cat "$DIR/test/pg-verify/auth-shim.sql" "$DIR"/supabase/migrations/*.sql "$DIR/test/pg-verify/grants.sql" | cksum | awk '{print $1"-"$2}')"
 
 echo "[accroche-post] démarrage de Docker…"

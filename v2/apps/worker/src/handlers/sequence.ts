@@ -1155,6 +1155,43 @@ export async function reprendreAbsencesEchues(pool: Pool, now: Date = new Date()
 }
 
 /**
+ * Gardes communes aux reprises automatiques (alias `e` inscription, `ct` contact) : personne sortie entre-temps
+ * (autre inscription vivante, réponse, signal écarté, suppression active). Partagées par
+ * `reprendreInscriptionsSansCoordonnee` et `reprendreInscriptionsVerifiees` : les deux ne doivent jamais diverger.
+ */
+const SQL_GARDES_REPRISE = `
+              -- Une autre inscription vivante du contact : l'index partiel refuserait la reprise.
+              and not exists (
+                select 1 from enrollments o
+                 where o.contact_id = e.contact_id and o.id <> e.id
+                   and o.status in ('active', 'paused', 'paused_absence')
+              )
+              -- Une réponse rend la main : un contact resté actif dont une inscription (de n'importe quelle
+              -- campagne) est replied, donnée d'avant le 16/10 qui n'excluait pas la personne, n'est jamais repris.
+              and not exists (
+                select 1 from enrollments r
+                 where r.organization_id = e.organization_id and r.contact_id = e.contact_id and r.status = 'replied'
+              )
+              -- Le signal a été écarté depuis (signals.status = 'discarded') : la personne ne revient pas. Les DEUX
+              -- colonnes qui désignent « son » signal : celle de l'inscription, et celle du contact, que lit Écarter
+              -- ('ecarterDuneCampagne' marque le signal d'origine du contact, pas celui de l'inscription) (#179).
+              and not exists (
+                select 1 from signals sg
+                 where sg.organization_id = e.organization_id and sg.status = 'discarded'
+                   and sg.id in (e.signal_id, ct.source_signal_id)
+              )
+              -- Désinscrit, rebondi, ou entreprise exclue : même condition que le tick (hasActiveSuppression).
+              and not exists (
+                select 1 from suppressions sp
+                 where sp.organization_id = e.organization_id
+                   and (sp.expires_at is null or sp.expires_at > now())
+                   and ((sp.scope = 'email' and sp.value = ct.email)
+                     or (sp.scope = 'linkedin' and app.url_linkedin_normalisee(sp.value) = app.url_linkedin_normalisee(ct.linkedin_url))
+                     or (sp.scope = 'account' and sp.value = ct.account_id::text))
+              )
+`;
+
+/**
  * Reprend les inscriptions que le tick a arrêtées faute de coordonnée (`stopped`, `stop_reason =
  * 'not_sendable'`) dès que le contact a désormais celle qu'exige leur étape COURANTE : l'adresse
  * email pour une étape email, l'URL LinkedIn pour une invitation ou un message LinkedIn.
@@ -1217,35 +1254,7 @@ export async function reprendreInscriptionsSansCoordonnee(pool: Pool, limit = 20
               -- La coordonnée que le tick exigera (sendable : email pour l'email, linkedin_url pour LinkedIn).
               and ((st.channel = 'email' and coalesce(ct.email, '') <> '')
                 or (st.channel in ('linkedin_invite', 'linkedin_message') and coalesce(ct.linkedin_url, '') <> ''))
-              -- Une autre inscription vivante du contact : l'index partiel refuserait la reprise.
-              and not exists (
-                select 1 from enrollments o
-                 where o.contact_id = e.contact_id and o.id <> e.id
-                   and o.status in ('active', 'paused', 'paused_absence')
-              )
-              -- Une réponse rend la main : un contact resté actif dont une inscription (de n'importe quelle
-              -- campagne) est replied, donnée d'avant le 16/10 qui n'excluait pas la personne, n'est jamais repris.
-              and not exists (
-                select 1 from enrollments r
-                 where r.organization_id = e.organization_id and r.contact_id = e.contact_id and r.status = 'replied'
-              )
-              -- Le signal a été écarté depuis (signals.status = 'discarded') : la personne ne revient pas. Les DEUX
-              -- colonnes qui désignent « son » signal : celle de l'inscription, et celle du contact, que lit Écarter
-              -- ('ecarterDuneCampagne' marque le signal d'origine du contact, pas celui de l'inscription) (#179).
-              and not exists (
-                select 1 from signals sg
-                 where sg.organization_id = e.organization_id and sg.status = 'discarded'
-                   and sg.id in (e.signal_id, ct.source_signal_id)
-              )
-              -- Désinscrit, rebondi, ou entreprise exclue : même condition que le tick (hasActiveSuppression).
-              and not exists (
-                select 1 from suppressions sp
-                 where sp.organization_id = e.organization_id
-                   and (sp.expires_at is null or sp.expires_at > now())
-                   and ((sp.scope = 'email' and sp.value = ct.email)
-                     or (sp.scope = 'linkedin' and app.url_linkedin_normalisee(sp.value) = app.url_linkedin_normalisee(ct.linkedin_url))
-                     or (sp.scope = 'account' and sp.value = ct.account_id::text))
-              )
+${SQL_GARDES_REPRISE}
             order by e.ended_at asc nulls last
             limit 1
             for update of e skip locked
@@ -1287,6 +1296,100 @@ export async function reprendreInscriptionsSansCoordonnee(pool: Pool, limit = 20
   }
   if (reprises > 0) {
     console.log(`[reprise] ${reprises} inscription(s) arrêtée(s) faute de coordonnée reprise(s) : la coordonnée attendue est arrivée`);
+  }
+  return reprises;
+}
+
+/**
+ * Reprend les inscriptions que le gate de délivrabilité a mises en pause faute d'adresse vérifiée
+ * (`paused`, `stop_reason = 'email_gate:email_non_verifie'`) dès que le balayage Reoon a posé le verdict
+ * `valid` sur le contact (`email_status = 'valid'`).
+ *
+ * **Pourquoi.** Une adresse saisie ou importée reste `unknown` jusqu'au balayage ; le tick bloque alors
+ * l'étape (action `blocked`, `block_reason = 'email_gate:email_non_verifie'`) et `pauserInscription` met
+ * l'inscription en pause SUR cette étape (`current_step` = le rang bloqué, jamais avancé). Le verdict
+ * arrivé, rien ne la relançait.
+ *
+ * **Même état que `reprendreInscriptionsSansCoordonnee`.** `current_step` n'est pas touché : l'étape
+ * précédente est partie, l'inscription reprend à son étape courante. L'action bloquée (clé d'idempotence
+ * prise, jamais envoyée : sans `message_id`) est supprimée dans la MÊME instruction (CTE), puis
+ * l'inscription redevient `active` avec `next_action_at = now()` : le tick recompose une action NEUVE avec
+ * toutes ses gardes (gate relu sur le contact désormais `valid`, suppression, approbation, expéditeur). Une
+ * seule action part, une seule fois. On ne rejoue pas l'action bloquée (voie de la reprise manuelle) : le
+ * tick doit la recomposer pour que le gate soit réévalué.
+ *
+ * Seul le motif `email_non_verifie` est repris : `fullenrich_risky_no_pattern`, `bouncer_invalid`, etc.
+ * restent en pause. Les gardes de personne sortie sont celles de la reprise sans coordonnée
+ * (`SQL_GARDES_REPRISE`), avec filtrage par organisation sur chaque jointure.
+ *
+ * Une reprise par instruction, jusqu'à épuisement ; une violation de l'index partiel
+ * `enrollments_one_active_uidx` (course avec le producteur) arrête le passage sans le faire échouer.
+ * Rend le nombre d'inscriptions reprises. Aucun journal ne porte d'adresse.
+ */
+export async function reprendreInscriptionsVerifiees(pool: Pool, limit = 200): Promise<number> {
+  let reprises = 0;
+  for (let i = 0; i < limit; i += 1) {
+    let reprise: { rows: { id: string; organization_id: string; contact_id: string; campaign_id: string }[] };
+    try {
+      reprise = await pool.query<{ id: string; organization_id: string; contact_id: string; campaign_id: string }>(
+        `with candidats as (
+           select e.id, e.organization_id, st.id as step_id /* jr:reprise_verifiee */
+             from enrollments e
+             join contacts ct on ct.id = e.contact_id and ct.organization_id = e.organization_id
+             join campaigns c on c.id = e.campaign_id and c.organization_id = e.organization_id
+             join lateral (
+               select s.id from sequence_steps s
+                where s.campaign_id = e.campaign_id
+                order by s.position asc
+               offset e.current_step limit 1
+             ) st on true
+            where e.status = 'paused' and e.stop_reason = 'email_gate:email_non_verifie'
+              and c.status = 'active'
+              and ct.status = 'active'
+              and ct.email_status = 'valid'
+              and coalesce(ct.email, '') <> ''
+${SQL_GARDES_REPRISE}
+            order by e.started_at asc
+            limit 1
+            for update of e skip locked
+         ),
+         supprimee as (
+           delete from actions a using candidats k
+            where a.organization_id = k.organization_id and a.enrollment_id = k.id and a.step_id = k.step_id
+              and a.status = 'blocked' and a.block_reason = 'email_gate:email_non_verifie'
+              and (a.payload ->> 'message_id') is null
+         )
+         update enrollments e
+            set status = 'active', stop_reason = null, ended_at = null, resume_at = null, next_action_at = now()
+           from candidats k
+          where e.id = k.id and e.organization_id = k.organization_id and e.status = 'paused'
+          returning e.id, e.organization_id, e.contact_id, e.campaign_id`,
+      );
+    } catch (err) {
+      const code = typeof err === 'object' && err !== null && 'code' in err ? (err as { code?: unknown }).code : undefined;
+      if (code === '23505') {
+        console.warn('[reprise] inscription en pause non reprise : le contact a déjà une inscription vivante, passage suivant');
+        break;
+      }
+      throw err;
+    }
+    const ligne = reprise.rows[0];
+    if (!ligne) break;
+    reprises += 1;
+    try {
+      await ecrireEvenement(pool, {
+        organisationId: ligne.organization_id,
+        entityType: 'contact',
+        entityId: ligne.contact_id,
+        action: 'enrollment_resumed',
+        diff: { libelle: "Inscription reprise : l'adresse est vérifiée.", campagneId: ligne.campaign_id },
+      });
+    } catch (err) {
+      console.warn('[journal] enrollment_resumed', err);
+    }
+  }
+  if (reprises > 0) {
+    console.log(`[reprise] ${reprises} inscription(s) en pause reprise(s) : adresse vérifiée`);
   }
   return reprises;
 }
