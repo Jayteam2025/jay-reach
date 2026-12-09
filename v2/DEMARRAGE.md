@@ -26,7 +26,7 @@ Copiez-collez exactement ceci, en remplaçant le chemin :
 
 ## 3. Ensuite
 
-Après lecture et validation d'`AUDIT.md` par Alexandre :
+Après lecture et validation d'`AUDIT.md` par le client :
 
 > Exécute T1.
 

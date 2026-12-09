@@ -183,7 +183,7 @@ Le boss (via l'utilisateur) demande un onglet **Branding** (repris de la sidebar
 
 ## Résolu — Projet Supabase hébergé [demande #1 de JB, 2026-08-25]
 
-Un **projet Supabase hébergé dédié au v2** est en place (`cccccccccccccccccccc`, org `Jay-Reach`, région eu-west-3), **distinct de la base v1 en prod** (`dddddddddddddddddddd`, schéma `workspaces/prospect_*` — jamais touchée). Les 11 migrations sont appliquées, les **types régénérés** (`packages/db/src/database.types.ts`), le seed appliqué (org « Atelier Démo SAS », user `demo@atelier-demo.test`). **Auth + RLS vérifiés pour de vrai** : un membre voit les données de son org (5 signaux), l'anon en voit 0. Les trois « pas vérifiable sans Supabase » du présent fichier sont donc **levés**. Secrets uniquement dans `apps/web/.env.local` (gitignoré). Connexion via le pooler `aws-1-eu-west-3.pooler.supabase.com` (l'hôte direct `db.<ref>` ne résout pas partout).
+Un **projet Supabase hébergé dédié au v2** est en place (région eu-west-3), **distinct de la base v1 en prod** (schéma `workspaces/prospect_*` — jamais touchée). Les 11 migrations sont appliquées, les **types régénérés** (`packages/db/src/database.types.ts`), le seed appliqué (org « Atelier Démo SAS », user `demo@atelier-demo.test`). **Auth + RLS vérifiés pour de vrai** : un membre voit les données de son org (5 signaux), l'anon en voit 0. Les trois « pas vérifiable sans Supabase » du présent fichier sont donc **levés**. Secrets uniquement dans `apps/web/.env.local` (gitignoré). Connexion via le pooler `aws-1-eu-west-3.pooler.supabase.com` (l'hôte direct `db.<ref>` ne résout pas partout).
 
 ## Résolu — Blacklist complète des cabinets [demande #3 de JB, 2026-08-25]
 

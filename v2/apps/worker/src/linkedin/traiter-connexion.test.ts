@@ -19,7 +19,7 @@ import {
 
 const DEMANDE = '11111111-1111-4111-8111-111111111111';
 const ORG = 'org-1';
-const SECRETS = { identifiant: 'alex.secret@exemple.fr', motDePasse: 'Mot-de-passe-très-secret-42' };
+const SECRETS = { identifiant: 'utilisateur.secret@exemple.test', motDePasse: 'Mot-de-passe-très-secret-42' };
 const message: MessageConnexion = { type: 'secrets', demandeId: DEMANDE, organizationId: ORG, ...SECRETS };
 
 interface Appel {

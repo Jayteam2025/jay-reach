@@ -353,9 +353,9 @@ Points à connaître :
   déclaré par ce titulaire est contredit par son adresse postale. Le cas vu le 07/10/2026 :
 
   ```
-  Sortie du navigateur : 203.0.113.162 · AS6830 Liberty Global Europe Holding B.V. · FR
-  Titulaire de l’IP : NADEJDA-NET · Sofia, Bulgaria Kukush Str., Bl.58
-  Attention : le titulaire déclare le pays France mais son adresse est « Sofia, Bulgaria … »
+  Sortie du navigateur : 198.51.100.23 · AS64500 Exemple Telecom B.V. · FR
+  Titulaire de l’IP : EXEMPLE-NET · Exempleville, Bulgaria Rue Test 12
+  Attention : le titulaire déclare le pays France mais son adresse est « Exempleville, Bulgaria … »
   ```
 
   Le champ `country` d'un objet RIPE est une **déclaration**, que les bases de géolocalisation

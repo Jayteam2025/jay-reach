@@ -311,7 +311,7 @@ export function TableModeles({ modeles, peutModifier }: TableModelesProps) {
       ),
     envois: celluleEnvois(t, m.envois),
     // Auteur en sous-ligne plutôt qu'accolé à la date (tour de correction F6, point 25) : les deux
-    // bout à bout (« prenomnom · 28 août ») dépassaient la largeur de la colonne et
+    // bout à bout (« martinlucasdupont · 28 août ») dépassaient la largeur de la colonne et
     // coupaient sur deux lignes malgré le nowrap.
     modifie: (
       <span className="jr-secondaire" style={{ fontSize: 12.5 }}>

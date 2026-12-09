@@ -11,7 +11,34 @@
  *   node scripts/check-no-jay-hardcodes.mjs --strict   # exit 1 si violation (CI)
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join, relative } from 'node:path';
+
+// Les valeurs internes (refs Supabase, UUID) ne sont JAMAIS écrites en clair :
+// on compare des SHA-256. Ajouter une valeur : voir l'en-tête de
+// scripts/check-donnees-publiques.mjs.
+const sha256 = (s) => createHash('sha256').update(s).digest('hex');
+const H_UUID_1 = '96139b735b5f03b1f8304c603c375933057dfb0a9abfcc2829a815083c9ca301';
+const H_UUID_2 = 'a4485ce0111a34b3ad3442a0205164ceefe48c698a02b40cb0b14558642f174b';
+const H_UUID_3 = '02a0d74569a93975f1cf05dbb19eba5b1e4a85be35cdba8590d0d9c762572a14';
+const H_REF_PROD = 'f5c4d24ca7279efcc26fedb1eb64ed2c9c4e234f78d114dd8139ff5bad8e493c';
+const H_REF_STAGING = 'fda778a040f2b26b3f16d32540729515ebed1201d29c96c3852d22631cd44817';
+
+/** Vrai si la ligne contient (en sous-chaîne) une valeur dont le SHA-256 est 'hash'. */
+function containsHashed(line, hash, kind) {
+  if (kind === 'uuid') {
+    for (const m of line.matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g)) {
+      if (sha256(m[0]) === hash) return true;
+    }
+    return false;
+  }
+  for (const run of line.match(/[a-z]{20,}/g) ?? []) {
+    for (let i = 0; i + 20 <= run.length; i++) {
+      if (sha256(run.slice(i, i + 20)) === hash) return true;
+    }
+  }
+  return false;
+}
 
 const ROOT = join(import.meta.dirname, '..');
 const SCAN_DIRS = [
@@ -32,14 +59,14 @@ const FORBIDDEN = [
   // Internal workspace UUID (if any)
   { re: /00000000-0000-0000-0000-000000000001/, label: 'hardcoded workspace UUID pattern' },
   // Jay-specific internal UUIDs (must not reappear)
-  { re: /00000000-0000-4000-8000-000000000001/, label: 'UUID utilisateur Jay interne' },
-  { re: /00000000-0000-4000-8000-000000000002/, label: 'UUID utilisateur Jay interne' },
-  { re: /00000000-0000-4000-8000-000000000003/, label: 'UUID utilisateur Jay interne' },
+  { re: { test: (l) => containsHashed(l, H_UUID_1, 'uuid') }, label: 'UUID utilisateur Jay interne' },
+  { re: { test: (l) => containsHashed(l, H_UUID_2, 'uuid') }, label: 'UUID utilisateur Jay interne' },
+  { re: { test: (l) => containsHashed(l, H_UUID_3, 'uuid') }, label: 'UUID utilisateur Jay interne' },
   // Jay company name (must not appear outside placeholder context)
   { re: /HEY JAY/, label: 'nom de société Jay' },
   // Jay Supabase project ref (prod/staging — must not hardcode)
-  { re: /aaaaaaaaaaaaaaaaaaaa/, label: 'UUID projet Supabase Jay prod' },
-  { re: /bbbbbbbbbbbbbbbbbbbb/, label: 'UUID projet Supabase Jay staging' },
+  { re: { test: (l) => containsHashed(l, H_REF_PROD, 'ref') }, label: 'UUID projet Supabase Jay prod' },
+  { re: { test: (l) => containsHashed(l, H_REF_STAGING, 'ref') }, label: 'UUID projet Supabase Jay staging' },
   // Jardipro integration (Jay-internal ERP)
   { re: /jardipro/, label: 'intégration ERP Jardipro (Jay-interne)' },
   // CV Jay asset
@@ -69,7 +96,7 @@ const ALLOWLIST = {
   ],
   // Generated types from Supabase (project ref in comments/exports)
   'src/integrations/supabase/types.ts': [
-    'aaaaaaaaaaaaaaaaaaaa',
+    { sha256Ref: H_REF_PROD },
   ],
   // Product name "Jay Reach" is authorized everywhere (not a hardcode leak)
   '*': [
@@ -103,7 +130,8 @@ function isAllowlisted(rel, lineNum, lineText) {
     }
     if (rel.includes(key)) {
       const patternList = Array.isArray(patterns) ? patterns : [patterns];
-      if (patternList.some(p => typeof p === 'string' && lineText.includes(p))) return true;
+      if (patternList.some(p => (typeof p === 'string' && lineText.includes(p)) ||
+        (p && typeof p === 'object' && containsHashed(lineText, p.sha256Ref, 'ref')))) return true;
     }
   }
   return false;

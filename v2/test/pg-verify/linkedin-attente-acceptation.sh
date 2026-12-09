@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lot « prêt pour Alex », tâche 9 (#169) : preuve, sur un vrai Postgres 16, qu'un message LinkedIn
+# Lot « prêt pour l'utilisateur final », tâche 9 (#169) : preuve, sur un vrai Postgres 16, qu'un message LinkedIn
 # refusé faute de relation ATTEND l'acceptation de l'invitation au lieu d'arrêter la séquence.
 # Les fonctions de production sont exécutées telles quelles (tick, file, règlement du handler) ;
 # seules les fixtures sont en SQL.

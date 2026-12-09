@@ -172,11 +172,11 @@ describe('construireEntreeAssistant — une source LinkedIn choisie dans l’ass
   it('arrive dans l’entrée envoyée à creerCampagneComplete avec son providerId et sa config, valide contre le vrai schéma zod', () => {
     const config = construireConfigLinkedIn('linkedin_post_engagers', {
       ...etatChampsLinkedInDepuisConfig(),
-      urlPost: 'https://exemple.fr/post',
+      urlPost: 'https://example.com/post',
     });
     expect(champsLinkedInValides('linkedin_post_engagers', {
       ...etatChampsLinkedInDepuisConfig(),
-      urlPost: 'https://exemple.fr/post',
+      urlPost: 'https://example.com/post',
     })).toBe(true);
 
     const sourceLinkedin: SourceAssistant = {
@@ -208,7 +208,7 @@ describe('construireEntreeAssistant — une source LinkedIn choisie dans l’ass
     // filtre d'intitulé déjà armé (issue #164), comme chez Gojiberry. C'est le but — une source
     // d'engageurs sans filtre fait payer un scoring par profil « open to work » ramassé.
     expect(entree.sources[0]!.config).toEqual({
-      urlPost: 'https://exemple.fr/post',
+      urlPost: 'https://example.com/post',
       garder: ['commente', 'reagi'],
       exclusions: {
         intitulesExclus: [...EXCLUSIONS_INTITULE_PAR_DEFAUT],
@@ -222,9 +222,9 @@ describe('construireEntreeAssistant — une source LinkedIn choisie dans l’ass
 
 describe('nombreBoitesActives (R71, tour de correction 4)', () => {
   const boites = [
-    { id: 'b1', identite: 'a@exemple.fr', marque: null },
-    { id: 'b2', identite: 'b@exemple.fr', marque: null },
-    { id: 'b3', identite: 'c@exemple.fr', marque: null },
+    { id: 'b1', identite: 'a@example.com', marque: null },
+    { id: 'b2', identite: 'b@example.com', marque: null },
+    { id: 'b3', identite: 'c@example.com', marque: null },
   ];
 
   it('compte les boîtes cochées quand aucune n’est décochée', () => {
@@ -241,7 +241,7 @@ describe('nombreBoitesActives (R71, tour de correction 4)', () => {
 });
 
 describe('lancementBloqueParLesBoites : seul un email a besoin d\'une boîte', () => {
-  const boites = [{ id: 'b1', identite: 'a@exemple.fr', marque: null }];
+  const boites = [{ id: 'b1', identite: 'a@example.com', marque: null }];
   const toutesDecochees = new Set(['b1']);
 
   it('séquence avec un email et aucune boîte cochée : le lancement est bloqué (R71)', () => {
@@ -263,9 +263,9 @@ describe('lancementBloqueParLesBoites : seul un email a besoin d\'une boîte', (
 
 describe('construireEntreeAssistant — sélection des boîtes d’envoi (R71, tour de correction 4)', () => {
   const boites = [
-    { id: 'b1', identite: 'a@exemple.fr', marque: null },
-    { id: 'b2', identite: 'b@exemple.fr', marque: null },
-    { id: 'b3', identite: 'c@exemple.fr', marque: null },
+    { id: 'b1', identite: 'a@example.com', marque: null },
+    { id: 'b2', identite: 'b@example.com', marque: null },
+    { id: 'b3', identite: 'c@example.com', marque: null },
   ];
   const etatBase = {
     nom: 'Campagne test',
@@ -618,7 +618,7 @@ describe('EtapeEnvoi — repli tuile « @ » pour une boîte de marque inconnue 
   it('boîte sans marque connue -> tuile « @ » (jamais aucune tuile)', () => {
     const html = renderToStaticMarkup(
       <EtapeEnvoi
-        boites={[{ id: 'b1', identite: 'boite@exemple.fr', marque: null }]}
+        boites={[{ id: 'b1', identite: 'boite@example.com', marque: null }]}
         afficherBoites
         boiteIdsDesactivees={new Set()}
         onToggleBoite={() => {}}
@@ -657,7 +657,7 @@ describe('EtapeEnvoi — repli tuile « @ » pour une boîte de marque inconnue 
   it('R71 (tour de correction 4) : aucune boîte cochée -> aide « Choisissez au moins une boîte »', () => {
     const html = renderToStaticMarkup(
       <EtapeEnvoi
-        boites={[{ id: 'b1', identite: 'boite@exemple.fr', marque: null }]}
+        boites={[{ id: 'b1', identite: 'boite@example.com', marque: null }]}
         afficherBoites
         boiteIdsDesactivees={new Set(['b1'])}
         onToggleBoite={() => {}}
@@ -676,7 +676,7 @@ describe('EtapeEnvoi — repli tuile « @ » pour une boîte de marque inconnue 
   it('R71 : au moins une boîte cochée -> pas d’aide « Choisissez au moins une boîte »', () => {
     const html = renderToStaticMarkup(
       <EtapeEnvoi
-        boites={[{ id: 'b1', identite: 'boite@exemple.fr', marque: null }]}
+        boites={[{ id: 'b1', identite: 'boite@example.com', marque: null }]}
         afficherBoites
         boiteIdsDesactivees={new Set()}
         onToggleBoite={() => {}}
@@ -695,7 +695,7 @@ describe('EtapeEnvoi — repli tuile « @ » pour une boîte de marque inconnue 
   it('séquence sans étape email : la carte « Boîtes qui enverront » n\'est pas proposée (elle ne concerne que les étapes email)', () => {
     const html = renderToStaticMarkup(
       <EtapeEnvoi
-        boites={[{ id: 'b1', identite: 'boite@exemple.fr', marque: null }]}
+        boites={[{ id: 'b1', identite: 'boite@example.com', marque: null }]}
         afficherBoites={false}
         boiteIdsDesactivees={new Set()}
         onToggleBoite={() => {}}
@@ -709,7 +709,7 @@ describe('EtapeEnvoi — repli tuile « @ » pour une boîte de marque inconnue 
       />,
     );
     expect(html).not.toContain(LIBELLES.boitesTitre);
-    expect(html).not.toContain('boite@exemple.fr');
+    expect(html).not.toContain('boite@example.com');
     // Le reste de l'étape (relecture, récapitulatif) reste là.
     expect(html).toContain(LIBELLES.recapTitre);
     expect(html).toContain('assistant-envoi-relecture');
@@ -817,12 +817,12 @@ describe('ChampsSourceLinkedIn — champs avec id (R66, tour de correction 2)', 
     expect(rendu(personas.slice(0, 1))).not.toContain('Persona de la source');
     expect(rendu([])).not.toContain('Persona de la source');
 
-    const etat = { ...etatChampsLinkedInDepuisConfig(), urlPost: 'https://exemple.fr/p' };
+    const etat = { ...etatChampsLinkedInDepuisConfig(), urlPost: 'https://example.com/p' };
     expect(champsLinkedInValides('linkedin_post_engagers', etat, 2)).toBe(false);
     expect(champsLinkedInValides('linkedin_post_engagers', { ...etat, personaId: 'p2' }, 2)).toBe(true);
     expect(champsLinkedInValides('linkedin_post_engagers', etat, 1)).toBe(true);
     expect(construireConfigLinkedIn('linkedin_post_engagers', { ...etat, personaId: 'p2' })).toEqual({
-      urlPost: 'https://exemple.fr/p',
+      urlPost: 'https://example.com/p',
       garder: ['commente', 'reagi'],
       exclusions: { intitulesExclus: [...EXCLUSIONS_INTITULE_PAR_DEFAUT], intitulesObligatoires: [] },
       personaId: 'p2',

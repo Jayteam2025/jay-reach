@@ -80,7 +80,7 @@ const MESSAGES: MessageFilAffiche[] = [
     corps: 'Karim, une question sur ton équipe',
     quand: '2026-09-11T09:12:00.000Z',
     quandAffiche: '11 sept., 09:12',
-    expediteur: 'camille.martin@exemple.fr',
+    expediteur: 'camille.martin@example.com',
     destinataire: 'Karim Benali',
     objet: 'Karim, une question sur ton équipe',
     repondDepuis: null,
@@ -110,7 +110,7 @@ function filAvecEtat(etatEnvoi: MessageFilAffiche['etatEnvoi']): MessageFilAffic
       corps: 'Je reviens vers vous sur LinkedIn.',
       quand: null,
       quandAffiche: '',
-      expediteur: 'camille.martin@exemple.fr',
+      expediteur: 'camille.martin@example.com',
       destinataire: 'Karim Benali',
       objet: null,
       repondDepuis: null,
@@ -188,7 +188,7 @@ describe('Réception — rendu des trois volets', () => {
         contact={CONTACT}
         canal="email"
         campagne={CAMPAGNE}
-        boite={{ id: 'boite-1', identite: 'camille.martin@exemple.fr', marque: 'outlook' }}
+        boite={{ id: 'boite-1', identite: 'camille.martin@example.com', marque: 'outlook' }}
         messages={MESSAGES}
         interet={null}
         traite={false}
@@ -206,7 +206,7 @@ describe('Réception — rendu des trois volets', () => {
     expect(html).toContain('séquence arrêtée à la réponse');
     expect(html).toContain('jr-message'); // cartes de messages
     expect(html).toContain('jr-reponse'); // zone de réponse toujours affichée
-    expect(html).toContain('camille.martin@exemple.fr');
+    expect(html).toContain('camille.martin@example.com');
     expect(html).toContain('SalesBlink');
   });
 

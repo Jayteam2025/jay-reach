@@ -521,7 +521,7 @@ async function resolutionDesUrn() {
     (await tentee(111)) === true && !demandes.includes('') && demandes.length === 1 && demandes[0] === 'introuvable', JSON.stringify(demandes));
   check('77 isolement : la date ne touche aucun contact de l autre organisation', (await tentee(108)) === false);
 
-  // Le plafond hebdomadaire de visites de profil (decision JB, 27/10) : les resolutions de ce passage SONT des visites.
+  // Le plafond hebdomadaire de visites de profil (decision produit, 27/10) : les resolutions de ce passage SONT des visites.
   const ctxA = { ex: pool, organisationId: ORG_A };
   const septJours = () => new Date(Date.now() - 7 * 24 * 3_600_000);
   const resolutionsTracees = async () => (await q(`select count(*)::int n from linkedin_requetes where organization_id = $1 and kind = 'resolution_profil'`, [ORG_A])).rows[0].n;
@@ -1489,17 +1489,17 @@ async function reclassementTardif() {
   };
 
   // 173. Le cas réel : classée sans corps (en-têtes automatiques seuls), la séquence reprend, puis le corps arrive.
-  await contact(800, 'exemplo@example.test');
+  await contact(800, 'exemplecorp@example.test');
   await inscrire(800);
   const p1 = await recordInboundReply(pool, org, { contactId: id(800), channel: 'email', body: '', headers: AUTO, providerMessageId: 'urn:li:msg_message:p800' });
   check('173a départ : sans corps, classée auto_absence, séquence en pause (le défaut tel qu il est arrivé)', p1.classification === 'auto_absence' && (await insc(800)).s === 'paused_absence', JSON.stringify([p1.classification, await insc(800)]));
   await q(`update enrollments set status = 'active', resume_at = null where contact_id = $1`, [id(800)]);
-  const p2 = await recordInboundReply(pool, org, { contactId: id(800), channel: 'email', body: 'I am no longer with Exemplo.', headers: AUTO, providerMessageId: 'urn:li:msg_message:p800' });
+  const p2 = await recordInboundReply(pool, org, { contactId: id(800), channel: 'email', body: 'I have left Exemple Corp and this mailbox is not monitored.', headers: AUTO, providerMessageId: 'urn:li:msg_message:p800' });
   const i800 = await insc(800);
   check('173 le corps arrive après coup : le fil devient auto_left_company et la séquence reprise est ARRETEE (contact_left), pas reprise',
     !p2.isNew && p2.reclasse === true && p2.classification === 'auto_left_company' && (await fil(800)) === 'auto_left_company' && i800.s === 'stopped' && i800.stop_reason === 'contact_left', JSON.stringify([p2, await fil(800), i800]));
-  check('173b le corps est stocké sur le message existant, sans second message', (await corps(800)) === 'I am no longer with Exemplo.' && (await nMessages(800)) === 1, `${await corps(800)} / ${await nMessages(800)}`);
-  check('173c un départ n exclut pas', (await etat(800)) === 'active' && (await nSupp('exemplo')) === 0, await etat(800));
+  check('173b le corps est stocké sur le message existant, sans second message', (await corps(800)) === 'I have left Exemple Corp and this mailbox is not monitored.' && (await nMessages(800)) === 1, `${await corps(800)} / ${await nMessages(800)}`);
+  check('173c un départ n exclut pas', (await etat(800)) === 'active' && (await nSupp('exemplecorp')) === 0, await etat(800));
 
   // 174. Corps vide apporté : rien. Corps déjà stocké : rien (même un corps différent).
   await contact(801, 'vide@example.test');
@@ -1521,7 +1521,7 @@ async function reclassementTardif() {
   await inscrire(802);
   await recordInboundReply(pool, org, { contactId: id(802), channel: 'email', body: 'Je suis en conges, de retour le 20.', headers: AUTO, providerMessageId: 'urn:li:msg_message:p802' });
   const avant2 = await empreinte();
-  await recordInboundReply(pool, org, { contactId: id(802), channel: 'email', body: 'I am no longer with Exemplo.', headers: AUTO, providerMessageId: 'urn:li:msg_message:p802' });
+  await recordInboundReply(pool, org, { contactId: id(802), channel: 'email', body: 'I have left Exemple Corp and this mailbox is not monitored.', headers: AUTO, providerMessageId: 'urn:li:msg_message:p802' });
   check('175 un corps déjà stocké n est jamais réécrit ni reclassé, même si le corps apporté diffère', (await empreinte()) === avant2 && (await fil(802)) === 'auto_absence');
 
   // 176. human_reply retrouvée : exclusion posée, séquence en replied. Rejouée, rien de plus.
@@ -1542,7 +1542,7 @@ async function reclassementTardif() {
   // 177. Une human_reply n est jamais déclassée par un corps tardif.
   await contact(804, 'jamais@example.test');
   await recordInboundReply(pool, org, { contactId: id(804), channel: 'email', body: '', providerMessageId: 'urn:li:msg_message:p804' });
-  const r804 = await recordInboundReply(pool, org, { contactId: id(804), channel: 'email', body: 'I am no longer with Exemplo.', providerMessageId: 'urn:li:msg_message:p804' });
+  const r804 = await recordInboundReply(pool, org, { contactId: id(804), channel: 'email', body: 'I have left Exemple Corp and this mailbox is not monitored.', providerMessageId: 'urn:li:msg_message:p804' });
   check('177 une human_reply (déjà exclue) n est pas déclassée par un corps tardif, et n alerte pas', r804.reclasse === false && (await fil(804)) === 'human_reply' && (await etat(804)) === 'do_not_contact', `${await fil(804)} / ${await etat(804)}`);
 
   // 178. Un message qui n est pas le dernier du fil porte son corps, mais pas la classification du fil.
@@ -1550,9 +1550,9 @@ async function reclassementTardif() {
   await recordInboundReply(pool, org, { contactId: id(805), channel: 'email', body: '', headers: AUTO, providerMessageId: 'urn:li:msg_message:p805a' });
   await q(`update thread_messages set sent_at = now() - interval '2 days' where provider_message_id = 'urn:li:msg_message:p805a'`);
   await q(`insert into thread_messages (thread_id, direction, body, provider_message_id, headers, sent_at) select thread_id, 'in', 'Je suis en conges.', 'urn:li:msg_message:p805b', '{"auto-submitted":"auto-replied"}'::jsonb, now() from thread_messages where provider_message_id = 'urn:li:msg_message:p805a'`);
-  await recordInboundReply(pool, org, { contactId: id(805), channel: 'email', body: 'I am no longer with Exemplo.', headers: AUTO, providerMessageId: 'urn:li:msg_message:p805a' });
+  await recordInboundReply(pool, org, { contactId: id(805), channel: 'email', body: 'I have left Exemple Corp and this mailbox is not monitored.', headers: AUTO, providerMessageId: 'urn:li:msg_message:p805a' });
   const b805 = (await q(`select body from thread_messages where provider_message_id = 'urn:li:msg_message:p805a'`)).rows[0].body;
-  check('178 un message plus ancien que le dernier du fil : son corps est complété, la classification du fil (portée par le dernier) ne bouge pas', b805 === 'I am no longer with Exemplo.' && (await fil(805)) === 'auto_absence', `${b805} / ${await fil(805)}`);
+  check('178 un message plus ancien que le dernier du fil : son corps est complété, la classification du fil (portée par le dernier) ne bouge pas', b805 === 'I have left Exemple Corp and this mailbox is not monitored.' && (await fil(805)) === 'auto_absence', `${b805} / ${await fil(805)}`);
 
   // Rejeu sur l existant. Fixtures posées en SQL : ce sont des états hérités, sans passer par le correctif.
   const poser = async (n, email, classification, corpsMsg, headers, { statutContact = 'active', canal = 'email', url = null } = {}) => {
@@ -1561,7 +1561,7 @@ async function reclassementTardif() {
     await q(`insert into thread_messages (thread_id, direction, body, headers, sent_at) values ($1, 'in', $2, $3::jsonb, now() - interval '1 hour')`, [f, corpsMsg, headers ? JSON.stringify(headers) : null]);
     return f;
   };
-  await poser(810, 'r-parti@example.test', 'auto_absence', 'I am no longer with Exemplo.', AUTO);
+  await poser(810, 'r-parti@example.test', 'auto_absence', 'I have left Exemple Corp and this mailbox is not monitored.', AUTO);
   await inscrire(810);
   await poser(811, 'r-humain@example.test', 'auto_absence', 'Oui, rappelez-moi demain.', null, { url: 'https://www.linkedin.com/in/r-humain-811' });
   await inscrire(811);
@@ -1569,7 +1569,7 @@ async function reclassementTardif() {
   await poser(813, 'r-vide@example.test', 'auto_absence', '', AUTO);
   await poser(814, 'r-deja@example.test', 'auto_absence', 'Non merci.', null, { statutContact: 'do_not_contact' });
   await q(`insert into suppressions (organization_id, scope, value, reason, origin) values ($1, 'email', 'r-deja@example.test', 'operator_do_not_contact', 'manual')`, [org]);
-  await poser(815, 'r-humain-deja@example.test', 'human_reply', 'I am no longer with Exemplo.', null);
+  await poser(815, 'r-humain-deja@example.test', 'human_reply', 'I have left Exemple Corp and this mailbox is not monitored.', null);
   // Deux fils, un seul contact : exclu une fois.
   await poser(816, 'r-deux@example.test', 'auto_absence', 'Bonjour, ça m intéresse.', null);
   await inscrire(816);
@@ -1642,7 +1642,7 @@ async function reclassementTardif() {
   const e842 = await erreur((async () => { r842 = await recordInboundReply(pool, org, { contactId: id(842), channel: 'email', body: 'corps empoisonne', headers: AUTO, providerMessageId: 'urn:li:msg_message:p842' }); })());
   check('190 une panne à l écriture du corps tardif ne fait pas lever la relève : isNew false, reclasse false, corps toujours vide', e842 === null && r842?.isNew === false && r842?.reclasse === false && (await corps(842)) === '', JSON.stringify([e842?.message, r842, await corps(842)]));
   await q(`drop trigger jr_t10_poison_corps on thread_messages`);
-  const r842b = await recordInboundReply(pool, org, { contactId: id(842), channel: 'email', body: 'I am no longer with Exemplo.', headers: AUTO, providerMessageId: 'urn:li:msg_message:p842' });
+  const r842b = await recordInboundReply(pool, org, { contactId: id(842), channel: 'email', body: 'I have left Exemple Corp and this mailbox is not monitored.', headers: AUTO, providerMessageId: 'urn:li:msg_message:p842' });
   check('190b la panne passée, le passage suivant rattrape le corps et reclasse', r842b.reclasse === true && (await fil(842)) === 'auto_left_company', JSON.stringify(r842b));
 
   // 191. Un message connu au corps déjà stocké (99 % des relèves) n ouvre AUCUNE transaction ; le témoin : un corps vide en ouvre une.
@@ -2028,7 +2028,7 @@ async function gardesDInscription() {
   check('223 inscription depuis une liste : un contact devenu exclu entre la lecture et l insertion n est pas inscrit', (await statut(982)) === 0, JSON.stringify([res, await statut(982)]));
   check('223b paire : l autre contact de la liste est inscrit', (await statut(983)) === 1 && res.ajoutes === 1, JSON.stringify([res, await statut(983)]));
 
-  // Une inscription par campagne, quel qu'en soit le statut (tache 8 du lot pret pour Alex) : l'index partiel et son `on conflict` ne voient
+  // Une inscription par campagne, quel qu'en soit le statut (tache 8 du lot « utilisateur final ») : l'index partiel et son `on conflict` ne voient
   // que les inscriptions VIVANTES, donc reimporter le fichier ou rajouter la liste reinscrivait une personne dont la sequence etait terminee.
   const csvDeuxFois = { campagneId: camp, nom: 'Import G2', fileName: 'g2.csv',
     parsed: { headers: ['Prenom', 'Email'], rows: [{ Prenom: 'Deja', Email: 'deja-csv@example.test' }, { Prenom: 'Neuf', Email: 'neuf-csv@example.test' }] },

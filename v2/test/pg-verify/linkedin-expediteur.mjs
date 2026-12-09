@@ -45,7 +45,7 @@ async function org() {
 }
 const ligneLi = (o, identity, actif, ageJours) =>
   q(`insert into senders (organization_id, kind, identity, display_name, is_active, daily_quota, provider_id, created_at)
-     values ($1, 'linkedin', $2, 'JB (LinkedIn)', $3, 25, 'extension', now() - ($4 || ' days')::interval) returning id`,
+     values ($1, 'linkedin', $2, 'Test (LinkedIn)', $3, 25, 'extension', now() - ($4 || ' days')::interval) returning id`,
     [o.id, identity, actif, String(ageJours)]).then((r) => r.rows[0].id);
 const lignes = (o) => q(`select id, identity, display_name, is_active, daily_quota, business_hours, timezone from senders
                           where organization_id = $1 and kind = 'linkedin' order by created_at`, [o.id]).then((r) => r.rows);
@@ -56,10 +56,10 @@ async function creation() {
   const o = await org();
   await q(`insert into linkedin_settings (organization_id, daily_cap, weekly_cap, send_from_hour, send_to_hour, send_days, timezone)
            values ($1, 17, 80, 8, 17, '{1,2,3}', 'Europe/Lisbon')`, [o.id]);
-  const id = await garantirExpediteurLinkedIn(o.ctx, 'camille-martin', 'camille-martin (LinkedIn)');
+  const id = await garantirExpediteurLinkedIn(o.ctx, 'prenom-nom-test', 'prenom-nom-test (LinkedIn)');
   const rs = await lignes(o);
   check('1. une seule ligne, active, celle que la fonction rend', rs.length === 1 && rs[0].is_active && rs[0].id === id, `${rs.length} ligne(s)`);
-  check('1a. identité et nom affiché posés', rs[0]?.identity === 'camille-martin' && rs[0]?.display_name === 'camille-martin (LinkedIn)');
+  check('1a. identité et nom affiché posés', rs[0]?.identity === 'prenom-nom-test' && rs[0]?.display_name === 'prenom-nom-test (LinkedIn)');
   check('1b. quota lu dans linkedin_settings, pas en dur', rs[0]?.daily_quota === 17, String(rs[0]?.daily_quota));
   check('1c. fenêtre et fuseau lus dans linkedin_settings',
     (({ startHour, endHour, days } = rs[0]?.business_hours ?? {}) => startHour === 8 && endHour === 17 && days?.join() === '1,2,3')() && rs[0]?.timezone === 'Europe/Lisbon',
@@ -73,26 +73,26 @@ async function creation() {
 async function reprise() {
   console.log('\n2b. une ligne existante est reprise, jamais doublée');
   const o = await org();
-  const ancien = await ligneLi(o, 'jb-linkedin', false, 30);
-  const id = await garantirExpediteurLinkedIn(o.ctx, 'camille-martin', 'camille-martin (LinkedIn)');
+  const ancien = await ligneLi(o, 'ancien-compte-linkedin', false, 30);
+  const id = await garantirExpediteurLinkedIn(o.ctx, 'prenom-nom-test', 'prenom-nom-test (LinkedIn)');
   const rs = await lignes(o);
   check('2a. même ligne reprise, aucune créée', id === ancien && rs.length === 1, `${rs.length} ligne(s)`);
-  check('2b. rendue active, identité et nom mis à jour', rs[0]?.is_active && rs[0]?.identity === 'camille-martin' && rs[0]?.display_name === 'camille-martin (LinkedIn)');
+  check('2b. rendue active, identité et nom mis à jour', rs[0]?.is_active && rs[0]?.identity === 'prenom-nom-test' && rs[0]?.display_name === 'prenom-nom-test (LinkedIn)');
 }
 
 async function cas_reel() {
-  console.log('\n3. le cas réel du 12/10 : deux lignes jb-linkedin, une active et une inactive');
+  console.log('\n3. le cas réel du 12/10 : deux lignes ancien-compte-linkedin, une active et une inactive');
   // Les deux ordres possibles : on ne sait pas laquelle des deux est la plus ancienne, la règle doit tenir dans les deux.
   for (const [nom, ageActive, ageInactive] of [['la plus ancienne est inactive', 5, 20], ['la plus ancienne est active', 20, 5]]) {
     const o = await org();
-    const active = await ligneLi(o, 'jb-linkedin', true, ageActive);
-    const inactive = await ligneLi(o, 'jb-linkedin', false, ageInactive);
+    const active = await ligneLi(o, 'ancien-compte-linkedin', true, ageActive);
+    const inactive = await ligneLi(o, 'ancien-compte-linkedin', false, ageInactive);
     const plusAncienne = ageActive > ageInactive ? active : inactive;
     await q(`insert into senders (organization_id, kind, identity, is_active) values ($1, 'email', 'boite@exemple.fr', true)`, [o.id]);
-    const id = await garantirExpediteurLinkedIn(o.ctx, 'jb-reel', 'jb-reel (LinkedIn)');
+    const id = await garantirExpediteurLinkedIn(o.ctx, 'compte-test', 'compte-test (LinkedIn)');
     const rs = await lignes(o);
     check(`3. (${nom}) exactement UNE ligne active`, actives(rs).length === 1, `${actives(rs).length} active(s)`);
-    check(`3a. (${nom}) c'est la plus ancienne, qui porte l'identité du compte connecté`, id === plusAncienne && actives(rs)[0]?.id === plusAncienne && actives(rs)[0]?.identity === 'jb-reel');
+    check(`3a. (${nom}) c'est la plus ancienne, qui porte l'identité du compte connecté`, id === plusAncienne && actives(rs)[0]?.id === plusAncienne && actives(rs)[0]?.identity === 'compte-test');
     check(`3b. (${nom}) aucune ligne créée, aucune supprimée (les liaisons contact survivent)`, rs.length === 2);
     const mail = (await q(`select is_active from senders where organization_id = $1 and kind = 'email'`, [o.id])).rows[0];
     check(`3c. (${nom}) la boîte email n'est pas touchée`, mail?.is_active === true);
@@ -102,10 +102,10 @@ async function cas_reel() {
 async function idempotence() {
   console.log('\n4. deux appels de suite');
   const o = await org();
-  await ligneLi(o, 'jb-linkedin', true, 10);
-  await ligneLi(o, 'jb-linkedin', false, 3);
-  const a = await garantirExpediteurLinkedIn(o.ctx, 'jb-reel', 'jb');
-  const b = await garantirExpediteurLinkedIn(o.ctx, 'jb-reel', 'jb');
+  await ligneLi(o, 'ancien-compte-linkedin', true, 10);
+  await ligneLi(o, 'ancien-compte-linkedin', false, 3);
+  const a = await garantirExpediteurLinkedIn(o.ctx, 'compte-test', 'test');
+  const b = await garantirExpediteurLinkedIn(o.ctx, 'compte-test', 'test');
   const rs = await lignes(o);
   check('4. même ligne rendue deux fois, une seule active, trois lignes en tout inchangées', a === b && actives(rs).length === 1 && rs.length === 2, `${actives(rs).length} active(s) / ${rs.length}`);
 }
@@ -116,7 +116,7 @@ async function concurrence() {
   const detail = [];
   for (let i = 0; i < 30; i += 1) {
     const o = await org();
-    const ids = await Promise.all(Array.from({ length: 8 }, () => garantirExpediteurLinkedIn(o.ctx, 'jb-reel', 'jb')));
+    const ids = await Promise.all(Array.from({ length: 8 }, () => garantirExpediteurLinkedIn(o.ctx, 'compte-test', 'test')));
     const rs = await lignes(o);
     if (!(rs.length === 1 && actives(rs).length === 1 && new Set(ids).size === 1)) {
       fautives += 1;
@@ -134,8 +134,8 @@ const piloteFaux = (ordre = []) => ({
 async function deconnexion() {
   console.log('\n7. la déconnexion désactive l\'expéditeur et révoque la session');
   const o = await org();
-  await ligneLi(o, 'jb-linkedin', true, 5);
-  await ligneLi(o, 'jb-linkedin', false, 2);
+  await ligneLi(o, 'ancien-compte-linkedin', true, 5);
+  await ligneLi(o, 'ancien-compte-linkedin', false, 2);
   const autre = await org();
   await ligneLi(autre, 'autre', true, 5);
   await q(`insert into linkedin_server_sessions (organization_id, status) values ($1, 'active')`, [o.id]);
@@ -148,7 +148,7 @@ async function deconnexion() {
   const st = (await q(`select status, blocked_reason from linkedin_server_sessions where organization_id = $1`, [o.id])).rows[0];
   check('7c. session révoquée', st?.status === 'bloquee' && st?.blocked_reason === 'revoquee', JSON.stringify(st));
   // Puis la reconnexion reprend la ligne la plus ancienne : une seule active.
-  await garantirExpediteurLinkedIn(o.ctx, 'camille-martin', 'camille-martin (LinkedIn)');
+  await garantirExpediteurLinkedIn(o.ctx, 'prenom-nom-test', 'prenom-nom-test (LinkedIn)');
   check('7d. une reconnexion rend UNE ligne active, la plus ancienne', actives(await lignes(o)).length === 1);
 }
 
@@ -156,13 +156,13 @@ const audit = (o, action) => q(`select diff from audit_events where organization
 async function changementDeCompte() {
   console.log('\n6. changement de compte : la ligne est gardée, le basculement est consigné');
   const o = await org();
-  const ligne = await ligneLi(o, 'jb-linkedin', true, 10);
-  await garantirExpediteurLinkedIn(o.ctx, 'jb-linkedin', 'jb-linkedin (LinkedIn)');
+  const ligne = await ligneLi(o, 'ancien-compte-linkedin', true, 10);
+  await garantirExpediteurLinkedIn(o.ctx, 'ancien-compte-linkedin', 'ancien-compte-linkedin (LinkedIn)');
   check('6. même compte : rien de consigné', (await audit(o, 'linkedin.expediteur_compte_change')).length === 0);
-  const id = await garantirExpediteurLinkedIn(o.ctx, 'camille-martin', 'camille-martin (LinkedIn)');
+  const id = await garantirExpediteurLinkedIn(o.ctx, 'prenom-nom-test', 'prenom-nom-test (LinkedIn)');
   const ev = await audit(o, 'linkedin.expediteur_compte_change');
   check('6a. autre compte : même ligne gardée', id === ligne && (await lignes(o)).length === 1);
-  check('6b. un événement avec ancienne et nouvelle identité', ev.length === 1 && ev[0].ancienneIdentite === 'jb-linkedin' && ev[0].nouvelleIdentite === 'camille-martin', JSON.stringify(ev));
+  check('6b. un événement avec ancienne et nouvelle identité', ev.length === 1 && ev[0].ancienneIdentite === 'ancien-compte-linkedin' && ev[0].nouvelleIdentite === 'prenom-nom-test', JSON.stringify(ev));
 }
 
 const erreurDe = async (fn) => { try { await fn(); return null; } catch (e) { return e; } };
@@ -178,7 +178,7 @@ async function indexUnique() {
 
   // L'ancien chemin (extension) : modifierCompteLinkedIn crée sa ligne par upsert sur provider_ref. Il doit échouer bruyamment.
   const o2 = await org();
-  await garantirExpediteurLinkedIn(o2.ctx, 'jb-linkedin', 'jb');
+  await garantirExpediteurLinkedIn(o2.ctx, 'ancien-compte-linkedin', 'test');
   const user = (await q(`insert into auth.users (email) values ($1) returning id`, [`ext-${Date.now()}@t.local`])).rows[0].id;
   await q(`insert into extension_tokens (token_hash, organization_id, user_id, is_active) values ($1, $2, $3, true)`, [`h${Date.now()}`, o2.id, user]);
   const ctxAdmin = { ex: pool, organisationId: o2.id, utilisateurId: user, role: 'admin' };
@@ -208,13 +208,13 @@ async function intentionDeDeconnexion() {
   check('9a. demanderDeconnexion persiste l\'intention avant tout message', (await lire(o)) !== null);
 
   o = await org();
-  await ligneLi(o, 'jb-linkedin', true, 3);
+  await ligneLi(o, 'ancien-compte-linkedin', true, 3);
   await traiterMessageConnexion(pool, msg(o), { deconnecter: base(bon()) });
   check('9. déconnexion réussie : intention soldée, expéditeur désactivé', (await lire(o)) === null && actives(await lignes(o)).length === 0);
   check('9a2. issue consignée en réussi', (await audit(o, 'linkedin.deconnexion_terminee')).at(-1)?.statut === 'reussi');
 
   o = await org();
-  await ligneLi(o, 'jb-linkedin', true, 3);
+  await ligneLi(o, 'ancien-compte-linkedin', true, 3);
   await traiterMessageConnexion(pool, msg(o), { deconnecter: base(cassé()) });
   check('9b. cookies NON effacés : l\'intention reste en base, l\'issue est un échec', (await lire(o)) !== null && (await audit(o, 'linkedin.deconnexion_terminee')).at(-1)?.statut === 'echec');
   oublierConnexionsEnCours();
@@ -321,7 +321,7 @@ async function fenetres() {
   // 12. identité de repli : pas d'audit parasite.
   o = await org();
   await garantirExpediteurLinkedIn(o.ctx, 'compte-non-lu', 'compte-non-lu (LinkedIn)');
-  await garantirExpediteurLinkedIn(o.ctx, 'camille-martin', 'camille-martin (LinkedIn)');
+  await garantirExpediteurLinkedIn(o.ctx, 'prenom-nom-test', 'prenom-nom-test (LinkedIn)');
   check('12. repli puis vraie identité : aucun « changement de compte »', (await audit(o, 'linkedin.expediteur_compte_change')).length === 0);
   await garantirExpediteurLinkedIn(o.ctx, 'autre-personne', 'autre-personne (LinkedIn)');
   check('12a. deux vraies identités différentes : consigné', (await audit(o, 'linkedin.expediteur_compte_change')).length === 1);

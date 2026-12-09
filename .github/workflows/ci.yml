@@ -105,6 +105,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Données réelles dans le dépôt public
+        run: node scripts/check-donnees-publiques.mjs
+
       - name: Detect secrets with gitleaks
         run: |
           # Install gitleaks (tarball release) puis scan de tout l'historique.

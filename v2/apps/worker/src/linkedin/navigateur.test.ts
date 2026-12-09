@@ -338,17 +338,17 @@ describe('une navigation en cours ne fait pas echouer la commande', () => {
 });
 
 describe('releverTitulaire', () => {
-  const URL_RDAP = 'https://rdap.db.ripe.net/ip/203.0.113.162';
+  const URL_RDAP = 'https://rdap.db.ripe.net/ip/198.51.100.23';
   const adr = (label: string) => ['adr', { label }, 'text', ['', '', '', '', '', '', '']];
   const rdap = {
-    name: 'NADEJDA-NET',
+    name: 'EXEMPLE-NET',
     country: 'FR',
     entities: [
       {
-        vcardArray: ['vcard', [['version', {}, 'text', '4.0'], adr('Sofia, Bulgaria\nKukush Str., Bl.58')]],
+        vcardArray: ['vcard', [['version', {}, 'text', '4.0'], adr('Exempleville, Bulgaria\nRue Test 12')]],
         entities: [
-          { vcardArray: ['vcard', [['adr', {}, 'text', ['', '', 'Nadejda.Net Ltd', 'Sofia', '', '1233', 'BULGARIA']]]] },
-          { vcardArray: ['vcard', [adr('Sofia, Bulgaria  Kukush Str., Bl.58')]] },
+          { vcardArray: ['vcard', [['adr', {}, 'text', ['', '', 'Exemple.Net Ltd', 'Exempleville', '', '1233', 'BULGARIA']]]] },
+          { vcardArray: ['vcard', [adr('Exempleville, Bulgaria  Rue Test 12')]] },
         ],
       },
     ],
@@ -356,31 +356,31 @@ describe('releverTitulaire', () => {
 
   it('extrait nom, pays declare et adresses, y compris celles des entites imbriquees', async () => {
     const { p, requetes } = pilote({ [URL_RDAP]: { statut: 200, corps: JSON.stringify(rdap) } });
-    const t = await releverTitulaire(p, '203.0.113.162');
+    const t = await releverTitulaire(p, '198.51.100.23');
     expect(requetes).toEqual([URL_RDAP]);
-    expect(t?.nom).toBe('NADEJDA-NET');
+    expect(t?.nom).toBe('EXEMPLE-NET');
     expect(t?.paysDeclare).toBe('FR');
-    expect(t?.adresses).toEqual(['Sofia, Bulgaria Kukush Str., Bl.58', 'Nadejda.Net Ltd Sofia 1233 BULGARIA']);
+    expect(t?.adresses).toEqual(['Exempleville, Bulgaria Rue Test 12', 'Exemple.Net Ltd Exempleville 1233 BULGARIA']);
   });
 
   it('rend null sur un statut non 200', async () => {
     const { p } = pilote({ [URL_RDAP]: { statut: 404, corps: '{}' } });
-    expect(await releverTitulaire(p, '203.0.113.162')).toBeNull();
+    expect(await releverTitulaire(p, '198.51.100.23')).toBeNull();
   });
 
   it('rend null sur un corps illisible', async () => {
     const { p } = pilote({ [URL_RDAP]: { statut: 200, corps: '<html>' } });
-    expect(await releverTitulaire(p, '203.0.113.162')).toBeNull();
+    expect(await releverTitulaire(p, '198.51.100.23')).toBeNull();
   });
 
   it('rend null sur un schema inattendu', async () => {
     const { p } = pilote({ [URL_RDAP]: { statut: 200, corps: JSON.stringify({ entities: 'non' }) } });
-    expect(await releverTitulaire(p, '203.0.113.162')).toBeNull();
+    expect(await releverTitulaire(p, '198.51.100.23')).toBeNull();
   });
 
   it('ne leve jamais sur une panne reseau', async () => {
     const { p } = pilote({ [URL_RDAP]: new Error('http://user:secret@proxy:1080 refuse') });
-    await expect(releverTitulaire(p, '203.0.113.162')).resolves.toBeNull();
+    await expect(releverTitulaire(p, '198.51.100.23')).resolves.toBeNull();
   });
 });
 
@@ -446,7 +446,7 @@ describe('requete : GET et POST depuis la page', () => {
     const { pilote, appels } = await piloteQuiCapte('JSESSIONID="ajax:42"; autre=1');
     await pilote.requete(VOYAGER);
     await pilote.requete(VOYAGER, {}, { a: 1 });
-    await pilote.requete('https://ipinfo.io/1.2.3.4/json', {}, { a: 1 });
+    await pilote.requete('https://ipinfo.io/203.0.113.8/json', {}, { a: 1 });
     expect(appels[0]?.init.headers['csrf-token']).toBe('ajax:42');
     expect(appels[1]?.init.headers['csrf-token']).toBe('ajax:42');
     expect(appels[2]?.init.headers['csrf-token']).toBeUndefined();

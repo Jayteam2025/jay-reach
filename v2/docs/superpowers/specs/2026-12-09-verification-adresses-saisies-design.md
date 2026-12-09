@@ -5,7 +5,7 @@ Date : 09/12/2026 · Chantier « Vérification des adresses saisies » · Suite 
 ## Intention
 
 Depuis #228, une adresse saisie à l'ajout manuel ou importée en CSV entre en `email_status = 'valid'` : l'utilisateur
-(Alexandre) la vérifie dans Reoon avant de l'ajouter. JB veut pouvoir, un jour, confier cette vérification à Jay Reach au
+(le client) la vérifie dans Reoon avant de l'ajouter. JB veut pouvoir, un jour, confier cette vérification à Jay Reach au
 lieu de faire confiance d'office. Tant que rien n'est activé, le comportement de #228 reste celui d'aujourd'hui.
 
 ## Objectifs

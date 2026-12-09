@@ -11,14 +11,14 @@ Deno.test("isInvalidLinkedinUrl: null/undefined → invalid", () => {
 });
 
 Deno.test("isInvalidLinkedinUrl: valid profile URL → valid", () => {
-  assertEquals(isInvalidLinkedinUrl("https://www.linkedin.com/in/jean-exemple-650284156/"), false);
+  assertEquals(isInvalidLinkedinUrl("https://www.linkedin.com/in/jean-morlet-650284156/"), false);
   assertEquals(isInvalidLinkedinUrl("https://linkedin.com/in/someone"), false);
   assertEquals(isInvalidLinkedinUrl("https://fr.linkedin.com/in/sarah-delmas-7b006b75"), false);
 });
 
 Deno.test("isInvalidLinkedinUrl: LinkedIn search URL → invalid", () => {
   assertEquals(
-    isInvalidLinkedinUrl("https://www.linkedin.com/search/results/people/?keywords=maxime%20godart"),
+    isInvalidLinkedinUrl("https://www.linkedin.com/search/results/people/?keywords=paul%20duchene"),
     true
   );
   assertEquals(isInvalidLinkedinUrl("https://linkedin.com/search?q=foo"), true);

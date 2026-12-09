@@ -7,8 +7,8 @@
  * crédit FullEnrich supplementaire.
  *
  * Verifie empiriquement (04/2026) sur 15 domaines reels :
- * - 8 HIGH (>=85% confidence) -> deduction sans verif Reoon (paprec, elis,
- *   pointp, theodore, paritel, saint-gobain, bio3g, safrangroup)
+ * - 8 HIGH (>=85% confidence) -> deduction sans verif Reoon (huit entreprises
+ *   de secteurs varies)
  * - 6 MEDIUM (65-84%) -> deduction + verif Reoon avant display
  * - 1 SKIP : trop peu d'echantillons ou pattern hetereogene
  */
@@ -31,8 +31,8 @@ export type PatternTier = "high" | "medium" | "skip";
  * Seuils de classification.
  *
  * NOTE 2026-04-28 : medium remonte de 0.65 a 0.85 apres observation prod.
- * Sur 20 verifs Reoon power de deductions tier=medium (ex: soprasteria 73%,
- * rexel 76%, pg 81%, yoplait 84%), Reoon a refuse tous les emails (14
+ * Sur 20 verifs Reoon power de deductions tier=medium (ex: quatre entreprises
+ * a 73 %, 76 %, 81 % et 84 %), Reoon a refuse tous les emails (14
  * "invalid" + 6 "unknown", 0 "valid"). Conclusion : sous 85% de confidence,
  * la deduction est trop fragile et Reoon le confirme. On gaspillait des
  * credits Reoon sans rien obtenir. Le tier MEDIUM devient donc un range
@@ -59,7 +59,7 @@ interface PatternBuilder {
  *
  * Pourquoi : les emails B2B suivent des conventions strictes sans accent et
  * sans espace, mais les tirets dans les prenoms composes sont preserves
- * (verifie sur paprec, elis, pointp).
+ * (verifie sur trois entreprises).
  */
 export function normalizeNamePart(s: string | null | undefined, opts: { stripSpaces?: boolean } = {}): string {
   if (!s) return "";
@@ -111,7 +111,7 @@ export interface PatternDetectionResult {
  * tronquees (first ou last < 2 chars, type "A H") et les initiales coupees
  * ("LAURENT F.", "julien T."). Ces lignes viennent de scraps LinkedIn
  * sur des profils prives et faussent la confidence sans signal utile sur
- * le pattern reel. Bug observe sur Rexel 2026-05 : 7 samples polluants
+ * le pattern reel. Bug observe sur un grand compte en 2026-05 : 7 samples polluants
  * tiraient la confidence de 92% a 80.7%.
  */
 function isUsableSample(s: EmailSample): boolean {
@@ -233,8 +233,8 @@ export function buildEmail(
   const local = builder.build(firstName ?? "", lastName ?? "");
   if (!local) return null;
   // Strip espaces du local-part : un email RFC 5322 valide n'en contient
-  // jamais. Bug Engie 2026-05-18 : first_name compose "EL YAMANI" produisait
-  // "el prenom.nom@example.com" (invalide). Le strip cote build evite ca
+  // jamais. Bug 2026-05-18 : first_name compose "EL HARRAK" produisait
+  // "el harrak.bellamy@energie-groupe.test" (invalide). Le strip cote build evite ca
   // sans casser la detection tolerante (Marie Laure / marie-laure).
   const cleanLocal = local.replace(/\s+/g, "");
   if (!cleanLocal) return null;

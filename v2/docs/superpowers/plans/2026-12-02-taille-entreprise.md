@@ -40,7 +40,7 @@
 - Create: `apps/worker/src/linkedin/taille-entreprise.ts`
 - Create: `apps/worker/src/linkedin/taille-entreprise.test.ts`
 - Create: `apps/worker/src/linkedin/fixtures/taille/` (fixtures JSON anonymisées)
-- Source du relevé (hors dépôt, NE PAS committer tel quel) : `C:\Users\utilisateur\AppData\Local\Temp\claude\6dc232d6f9c6228e\7753356e-0db5-424a-8ad1-ee4323cafb14\scratchpad\releve-brut.json` (clés `positionGroups_step`, `positionGroups_math`, `search_ventes` {statut, corps}, `search_queryid_mort` {statut 500, corps})
+- Source du relevé (hors dépôt, NE PAS committer tel quel) : un fichier temporaire de la session de relevé (clés `positionGroups_step`, `positionGroups_math`, `search_ventes` {statut, corps}, `search_queryid_mort` {statut 500, corps})
 
 **Interfaces:**
 - Produces:
@@ -204,6 +204,6 @@ Rendu (spec §7) : bloc Entreprise dans la fiche — nom (lien vers la page Link
 
 1. Revue de toute la branche sur un modèle plus capable (`opus`).
 2. Appliquer la migration en base (MCP, transaction, enregistrement de version, vérification des colonnes et de l'index).
-3. Redéployer le worker sur le VPS (via `ssh poste-admin` puis `ssh hote-vps`), puis `jay-reach linkedin taille <profil>` sur trois prospects déjà contactés : comparer au relevé du 02/12.
+3. Redéployer le worker sur le VPS (voir `deploy/vps/README.md`), puis `jay-reach linkedin taille <profil>` sur trois prospects déjà contactés : comparer au relevé du 02/12.
 4. PR, fusion (`gh pr merge <N> --squash --delete-branch --admin`), Vercel déploie l'app.
-5. Recette : proposer à JB le réglage d'une source d'Alex AVANT de le poser ; puis vérifier en base mesures, rattachements, un écart et une « taille inconnue » ; puis la fiche et la liste à l'écran.
+5. Recette : proposer à JB le réglage d'une source du client AVANT de le poser ; puis vérifier en base mesures, rattachements, un écart et une « taille inconnue » ; puis la fiche et la liste à l'écran.

@@ -5,7 +5,7 @@ Cadré avec JB le 03/12/2026.
 
 ## Pourquoi
 
-Alex repère des personnes en dehors des sources automatiques : en naviguant sur LinkedIn, sur un
+Le client repère des personnes en dehors des sources automatiques : en naviguant sur LinkedIn, sur un
 salon, par une recommandation. Il veut les faire entrer dans une campagne sans passer par un
 fichier. L'extension navigateur, qui le permettait, est gelée et ne sera pas réactivée (CLAUDE.md).
 La saisie se fait donc dans l'app.
@@ -14,9 +14,9 @@ La saisie se fait donc dans l'app.
 
 - Trois façons d'ajouter : **coller des URL de profil LinkedIn**, **un formulaire**, et l'**import
   CSV** (qui existe déjà).
-- Un lead manuel **passe outre le scoring et le filtre de taille d'entreprise** : c'est Alex qui
+- Un lead manuel **passe outre le scoring et le filtre de taille d'entreprise** : c'est le client qui
   l'a choisi. Il reste **toujours bloqué** par « Ne plus contacter » et les exclusions.
-- Lead déjà en cours dans une autre campagne ou déjà contacté : **l'écran avertit, Alex décide**.
+- Lead déjà en cours dans une autre campagne ou déjà contacté : **l'écran avertit, le client décide**.
 - **Champ « post » facultatif** : l'URL du post auquel la personne a réagi, une colonne en CSV. Le
   post suit le circuit actuel (fiche, sujet par l'IA, relecture du post), pour que `{{post_sujet}}`
   se résolve comme pour un engageur collecté.
@@ -132,7 +132,7 @@ post, l'aperçu prévient que ces leads seront bloqués en File du jour.
 
 Ces précisions priment sur les sections ci-dessus en cas d'écart.
 
-1. **Plafond du jour de la campagne : non appliqué** aux leads manuels. Alex les a choisis un par un,
+1. **Plafond du jour de la campagne : non appliqué** aux leads manuels. Le client les a choisis un par un,
    et les volumes sont faibles. Les plafonds d'ENVOI par expéditeur s'appliquent comme toujours au
    départ, et c'est eux qui protègent le compte. L'inscription est directe, comme `importerCsv`, et
    le chemin commun vit dans `packages/core`. Il reprend explicitement les gardes d'inscription

@@ -146,7 +146,7 @@ describe('TableContacts', () => {
         lignes={[
           ligne({
             statut: 'a_repondu',
-            email: 'karim@exemple.fr',
+            email: 'karim@example.com',
             etape: 1,
             etapeTexte: 'Étape 2',
           }),
@@ -172,7 +172,7 @@ describe('TableContacts', () => {
         lignes={[
           ligne({
             statut: 'en_pause',
-            email: 'sami@exemple.fr',
+            email: 'sami@example.com',
             inscriptionId: 'enr-1',
             motifPause: 'email_gate:bouncer_invalid',
             motifPauseAffiche: { texte: 'Email jugé non délivrable', title: null },
@@ -200,7 +200,7 @@ describe('TableContacts', () => {
         lignes={[
           ligne({
             statut: 'en_pause',
-            email: 'lea@exemple.fr',
+            email: 'lea@example.com',
             inscriptionId: 'enr-2',
             motifPause: 'absence',
             motifPauseAffiche: { texte: 'Absent', title: null },
@@ -224,7 +224,7 @@ describe('TableContacts', () => {
         lignes={[
           ligne({
             statut: 'en_sequence',
-            email: 'yanis@exemple.fr',
+            email: 'yanis@example.com',
             inscriptionId: 'enr-3',
             prochainMessageAffiche: 'Prochain message le 28 septembre',
           }),
@@ -242,7 +242,7 @@ describe('TableContacts', () => {
   it('ligne « En séquence » sans échéance connue -> pas de ligne de prochain message', () => {
     const html = renderToStaticMarkup(
       <TableContacts
-        lignes={[ligne({ statut: 'en_sequence', email: 'yanis@exemple.fr', inscriptionId: 'enr-3' })]}
+        lignes={[ligne({ statut: 'en_sequence', email: 'yanis@example.com', inscriptionId: 'enr-3' })]}
         colonnes="campagne"
         organisationId="org-1"
         campagneId="camp-1"
@@ -256,7 +256,7 @@ describe('TableContacts', () => {
   it('ligne « À contacter » -> bouton Écarter (pas encore d’inscription active)', () => {
     const html = renderToStaticMarkup(
       <TableContacts
-        lignes={[ligne({ statut: 'a_contacter', email: 'antoine@exemple.fr' })]}
+        lignes={[ligne({ statut: 'a_contacter', email: 'antoine@example.com' })]}
         colonnes="campagne"
         organisationId="org-1"
         campagneId="camp-1"
@@ -269,7 +269,7 @@ describe('TableContacts', () => {
   it('variante `global` ajoute la colonne Campagne', () => {
     const html = renderToStaticMarkup(
       <TableContacts
-        lignes={[ligne({ statut: 'termine', email: 'x@exemple.fr', campagneNom: 'Directeur commercial' })]}
+        lignes={[ligne({ statut: 'termine', email: 'x@example.com', campagneNom: 'Directeur commercial' })]}
         colonnes="global"
         organisationId="org-1"
         libelles={LIBELLES}
@@ -282,7 +282,7 @@ describe('TableContacts', () => {
   it('variante `campagne` ne montre pas la colonne Campagne', () => {
     const html = renderToStaticMarkup(
       <TableContacts
-        lignes={[ligne({ statut: 'termine', email: 'x@exemple.fr' })]}
+        lignes={[ligne({ statut: 'termine', email: 'x@example.com' })]}
         colonnes="campagne"
         organisationId="org-1"
         campagneId="camp-1"
@@ -295,7 +295,7 @@ describe('TableContacts', () => {
   it('le nom du contact est un lien vers ?contact=<id>', () => {
     const html = renderToStaticMarkup(
       <TableContacts
-        lignes={[ligne({ statut: 'termine', email: 'x@exemple.fr', contactId: 'contact-42' })]}
+        lignes={[ligne({ statut: 'termine', email: 'x@example.com', contactId: 'contact-42' })]}
         colonnes="campagne"
         organisationId="org-1"
         campagneId="camp-1"
@@ -343,10 +343,10 @@ describe('TableContacts', () => {
     const html = renderToStaticMarkup(
       <TableContacts
         lignes={[
-          ligne({ statut: 'a_repondu', email: 'x@exemple.fr', score: 88, pourquoi: 'A commenté un post récent' }),
+          ligne({ statut: 'a_repondu', email: 'x@example.com', score: 88, pourquoi: 'A commenté un post récent' }),
           ligne({
             statut: 'a_contacter',
-            email: 'y@exemple.fr',
+            email: 'y@example.com',
             score: null,
             pourquoi: null,
             signalId: null,
@@ -527,7 +527,7 @@ function envoi(overrides: Partial<LigneTableFileDuJour> = {}): LigneTableFileDuJ
     contactNom: 'Claire Moreau',
     etape: 0,
     campagneNom: 'Directeur commercial',
-    expediteur: 'm.rousseau@exemple.fr',
+    expediteur: 'm.rousseau@example.com',
     canal: 'email',
     etapeTexte: 'Étape 1',
     linkedinUrl: null,

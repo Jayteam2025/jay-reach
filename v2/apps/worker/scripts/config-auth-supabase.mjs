@@ -7,13 +7,22 @@
  * utilisateur invite recevrait donc un lien vers la machine de quelqu'un
  * d'autre.
  *
+ * Variables d'environnement requises :
+ *   SUPABASE_ACCESS_TOKEN  jeton d'acces personnel Supabase (API de gestion).
+ *   SUPABASE_PROJECT_REF   reference du projet (20 caracteres a-z, visible dans l'URL
+ *                          du tableau de bord Supabase). Aucune valeur par defaut.
+ *
  * Usage :
  *   node --env-file=.env apps/worker/scripts/config-auth-supabase.mjs lire
  *   node --env-file=.env apps/worker/scripts/config-auth-supabase.mjs ecrire <site_url> <redirections separees par des virgules>
  */
-const PROJET = 'dddddddddddddddddddd';
+const PROJET = process.env.SUPABASE_PROJECT_REF;
 const jeton = process.env.SUPABASE_ACCESS_TOKEN;
 
+if (!PROJET) {
+  console.error('SUPABASE_PROJECT_REF absent du .env (reference du projet Supabase).');
+  process.exit(1);
+}
 if (!jeton) {
   console.error('SUPABASE_ACCESS_TOKEN absent du .env.');
   process.exit(1);

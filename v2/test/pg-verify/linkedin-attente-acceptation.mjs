@@ -1,4 +1,4 @@
-// Lot « prêt pour Alex », tâche 9 (#169) : un message LinkedIn dont le destinataire n'est pas encore une
+// Lot « prêt pour l'utilisateur final », tâche 9 (#169) : un message LinkedIn dont le destinataire n'est pas encore une
 // relation ATTEND l'acceptation de l'invitation, au lieu d'arrêter la séquence.
 //
 // Exécution RÉELLE, sur Postgres, de la chaîne de production : inscription -> tick -> enfilage -> réclamation de
@@ -123,7 +123,7 @@ async function monde({ jours, etapes = ['linkedin_invite', 'linkedin_message', '
     await q(`insert into organization_settings (organization_id, key, value) values ($1, 'linkedin_attente_acceptation_jours', $2::jsonb)`, [org, JSON.stringify(jours)]);
   }
   const campagne = (await q(`insert into campaigns (organization_id, name, status) values ($1, 'C', 'active') returning id`, [org])).rows[0].id;
-  // Délais : message +72 h, email +96 h (la séquence d'Alexandre, abrégée).
+  // Délais : message +72 h, email +96 h (la séquence du client, abrégée).
   const delais = { linkedin_invite: 0, linkedin_message: 72, email: 96 };
   for (const [position, canal] of etapes.entries()) {
     await q(`insert into sequence_steps (campaign_id, position, channel, delay_hours) values ($1, $2, $3::channel_kind, $4)`, [campagne, position, canal, position === 0 ? 0 : delais[canal]]);
@@ -734,7 +734,7 @@ async function attenteDeLaDerniereEtape() {
   check('0. précondition : le tick a créé la dernière action, l\'inscription est `completed`, la ligne attend',
     insc.status === 'completed' && (await file(p.queue)).error_code === 'attente_acceptation', JSON.stringify(insc));
   const fiche = await lireFiche(admin, { contactId: p.contact, campagneId: m.campagne });
-  check('13x. la fiche porte l\'attente d\'une inscription `completed` (séquence d\'Alexandre : invitation puis message)',
+  check('13x. la fiche porte l\'attente d\'une inscription `completed` (séquence du client : invitation puis message)',
     fiche.sequence?.attenteAcceptation?.inscriptionId === p.inscription, JSON.stringify(fiche.sequence?.attenteAcceptation ?? null));
   const jour = await listerFileDuJour(admin, { campagneId: m.campagne });
   check('13x-bis. la File du jour la liste aussi', jour.enAttenteAcceptation.some((x) => x.inscriptionId === p.inscription), String(jour.enAttenteAcceptation.length));

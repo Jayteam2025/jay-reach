@@ -166,4 +166,4 @@ Vérification dans le navigateur (skill `piloter-navigateur`), dans les trois la
 - [ ] Appliquer la migration sur la base OSS, puis vérifier la table, la RLS et l'index en base.
 - [ ] Revue de toute la branche sur un modèle plus capable (mémoire « revue finale »).
 - [ ] PR en français à la première personne, avec `Closes` seulement si une issue existe.
-- [ ] Après accord de JB : fusion, redéploiement du worker, recette en prod (une URL réelle choisie par Alex, un post joint, un doublon), puis carte Trello mise à jour.
+- [ ] Après accord de JB : fusion, redéploiement du worker, recette en prod (une URL réelle choisie par le client, un post joint, un doublon), puis carte Trello mise à jour.

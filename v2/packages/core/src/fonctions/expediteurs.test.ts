@@ -599,10 +599,10 @@ describe('garantirExpediteurLinkedIn', () => {
         : { rows: [], rowCount: 0 };
     }) as unknown as Executeur['query'];
     const ctx: Contexte = { ex: { query }, organisationId: 'org-1', utilisateurId: null, role: null };
-    await garantirExpediteurLinkedIn(ctx, 'camille-martin', 'A (LinkedIn)');
+    await garantirExpediteurLinkedIn(ctx, 'camille-bernard', 'A (LinkedIn)');
     const audit = appels.find((a) => /audit_events/.test(a.sql));
     expect(audit?.params[4]).toBe('linkedin.expediteur_compte_change');
-    expect(JSON.parse(String(audit?.params[5]))).toMatchObject({ ancienneIdentite: 'jb-linkedin', nouvelleIdentite: 'camille-martin' });
+    expect(JSON.parse(String(audit?.params[5]))).toMatchObject({ ancienneIdentite: 'jb-linkedin', nouvelleIdentite: 'camille-bernard' });
   });
 
   it('une creation rend l identifiant de la ligne creee', async () => {
