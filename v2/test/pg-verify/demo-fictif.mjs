@@ -14,17 +14,17 @@ const SOURCE = process.env.TEST_SOURCE;
 
 // ── Données INVENTÉES (ce que renverraient les providers avec de vraies clés) ──
 const FIXTURES = [
-  { company: 'Atelier Vernier', job: 'Responsable ADV H/F', city: 'Lyon (69)', siren: '843291774', naf: '46.90Z',
-    domain: 'atelier-vernier.fr', headcount: 45, industry: 'Négoce', first: 'Julien', last: 'Ferrand', title: 'Directeur Administratif et Financier', email: 'julien.ferrand@atelier-vernier.fr', status: 'DELIVERABLE' },
-  { company: 'Groupe Halden', job: 'Directeur commercial', city: 'Paris (75)', siren: '512874109', naf: '70.22Z',
-    domain: 'groupe-halden.com', headcount: 220, industry: 'Conseil', first: 'Sofia', last: 'Meunier', title: 'VP Sales', email: 'sofia.meunier@groupe-halden.com', status: 'CATCH_ALL' },
-  { company: 'Novaterre', job: 'Ingénieur avant-vente', city: 'Nantes (44)', siren: '790451226', naf: '62.01Z',
-    domain: 'novaterre.fr', headcount: 88, industry: 'Logiciel', first: 'Marc', last: 'Delaunay', title: 'Head of Sales', email: 'marc.delaunay@novaterre.fr', status: 'DELIVERABLE' },
-  { company: 'Camille & Fils', job: 'Chargé de développement', city: 'Bordeaux (33)', siren: '331005478', naf: '46.90Z',
-    domain: 'camille-fils.fr', headcount: 30, industry: 'Distribution', first: 'Camille', last: 'Rousseau', title: 'Directrice commerciale', email: 'c.rousseau@camille-fils.fr', status: 'DELIVERABLE' },
+  { company: 'Atelier Exemple', job: 'Responsable ADV H/F', city: 'Lyon (69)', siren: '000000001', naf: '46.90Z',
+    domain: 'atelier-exemple.test', headcount: 45, industry: 'Négoce', first: 'Julien', last: 'Ferrand', title: 'Directeur Administratif et Financier', email: 'julien.ferrand@atelier-exemple.test', status: 'DELIVERABLE' },
+  { company: 'Groupe Exemple', job: 'Directeur commercial', city: 'Paris (75)', siren: '000000002', naf: '70.22Z',
+    domain: 'groupe-exemple.test', headcount: 220, industry: 'Conseil', first: 'Sofia', last: 'Meunier', title: 'VP Sales', email: 'sofia.meunier@groupe-exemple.test', status: 'CATCH_ALL' },
+  { company: 'Terre Exemple', job: 'Ingénieur avant-vente', city: 'Nantes (44)', siren: '000000003', naf: '62.01Z',
+    domain: 'terre-exemple.test', headcount: 88, industry: 'Logiciel', first: 'Marc', last: 'Delaunay', title: 'Head of Sales', email: 'marc.delaunay@terre-exemple.test', status: 'DELIVERABLE' },
+  { company: 'Fils Exemple', job: 'Chargé de développement', city: 'Bordeaux (33)', siren: '000000004', naf: '46.90Z',
+    domain: 'fils-exemple.test', headcount: 30, industry: 'Distribution', first: 'Camille', last: 'Rousseau', title: 'Directrice commerciale', email: 'c.rousseau@fils-exemple.test', status: 'DELIVERABLE' },
   // Cas sans email : l'enrichissement ne le persiste pas (garde-fou), on le montre.
-  { company: 'Société Témoin', job: 'Commercial itinérant', city: 'Lyon (69)', siren: '843291775', naf: '46.90Z',
-    domain: 'societe-temoin.fr', headcount: 60, industry: 'Négoce', first: 'Inès', last: 'Baron', title: 'Responsable des ventes', email: null, status: null },
+  { company: 'Société Témoin', job: 'Commercial itinérant', city: 'Lyon (69)', siren: '000000005', naf: '46.90Z',
+    domain: 'societe-temoin.test', headcount: 60, industry: 'Négoce', first: 'Inès', last: 'Baron', title: 'Responsable des ventes', email: null, status: null },
 ];
 
 function fakeSignals() {

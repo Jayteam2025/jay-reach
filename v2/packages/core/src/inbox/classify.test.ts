@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { classifyByRules, classifyByHeaders, classifyReply } from './classify.js';
 
-/** Message reçu le 17/09/2026 — date des deux cas réels du 18/09. */
+/** Message reçu le 17/09/2026 — date des deux cas ci-dessous. */
 const RECU_17_09 = new Date('2026-09-17T09:00:00Z');
 
 describe('classification des réponses', () => {
@@ -35,18 +35,18 @@ describe('classification des réponses', () => {
     expect(classifyByRules('Je suis en congés.', RECU_17_09)).toEqual({ classification: 'auto_absence', resumeInDays: 7 });
   });
 
-  describe('cas réels du 18/09 — campagne « Jay coach - RH »', () => {
-    it('Mathilde Dubreu : a quitté Pluxee, l’en-tête auto-replied ne doit pas masquer le corps', () => {
+  describe('cas d’absence et de départ (rédigés pour le test)', () => {
+    it('Départ de l’entreprise : l’en-tête auto-replied ne doit pas masquer le corps', () => {
       const corps =
-        'Dear sender, Thank you for your email. I am no longer with Pluxee and will therefore not be able to ' +
-        'respond to your message. For any questions or requests, please contact Ludmila Aoudia at ' +
-        'ludmila.aoudia@pluxeegroup.com…';
+        'Hello, thanks for your message. I am no longer with Acme Corp and cannot answer it. ' +
+        'For anything urgent, please write to Jane Martin at ' +
+        'jane.martin@example.com…';
       const resultat = classifyReply(corps, { 'auto-submitted': 'auto-replied' }, RECU_17_09);
 
       expect(resultat).toEqual({ classification: 'auto_left_company' });
     });
 
-    it('Maxime Colas-Boudot : absence jusqu’au 23/09, reprise posée au 24/09 pour un message reçu le 17/09', () => {
+    it('Absence jusqu’au 23/09, reprise posée au 24/09 pour un message reçu le 17/09', () => {
       const corps =
         'I am out of office from today until Wednesday, September 23, with no access to my emails. ' +
         'I will reply upon my return.';
@@ -210,10 +210,10 @@ describe('classification des réponses', () => {
   });
   describe('demande d’arrêt en tête : prioritaire sur l’absence et le départ lus dans la citation', () => {
     it.each([
-      'Stop message\n\nDe : Alexandre\nObjet : prospection\n\nJe suis en congés jusqu’au 20 octobre.',
+      'Stop message\n\nDe : Julien\nObjet : prospection\n\nJe suis en congés jusqu’au 20 octobre.',
       'Stop\n\n> Je suis de retour le 3 novembre.',
       'Unsubscribe\n\nOn 14 Oct, someone wrote:\n> I no longer work at Acme.',
-      'Ne me contactez plus.\n\nLe 14 oct., Alexandre a écrit : je suis absent jusqu’au 20.',
+      'Ne me contactez plus.\n\nLe 14 oct., Julien a écrit : je suis absent jusqu’au 20.',
     ])('« %s » reste une réponse humaine', (corps) => {
       expect(classifyByRules(corps, RECU_17_09)?.classification).toBe('human_reply');
       expect(classifyReply(corps, { 'auto-submitted': 'auto-replied' }, RECU_17_09)?.classification).toBe('human_reply');

@@ -40,7 +40,7 @@ describe('MODELES_SEQUENCE', () => {
   });
 
   it('aucun corps ne contient de personne, entreprise ou domaine réels (fictif, neutre)', () => {
-    const texteInterdit = /get-jay|jay-assistant|@[a-z0-9.-]+\.(fr|com)|alexandre|declercq|jean-baptiste/i;
+    const texteInterdit = /get-jay|jay-assistant|@[a-z0-9.-]+\.(fr|com)/i;
     for (const modele of MODELES_SEQUENCE) {
       for (const etape of modele.etapes) {
         expect(etape.sujet).not.toMatch(texteInterdit);

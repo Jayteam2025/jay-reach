@@ -1,4 +1,4 @@
-// Lot « prêt pour Alex », tâche 3 : une campagne LinkedIn ne parle pas d'email. Exécution RÉELLE, sur
+// Lot « prêt pour l'utilisateur final », tâche 3 : une campagne LinkedIn ne parle pas d'email. Exécution RÉELLE, sur
 // Postgres, de ce que l'écran lit : les étapes numérotées par RANG (jamais position + 1), les
 // contacts « allés au bout » comptés par personne (jamais par inscription), et les canaux des
 // étapes que les écrans lisent pour n'afficher boîtes et libellés d'email que s'il y a un email.
@@ -74,7 +74,7 @@ async function alleAuBoutParPersonne() {
   console.log('[canaux] 1. « allés au bout » : des personnes, pas des inscriptions');
   const m = await monde('Recette LinkedIn');
   await etape(m, 1, 'linkedin_invite');
-  const a = await contact(m, 'Alexandre');
+  const a = await contact(m, 'Alban');
   const b = await contact(m, 'Alexis');
   const c = await contact(m, 'Camille');
   await inscription(m, a, 'completed');

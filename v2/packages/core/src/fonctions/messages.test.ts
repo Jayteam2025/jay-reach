@@ -123,7 +123,7 @@ describe('listerModeles', () => {
           subject: null,
           body: 'Bonjour {{prenom}}…',
           created_at: '2026-09-10T09:00:00.000Z',
-          modifie_par: 'Jean-Baptiste',
+          modifie_par: 'Paul Durand',
           campagnes: [],
           envois: 0,
         },

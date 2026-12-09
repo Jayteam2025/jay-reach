@@ -1,4 +1,4 @@
-# Retouches demandées par Alex — design
+# Retouches demandées par le client — design
 
 Date : 2026-12-02. Carte Trello #500 (sept demandes) : ce lot traite les trois « retouches ». Les données entreprise (taille, fiche, filtre) et la personnalisation des messages viendront ensuite, chacun en lot séparé.
 
@@ -6,7 +6,7 @@ Maquette validée par JB le 02/12 (option A pour le point 1).
 
 ## Intention
 
-Alex prospecte depuis l'app et veut trois gestes simples : voir le profil LinkedIn d'une personne en un clic, retirer un lead qu'il juge mal sourcé, et retoucher à la main le message d'un lead avant qu'il parte.
+Le client prospecte depuis l'app et veut trois gestes simples : voir le profil LinkedIn d'une personne en un clic, retirer un lead qu'il juge mal sourcé, et retoucher à la main le message d'un lead avant qu'il parte.
 
 ## 1. Le nom ouvre le profil LinkedIn
 
@@ -18,7 +18,7 @@ Alex prospecte depuis l'app et veut trois gestes simples : voir le profil Linked
 
 ## 2. Sortir un lead
 
-Rien à coder : « Écarter » existe dans l'onglet Contacts, la File du jour, les Attentes d'acceptation et la fiche. JB le montre à Alex.
+Rien à coder : « Écarter » existe dans l'onglet Contacts, la File du jour, les Attentes d'acceptation et la fiche. JB le montre au client.
 
 ## 3. Modifier le texte d'un envoi avant qu'il parte
 
@@ -29,7 +29,7 @@ Rien à coder : « Écarter » existe dans l'onglet Contacts, la File du jour, l
 - Le texte retouché ne vaut que pour cet envoi. Le modèle de l'étape ne change pas.
 - Le moteur envoie le texte retouché à la place du rendu du modèle, sur LinkedIn comme par email. Pour l'email, seul le corps est retouchable ; l'objet reste celui du modèle.
 - Le texte retouché est du texte final : s'il contient encore `{{`, l'enregistrement est refusé avec un message clair (règle « une variable non résolue bloque l'envoi »). Les limites de longueur du canal s'appliquent (note d'invitation LinkedIn, message LinkedIn). Une invitation sans note n'a pas de texte : pas de bouton.
-- Course : si l'envoi part pendant qu'Alex écrit, « Enregistrer » répond « Trop tard : ce message est déjà parti » et n'écrase rien. Inversement, une retouche enregistrée avant le départ doit être celle qui part.
+- Course : si l'envoi part pendant que le client écrit, « Enregistrer » répond « Trop tard : ce message est déjà parti » et n'écrase rien. Inversement, une retouche enregistrée avant le départ doit être celle qui part.
 
 ## 4. Correctif de style annexe
 

@@ -57,9 +57,9 @@ describe('EnTeteCampagne', () => {
       <EnTeteCampagne
         campagne={campagne({
           boites: [
-            { id: 'b1', identite: 'prospection@exemple.fr', marque: 'outlook' },
-            { id: 'b2', identite: 'contact@exemple.fr', marque: 'outlook' },
-            { id: 'b3', identite: 'veille@exemple.fr', marque: 'outlook' },
+            { id: 'b1', identite: 'prospection@example.com', marque: 'outlook' },
+            { id: 'b2', identite: 'contact@example.com', marque: 'outlook' },
+            { id: 'b3', identite: 'veille@example.com', marque: 'outlook' },
           ],
         })}
         libelles={LIBELLES}
@@ -77,37 +77,37 @@ describe('EnTeteCampagne', () => {
   it('boîte sans marque connue (domaine propre) -> pilule sans <img>, adresse affichée', () => {
     const html = renderToStaticMarkup(
       <EnTeteCampagne
-        campagne={campagne({ boites: [{ id: 'b1', identite: 'prospection@get-exemple.fr', marque: null }] })}
+        campagne={campagne({ boites: [{ id: 'b1', identite: 'prospection@example.org', marque: null }] })}
         libelles={LIBELLES}
         action={null}
       />,
     );
-    expect(html).toContain('prospection@get-exemple.fr');
+    expect(html).toContain('prospection@example.org');
     expect(html).not.toContain('<img');
   });
 
   it('campagne 100 % LinkedIn : jamais de ligne « Envoie depuis », même avec des boîtes connectées dans l\'organisation', () => {
     const html = renderToStaticMarkup(
       <EnTeteCampagne
-        campagne={campagne({ canauxEtapes: ['linkedin_invite'], boites: [{ id: 'b1', identite: 'prospection@get-exemple.fr', marque: null }] })}
+        campagne={campagne({ canauxEtapes: ['linkedin_invite'], boites: [{ id: 'b1', identite: 'prospection@example.org', marque: null }] })}
         libelles={LIBELLES}
         action={null}
       />,
     );
     expect(html).not.toContain('Envoie depuis');
-    expect(html).not.toContain('prospection@get-exemple.fr');
+    expect(html).not.toContain('prospection@example.org');
   });
 
   it('campagne mixte (invitation LinkedIn puis email) : la ligne « Envoie depuis » reste', () => {
     const html = renderToStaticMarkup(
       <EnTeteCampagne
-        campagne={campagne({ canauxEtapes: ['linkedin_invite', 'email'], boites: [{ id: 'b1', identite: 'prospection@get-exemple.fr', marque: null }] })}
+        campagne={campagne({ canauxEtapes: ['linkedin_invite', 'email'], boites: [{ id: 'b1', identite: 'prospection@example.org', marque: null }] })}
         libelles={LIBELLES}
         action={null}
       />,
     );
     expect(html).toContain('Envoie depuis');
-    expect(html).toContain('prospection@get-exemple.fr');
+    expect(html).toContain('prospection@example.org');
   });
 
   it("aucune boîte -> pas de ligne « Envoie depuis »", () => {
@@ -139,8 +139,8 @@ describe('PileDeBoites', () => {
     const html = renderToStaticMarkup(
       <PileDeBoites
         boites={[
-          { id: 'b1', identite: 'prospection@exemple.fr', marque: 'outlook' },
-          { id: 'b2', identite: 'veille@get-exemple.fr', marque: null },
+          { id: 'b1', identite: 'prospection@example.com', marque: 'outlook' },
+          { id: 'b2', identite: 'veille@example.org', marque: null },
         ]}
       />,
     );

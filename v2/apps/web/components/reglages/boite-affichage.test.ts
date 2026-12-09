@@ -58,26 +58,26 @@ describe('une boîte dont le quota du jour est à zéro', () => {
 });
 
 describe('titreBoite', () => {
-  // Constat du 27/10 : trois boîtes s'affichaient toutes « Alexandre De Clercq ».
+  // Constat du 27/10 : trois boîtes s'affichaient toutes « Philippe De Laroche ».
   const trois = [
-    { identite: 'a.declercq@get-jay.fr', nomAffiche: 'Alexandre De Clercq' },
-    { identite: 'Alex.declercq@get-jay.fr', nomAffiche: 'Alexandre De Clercq' },
-    { identite: 'alexandre@get-jay.fr', nomAffiche: 'Alexandre De Clercq' },
+    { identite: 'p.delaroche@example.com', nomAffiche: 'Philippe De Laroche' },
+    { identite: 'Phil.delaroche@example.com', nomAffiche: 'Philippe De Laroche' },
+    { identite: 'philippe@example.com', nomAffiche: 'Philippe De Laroche' },
   ];
 
   it('trois boîtes au même nom d’affichage se distinguent par leur adresse complète, lue en premier', () => {
     const titres = trois.map((b) => titreBoite(b).titre);
-    expect(titres).toEqual(['a.declercq@get-jay.fr', 'Alex.declercq@get-jay.fr', 'alexandre@get-jay.fr']);
+    expect(titres).toEqual(['p.delaroche@example.com', 'Phil.delaroche@example.com', 'philippe@example.com']);
     expect(new Set(titres).size).toBe(3);
   });
 
   it('le nom d’affichage passe en complément', () => {
-    expect(titreBoite(trois[0]!).complement).toBe('Alexandre De Clercq');
+    expect(titreBoite(trois[0]!).complement).toBe('Philippe De Laroche');
   });
 
   it('sans nom d’affichage, ou avec l’adresse comme nom, aucun complément redondant', () => {
-    expect(titreBoite({ identite: 'hey@get-jay.fr', nomAffiche: null }).complement).toBeNull();
-    expect(titreBoite({ identite: 'hey@get-jay.fr', nomAffiche: 'HEY@get-jay.fr' }).complement).toBeNull();
-    expect(titreBoite({ identite: 'hey@get-jay.fr', nomAffiche: '  ' }).complement).toBeNull();
+    expect(titreBoite({ identite: 'hey@example.com', nomAffiche: null }).complement).toBeNull();
+    expect(titreBoite({ identite: 'hey@example.com', nomAffiche: 'HEY@example.com' }).complement).toBeNull();
+    expect(titreBoite({ identite: 'hey@example.com', nomAffiche: '  ' }).complement).toBeNull();
   });
 });

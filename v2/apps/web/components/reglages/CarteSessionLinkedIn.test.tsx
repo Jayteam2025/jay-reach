@@ -35,7 +35,7 @@ describe('la carte du compte LinkedIn sur l’écran Expéditeurs', () => {
   it('branchée, elle montre le compte, la sortie réseau et les envois mesurés', () => {
     const html = renderToStaticMarkup(
       <CarteSessionLinkedIn
-        session={{ compteIdentifiant: 'alexandredeclercq', ipVue: '185.134.193.162', operateur: 'AS6830 Liberty Global Europe Holding B.V.', derniereCollecte: new Date() }}
+        session={{ compteIdentifiant: 'philippedelaroche', ipVue: '198.51.100.162', operateur: 'AS64500 Zorbatel Europe Holding B.V.', derniereCollecte: new Date() }}
         sortieTexte="Sortie par une IP résidentielle — pays : France"
         etat={etatPret}
         envoisTexte="12 / 200"
@@ -43,7 +43,7 @@ describe('la carte du compte LinkedIn sur l’écran Expéditeurs', () => {
         formaterCollecte={formater}
       />,
     );
-    expect(html).toContain('alexandredeclercq');
+    expect(html).toContain('philippedelaroche');
     expect(html).toContain('12 / 200');
     expect(html).toContain('il y a 4 h');
     expect(texte(html)).toContain(libelles.regler);
@@ -53,9 +53,9 @@ describe('la carte du compte LinkedIn sur l’écran Expéditeurs', () => {
     const html = renderToStaticMarkup(
       <CarteSessionLinkedIn
         session={{
-          compteIdentifiant: 'alexandredeclercq',
-          ipVue: '185.134.193.162',
-          operateur: 'AS6830 Liberty Global Europe Holding B.V.',
+          compteIdentifiant: 'philippedelaroche',
+          ipVue: '198.51.100.162',
+          operateur: 'AS64500 Zorbatel Europe Holding B.V.',
           derniereCollecte: null,
         }}
         sortieTexte="Sortie par une IP résidentielle — pays : France"
@@ -73,10 +73,10 @@ describe('la carte du compte LinkedIn sur l’écran Expéditeurs', () => {
     // Replié : jamais l'attribut `open`.
     expect(lisible.slice(debutDetails, lisible.indexOf('>', debutDetails))).not.toContain('open');
     // L'IP et l'opérateur ne se lisent qu'après le repli, jamais dans la partie visible.
-    expect(lisible.indexOf('185.134.193.162')).toBeGreaterThan(debutDetails);
-    expect(lisible.indexOf('Liberty Global')).toBeGreaterThan(debutDetails);
-    expect(lisible.slice(0, debutDetails)).not.toContain('185.134.193.162');
-    expect(lisible.slice(0, debutDetails)).not.toContain('Liberty');
+    expect(lisible.indexOf('198.51.100.162')).toBeGreaterThan(debutDetails);
+    expect(lisible.indexOf('Zorbatel Europe')).toBeGreaterThan(debutDetails);
+    expect(lisible.slice(0, debutDetails)).not.toContain('198.51.100.162');
+    expect(lisible.slice(0, debutDetails)).not.toContain('Zorbatel');
   });
 
   // Le défaut réel du 12/10 : l'écran listait les jetons de l'extension gelée et annonçait
@@ -85,7 +85,7 @@ describe('la carte du compte LinkedIn sur l’écran Expéditeurs', () => {
   it('elle ne parle plus de l’extension ni d’un expéditeur non activé', () => {
     const html = renderToStaticMarkup(
       <CarteSessionLinkedIn
-        session={{ compteIdentifiant: 'alexandredeclercq', ipVue: '185.134.193.162', operateur: null, derniereCollecte: null }}
+        session={{ compteIdentifiant: 'philippedelaroche', ipVue: '198.51.100.162', operateur: null, derniereCollecte: null }}
         sortieTexte="Sortie par une IP résidentielle"
         etat={etatPret}
         envoisTexte="0 / 200"
@@ -118,7 +118,7 @@ describe('la carte du compte LinkedIn sur l’écran Expéditeurs', () => {
   it('collecte jamais faite, elle le dit au lieu d’un tiret', () => {
     const html = renderToStaticMarkup(
       <CarteSessionLinkedIn
-        session={{ compteIdentifiant: 'alexandredeclercq', ipVue: null, operateur: null, derniereCollecte: null }}
+        session={{ compteIdentifiant: 'philippedelaroche', ipVue: null, operateur: null, derniereCollecte: null }}
         sortieTexte={null}
         etat={etatPret}
         envoisTexte="0 / 200"

@@ -1,17 +1,17 @@
 # Accroche IA dans le ton de l'opérateur, qui apprend des réponses
 
-Carte Trello 500, point « Personnaliser davantage les messages sur le ton d'Alex, à partir des infos
-du profil ». Cadré avec JB et Alex le 03/12/2026.
+Carte Trello 500, point « Personnaliser davantage les messages sur le ton du client, à partir des infos
+du profil ». Cadré avec JB et le client le 03/12/2026.
 
 ## Pourquoi
 
 Le message part aujourd'hui du modèle de l'opérateur plus des variables. La seule partie écrite par
 une IA est `{{post_sujet}}`. Elle porte l'accroche qui nomme le post, et cette accroche fait à elle
-seule le facteur 3 mesuré par Alex (31 % de réponses contre 0 %). Alex veut aller plus loin : une
+seule le facteur 3 mesuré par le client (31 % de réponses contre 0 %). Le client veut aller plus loin : une
 phrase propre à chaque personne, écrite **dans son ton**, sur l'angle qui a le plus d'impact pour
 CETTE personne. Selon le cas, ce sera le post réagi, le titre, une nomination ou l'entreprise.
 
-Ce qu'Alex a dit (03/12) :
+Ce que le client a dit (03/12) :
 - « Modèle + IA dans mon ton. » Son modèle reste la base, l'IA ajoute la partie personnalisée.
 - Une proposition d'accroche qu'on lui a montrée « reste très IA ». Le style est l'enjeu principal.
 - « Que l'IA décide ce qui a le plus d'impact au cas par cas. »
@@ -23,10 +23,10 @@ Ce que JB a décidé (03/12) :
 - Apprentissage **par les chiffres** (approche A ci-dessous), pas par une consigne que l'IA réécrit.
 - L'IA n'utilise que les données **déjà en base**. Aucune lecture LinkedIn en plus dans ce lot.
 
-## Le ton d'Alex (tiré de cinq messages qui ont obtenu une réponse)
+## Le ton du client (tiré de cinq messages qui ont obtenu une réponse)
 
 Les exemples nomment de vraies personnes. Ils ne vont **jamais dans le dépôt**, ni en fixture ni en
-test. Alex les saisit dans l'écran Réglages, et ils sont stockés en base dans son organisation. Les
+test. Le client les saisit dans l'écran Réglages, et ils sont stockés en base dans son organisation. Les
 traits qui en ressortent :
 - On parle de la personne d'abord (son nouveau poste, son profil, un de ses posts), pas de Jay.
 - On pose une question ouverte, concrète, à laquelle il est facile de répondre.
@@ -47,7 +47,7 @@ Objectifs
 - Une garde automatique : aucun fait absent des données du lead ne part.
 - L'apprentissage : taux de réponse par angle, angles gagnants favorisés, accroches qui ont obtenu
   une réponse reprises comme exemples, et une part d'exploration fixe.
-- Un écran où Alex saisit son ton et voit ce qui marche.
+- Un écran où le client saisit son ton et voit ce qui marche.
 
 Non-objectifs (ce lot)
 - Lire le résumé du profil ou les posts de la personne. Ce sera un lot ultérieur si le premier ne suffit pas.
@@ -57,8 +57,8 @@ Non-objectifs (ce lot)
   manuscrite et que le sujet n'a pas été posé.
 
 Anti-objectifs (échec même si « ça marche »)
-- Une accroche qui affirme un fait faux sur un prospect, au nom d'Alex.
-- Des accroches qui sonnent IA. Si Alex les retouche toutes en File du jour, le lot a échoué.
+- Une accroche qui affirme un fait faux sur un prospect, au nom du client.
+- Des accroches qui sonnent IA. Si le client les retouche toutes en File du jour, le lot a échoué.
 - Un apprentissage opaque : chaque décision doit pouvoir s'expliquer par un chiffre affiché.
 - Un chiffre affiché que Jay Reach ne mesure pas (CLAUDE.md).
 - Une inscription qui reste coincée sans que personne ne le voie, faute d'accroche.
@@ -156,7 +156,7 @@ faut donc pas l'utiliser pour « pas encore écrite ». Comportement :
   (`packages/core/src/inbox/record-reply.ts`).
 - **Adaptation** : un angle n'est « mesuré » qu'au-delà d'un seuil d'envois (30 à 50, choix du
   constructeur, affiché à l'écran). Les taux des angles mesurés sont donnés à l'IA comme
-  consigne de préférence. Elle garde la main sur le cas par cas, ce que demande Alex.
+  consigne de préférence. Elle garde la main sur le cas par cas, ce que demande le client.
 - **Exploration** : environ 20 % des inscriptions reçoivent un angle imposé, tiré parmi ceux que
   leurs données permettent, en favorisant les angles les moins mesurés. Marqué `explored`.
 - **Exemples appris** : une accroche dont l'inscription a obtenu une réponse devient un exemple
@@ -197,7 +197,7 @@ Ces précisions priment sur les sections ci-dessus en cas d'écart.
    l'écriture, et l'écriture relâche l'action. L'angle `post_reagi` n'est permis que sur un post relu.
 4. **Le taux se mesure par angle ET par type de source** (engageur de post, offre d'emploi,
    changement de poste, liste ou ajout manuel…). Les engageurs répondent beaucoup plus que l'ICP
-   (45 % contre 4 % chez Alex). Un taux par angle seul attribuerait à l'angle ce qui revient à la
+   (45 % contre 4 % chez le client). Un taux par angle seul attribuerait à l'angle ce qui revient à la
    source, ce qui serait un chiffre trompeur. L'IA reçoit les taux mesurés pour le type de source du
    lead. L'écran « Ce qui marche » groupe par type de source.
 5. **Ce qui compte comme envoi et comme réponse.** Une inscription compte quand une action dont le
@@ -211,8 +211,8 @@ Ces précisions priment sur les sections ci-dessus en cas d'écart.
    la locale du contact. Les exemples de l'opérateur servent pour le style, même s'ils sont dans une
    autre langue.
 8. **Mesure de la garde avant activation (recette).** Avant de brancher la variable dans une vraie
-   campagne, un passage à blanc écrit les accroches de 20 vrais leads de l'organisation d'Alex,
-   **sans rien envoyer**. Les résultats sont montrés à Alex et JB : texte, angle, verdict de la
+   campagne, un passage à blanc écrit les accroches de 20 vrais leads de l'organisation du client,
+   **sans rien envoyer**. Les résultats sont montrés au client et JB : texte, angle, verdict de la
    garde. Ce passage mesure le taux de `guard_failed`, qui ne doit pas dépasser 20 %, et vérifie
    que le ton ne « fait pas IA ». La garde des noms propres ne regarde que les mots à majuscule
    hors début de phrase, sigles compris, et les compare aux entrées et à la liste blanche.
@@ -239,7 +239,7 @@ forme de stockage des règles de style.
     aucun taux mesuré avant plusieurs mois. Les familles sont `engageur` (personne qui a réagi à un post) et
     `autre` (tout le reste). Le seuil de mesure est de 30 envois par case angle × famille. La précision 4 est
     appliquée avec ces deux familles.
-11. **Les exemples de ton d'Alex sont saisis par JB** dans l'écran Réglages, à partir des messages qu'Alex a
+11. **Les exemples de ton du client sont saisis par JB** dans l'écran Réglages, à partir des messages que le client a
     fournis. Ils restent hors du dépôt. Cette saisie précède la recette à blanc (précision 8).
 12. **Premier adaptateur `LLMProvider`.** L'interface de `packages/providers` n'a aucune implémentation au
     04/12. Ce lot écrit l'adaptateur Anthropic dans `packages/providers`, et seule l'accroche l'utilise. Les deux

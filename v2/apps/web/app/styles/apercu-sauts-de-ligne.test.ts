@@ -1,6 +1,6 @@
 /**
  * Séquence : l'aperçu d'étape fondait signature et désabonnement dans un seul pavé. Le contenu
- * porte ses sauts de ligne (« …ça vous intéresse.\n\nAlexandre De Clercq\nHEY JAY\n\nSi vous
+ * porte ses sauts de ligne (« …ça vous intéresse.\n\nPhilippe De Laroche\nHEY JAY\n\nSi vous
  * préférez… »), mais `div.apercu` gardait `white-space: normal`, qui les écrase. La Réception
  * rend le même texte avec `.jr-message .corps { white-space: pre-line }` : l'aperçu s'aligne
  * sur cette règle plutôt que d'en inventer une. Un rendu CSS ne se mesure pas en Vitest

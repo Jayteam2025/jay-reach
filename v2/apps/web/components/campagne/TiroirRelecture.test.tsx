@@ -64,7 +64,7 @@ const LIBELLES_TIROIR: TiroirRelectureLibelles = {
 const APERCU: ApercuEnvoi = {
   objet: '',
   corps: 'Bonjour Claire, un café ?',
-  expediteur: 'Alexandre',
+  expediteur: 'Philippe',
   destinataire: null,
   variablesManquantes: [],
   contactNom: 'Claire Moreau',

@@ -10,7 +10,7 @@ export type MessageProps = {
    * marque ailleurs, et le coin reste occupé au lieu d'être vide.
    */
   date: ReactNode;
-  /** Destinataire complet (« à jean@exemple.fr ») — sa propre ligne, jamais glissé dans `date` (R38, tour de correction 1 : un écran de relecture ne masque jamais l'adresse). */
+  /** Destinataire complet (« à jean@example.com ») — sa propre ligne, jamais glissé dans `date` (R38, tour de correction 1 : un écran de relecture ne masque jamais l'adresse). */
   destinataire?: string;
   /** Rendu entre la ligne du destinataire et le corps (tiroir « Relire avant envoi » : avertissement des variables manquantes, C5). */
   avertissement?: ReactNode;

@@ -83,4 +83,5 @@ La v1 vise l'auto-hébergement — usage propre de l'éditeur et co-constructeur
 - Ne pas stocker un message de boîte de réception qui ne correspond à aucun contact connu.
 - Ne pas inventer de fonctionnalité absente du backlog.
 - Ne pas générer de fixtures avec de vraies personnes ou de vraies entreprises.
+- Ne rien écrire de réel dans le dépôt, qui est public : ni ref de projet Supabase, ni UUID d'organisation, ni IP (plages de documentation 192.0.2.x, 198.51.100.x, 203.0.113.x seulement), ni adresse e-mail hors `example.com` ou `.test`, ni chemin de machine, ni nom d'hôte ou alias SSH. Cela vaut pour le code, les tests, les commentaires de migration et la documentation. Une valeur nécessaire à un script passe par une variable d'environnement. `node scripts/check-donnees-publiques.mjs` (à la racine du dépôt) le vérifie en CI.
 - Ne jamais afficher un chiffre que Jay Reach ne mesure pas réellement.

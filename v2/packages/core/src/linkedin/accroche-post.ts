@@ -2,7 +2,7 @@
  * L'accroche du post : la règle qui décide QUI peut entrer en campagne et POUR QUI on dépense,
  * quand le message nomme le post qui a fait réagir la personne.
  *
- * Mesuré par Alexandre le 14/10/2026, à sourcing identique : 31,1 % de réponses quand le message
+ * Mesuré par un utilisateur le 14/10/2026, à sourcing identique : 31,1 % de réponses quand le message
  * nomme le post, 0 % quand il ne le nomme pas. L'accroche est donc ce qui fait la campagne — et
  * une accroche fausse (« le post de uptoo-france sur null ») la défait. D'où la règle que ce
  * fichier porte : **on n'inscrit personne, et on ne dépense rien, sur un post qu'un humain n'a

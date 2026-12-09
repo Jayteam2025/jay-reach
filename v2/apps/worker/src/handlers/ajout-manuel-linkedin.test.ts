@@ -13,7 +13,7 @@ const m = vi.hoisted(() => ({
   tracerResolution: vi.fn(),
   tracerTaille: vi.fn(),
   inscrire: vi.fn(),
-  session: { v: { etat: 'active', ipAttendue: '1.2.3.4' } as { etat: string; ipAttendue: string } | null },
+  session: { v: { etat: 'active', ipAttendue: '203.0.113.7' } as { etat: string; ipAttendue: string } | null },
   visites: { v: 0 },
   sessionErreur: { v: false },
   plafond: { v: 100 },
@@ -96,7 +96,7 @@ function pilote(): Pilote {
 }
 function dependances(pool: Pool, p: Pilote): DependancesAjoutManuel {
   return {
-    pool, env: { JAY_REACH_LINKEDIN: '1' }, ouvrirNavigateur: vi.fn(async () => p), releverSortie: vi.fn(async () => ({ ip: '1.2.3.4' })),
+    pool, env: { JAY_REACH_LINKEDIN: '1' }, ouvrirNavigateur: vi.fn(async () => p), releverSortie: vi.fn(async () => ({ ip: '203.0.113.7' })),
     pause: vi.fn(async () => undefined), maintenant: () => MAINTENANT,
   };
 }
@@ -104,7 +104,7 @@ function dependances(pool: Pool, p: Pilote): DependancesAjoutManuel {
 beforeEach(() => {
   vi.clearAllMocks();
   m.verrou.mockResolvedValue(true);
-  m.session.v = { etat: 'active', ipAttendue: '1.2.3.4' };
+  m.session.v = { etat: 'active', ipAttendue: '203.0.113.7' };
   m.visites.v = 0;
   m.sessionErreur.v = false;
   m.plafond.v = 100;

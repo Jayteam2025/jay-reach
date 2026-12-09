@@ -686,21 +686,21 @@ describe('releverGraph', () => {
     const recu = messageGraph({
       id: 'msg-recu-points',
       conversationId: 'conv-points',
-      from: 'jeandupont@gmail.com',
+      from: 'prenomnom@gmail.com',
       receivedDateTime: '2026-09-15T10:00:00Z',
     });
     const envoye = messageGraph({
       id: 'envoye-points',
       conversationId: 'conv-points',
       from: 'ventes@exemple.fr',
-      to: ['jean.dupont@gmail.com'],
+      to: ['prenom.nom@gmail.com'],
       sentDateTime: '2026-09-15T09:00:00Z',
       receivedDateTime: '2026-09-15T09:00:00Z',
     });
     const { pool } = creerPoolFactice(
       avecBase(
         { motif: SENDERS_SELECT, repondre: () => ligne([{ id: 'sender-1', identity: 'ventes@exemple.fr' }]) },
-        { motif: CONTACTS_FILTRE1, repondre: () => ligne([{ id: 'contact-2', email: 'jean.dupont@gmail.com' }]) },
+        { motif: CONTACTS_FILTRE1, repondre: () => ligne([{ id: 'contact-2', email: 'prenom.nom@gmail.com' }]) },
         { motif: DEDUP_LOOKUP, repondre: () => ligne([]) },
       ),
     );
@@ -713,7 +713,7 @@ describe('releverGraph', () => {
 
     expect(traiterEvenementEmailMock).toHaveBeenCalledTimes(1);
     const [, , ev] = traiterEvenementEmailMock.mock.calls[0]!;
-    expect(ev).toMatchObject({ email: 'jean.dupont@gmail.com' });
+    expect(ev).toMatchObject({ email: 'prenom.nom@gmail.com' });
     expect(resultat).toEqual({ boites: 1, lus: 1, retenus: 1, enregistres: 1 });
   });
 

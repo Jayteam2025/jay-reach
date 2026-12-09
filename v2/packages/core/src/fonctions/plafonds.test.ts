@@ -368,7 +368,7 @@ describe('lireReglagesDetail (tâche 21, écran Réglages › Plafonds)', () => 
   it('porte la valeur, l’auteur et la date de la ligne organization_settings quand elle existe', async () => {
     const ctx = faux({
       'from organization_settings': [
-        { key: 'age_max_offres_jours', value: 45, updated_at: '2026-09-10T08:00:00.000Z', nom: 'Jean-Baptiste' },
+        { key: 'age_max_offres_jours', value: 45, updated_at: '2026-09-10T08:00:00.000Z', nom: 'Paul Durand' },
       ],
     });
     const detail = await lireReglagesDetail(ctx);
@@ -378,7 +378,7 @@ describe('lireReglagesDetail (tâche 21, écran Réglages › Plafonds)', () => 
       valeur: 45,
       defaut: 14,
       repli: null,
-      modifiePar: 'Jean-Baptiste',
+      modifiePar: 'Paul Durand',
       modifieLe: '2026-09-10T08:00:00.000Z',
     });
   });

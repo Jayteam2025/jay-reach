@@ -28,7 +28,7 @@ for (const n of ['log', 'error', 'warn', 'info']) console[n] = (...a) => void jo
 const sortie = (...a) => process.stdout.write(`${a.join(' ')}\n`);
 const dire = (label, ok, extra) => { sortie(`  ${ok ? 'OK  ' : 'FAIL'} ${label}${extra ? ` — ${extra}` : ''}`); if (!ok) failures += 1; };
 
-const IDENTIFIANT = 'jb.secret.4242@exemple-prive.fr';
+const IDENTIFIANT = 'prenom.secret.4242@exemple-prive.test';
 const MOT_DE_PASSE = 'Mdp-Très-Secret-ZXY-90817';
 const CODE = '5738291';
 
@@ -104,7 +104,7 @@ try {
     etat.rows.length >= 1 && etat.rows.every((r) => ![IDENTIFIANT, MOT_DE_PASSE, CODE].some((s) => r.ligne.includes(s))), `${etat.rows.length} ligne(s)`);
 
   sortie('\n4. aucune table de la base ne contient un secret');
-  const base = await balayer([IDENTIFIANT, MOT_DE_PASSE, CODE, 'Mdp-Très', 'jb.secret']);
+  const base = await balayer([IDENTIFIANT, MOT_DE_PASSE, CODE, 'Mdp-Très', 'prenom.secret']);
   dire(`4. ${base.tables} tables balayées (public, auth) : aucune trace`, base.trouvees.length === 0, JSON.stringify(base.trouvees));
   const audit = (await q(`select action from audit_events where organization_id = $1 order by created_at`, [org])).rows.map((r) => r.action);
   dire('4b. la tentative a laissé son audit : demandée, puis terminée', audit.includes('linkedin.connexion_demandee') && audit.includes('linkedin.connexion_terminee'), audit.join(', '));
