@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Executeur } from '../executeur.js';
 import { ForbiddenError } from '../roles.js';
 import { ErreurEntree, ErreurIntrouvable, type Contexte } from './contexte.js';
-import { RESERVE_VISITES_AJOUT_MANUEL, VISITES_PAR_PERSONNE, ajouterManuellement, apercuAjoutManuel, cleUrlProfil, lecturesProfilRestantesDe, schemaAjout, schemaApercuAjout } from './ajout-manuel.js';
+import { RESERVE_VISITES_AJOUT_MANUEL, VISITES_PAR_PERSONNE, ajouterManuellement, contactDuLead, apercuAjoutManuel, cleUrlProfil, lecturesProfilRestantesDe, schemaAjout, schemaApercuAjout } from './ajout-manuel.js';
 import { urlDePostLinkedin } from './ajout-manuel-demande.js';
 import { inscrireAvecGarde } from './inscription-gardee.js';
 
@@ -253,5 +253,40 @@ describe('contact deja connu avec son prenom', () => {
     const { ex, appels } = faux({ ...REPONSES_ECRITURE, ajout_contact_prenom: [{ first_name: null }] });
     await ajouterManuellement(ctx(ex, 'operator'), { campagneId: CAMPAGNE, leads: [{ linkedinUrl: 'linkedin.com/in/x' }] });
     expect(appels.find((a) => a.texte.includes('jr:ajout_demande'))?.params[6]).toBe(true);
+  });
+});
+
+describe('contactDuLead : statut de l adresse saisie', () => {
+  const lead = { prenom: 'Camille', nom: 'Fictif', email: 'camille@exemple.fr', url: null } as unknown as Parameters<typeof contactDuLead>[2];
+  const LISTE = '33333333-3333-4333-8333-333333333333';
+
+  it('creation avec adresse : email_status vaut valid dans le SQL envoye (email seul)', async () => {
+    const { ex, appels } = faux({ ajout_contact_creer_email: [{ id: 'c1' }] });
+    await contactDuLead(ex, ctx(ex), lead, null, LISTE);
+    const sql = appels.find((a) => a.texte.includes('jr:ajout_contact_creer_email'))!.texte;
+    expect(sql).toMatch(/\(organization_id,[^)]*email_status\)/);
+    expect(sql).toMatch(/case when \$4::text is not null then 'valid'::email_status else 'unknown'::email_status end/);
+  });
+
+  it('creation avec adresse de profil : meme ecriture de valid', async () => {
+    const { ex, appels } = faux({ ajout_contact_creer_url: [{ id: 'c1' }] });
+    await contactDuLead(ex, ctx(ex), lead, 'https://www.linkedin.com/in/camille-fictif', LISTE);
+    const sql = appels.find((a) => a.texte.includes('jr:ajout_contact_creer_url'))!.texte;
+    expect(sql).toMatch(/'valid'::email_status/);
+  });
+
+  // Le pool factice n'execute pas le SQL : ces cas lisent le texte REELLEMENT envoye et verifient que l'ecriture
+  // de `valid` est gardee par `unknown`. Le comportement par statut est prouve par le harnais pg-verify, pas ici.
+  it.each(['valid', 'risky', 'invalid'])('contact existant en %s : le SQL ne reecrit le statut que depuis unknown', async () => {
+    const { ex, appels } = faux({ ajout_contact_lire: [{ id: 'c1' }] });
+    await contactDuLead(ex, ctx(ex), lead, null, LISTE);
+    const sql = appels.find((a) => a.texte.includes('jr:ajout_contact_combler'))!.texte;
+    const m = /email_status = (case when[\s\S]*?end)\s+where/.exec(sql);
+    expect(m).not.toBeNull();
+    const clause = m![1]!;
+    expect(clause).toMatch(/case when ct\.email_status = 'unknown' and/);
+    expect(clause).toMatch(/then 'valid'::email_status else ct\.email_status end/);
+    // seul unknown est cite dans la garde : aucun autre statut n'est ecrit.
+    expect(clause.match(/'(\w+)'::email_status|= '(\w+)'/g)?.every((s) => /unknown|valid/.test(s))).toBe(true);
   });
 });

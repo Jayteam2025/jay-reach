@@ -1542,10 +1542,13 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
     } else if (email) {
       const { ligne, rattrape } = await insererOuRattraper<{ id: string; inserted: boolean }>(() =>
         ctx.ex.query<{ id: string; inserted: boolean }>(
-        `insert into contacts (organization_id, first_name, last_name, email, job_title, linkedin_url, account_id, source_list_id) /* jr:sources_csv_contact_email */
-         values ($1, $2, $3, $4, $5, $6, $7, $8)
+        // Adresse fournie par l'utilisateur, qui la vérifie avant (décision produit du 09/12/2026) ;
+        // un verdict de vérification déjà posé n'est jamais écrasé (seul 'unknown' passe à 'valid').
+        `insert into contacts (organization_id, first_name, last_name, email, job_title, linkedin_url, account_id, source_list_id, email_status) /* jr:sources_csv_contact_email */
+         values ($1, $2, $3, $4, $5, $6, $7, $8, 'valid')
          on conflict (organization_id, lower(email)) where email is not null
          do update set
+           email_status = case when contacts.email_status = 'unknown' then 'valid'::email_status else contacts.email_status end,
            first_name = coalesce(contacts.first_name, excluded.first_name),
            last_name = coalesce(contacts.last_name, excluded.last_name),
            job_title = coalesce(contacts.job_title, excluded.job_title),
