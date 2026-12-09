@@ -93,6 +93,11 @@ export function emailGateAllows(input: GateInput): GateDecision {
       ) {
         return { allow: true, reason: "fullenrich_risky_pattern_high" };
       }
+      // `unknown` : l'adresse n'a jamais été vérifiée (ajout manuel, import CSV) ; ce n'est pas
+      // un verdict « risqué ». Le motif doit le dire, sans changer la décision.
+      if (input.deliverability_status === "unknown") {
+        return { allow: false, reason: "email_non_verifie" };
+      }
       return { allow: false, reason: "fullenrich_risky_no_pattern" };
     }
 
