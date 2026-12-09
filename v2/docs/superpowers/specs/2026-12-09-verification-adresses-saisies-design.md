@@ -98,10 +98,10 @@ lieu de faire confiance d'office. Tant que rien n'est activé, le comportement d
 - `verifierAdresses = true` : insertion en `unknown` ; sur un contact connu, aucun relèvement `unknown` → `valid` (il reste
   `unknown`, le balayage le prendra) ; un verdict déjà posé n'est jamais touché. Les fiches retrouvées par leur profil
   LinkedIn suivent la même règle.
-- Ajout manuel par profil LinkedIn traité plus tard par le worker (`enAttente`, `handlers/ajout-manuel-linkedin.ts` →
-  `contactDuLead`) : le choix `verifierAdresses` voyage avec le lead dans la demande, et `contactDuLead` l'applique. Si
-  la demande ne peut pas le porter sans changement de schéma, le constructeur s'arrête et le signale (migration = feu
-  vert).
+- Ajout manuel par profil LinkedIn traité plus tard par le worker (`enAttente`, `handlers/ajout-manuel-linkedin.ts:413-419`) :
+  le contact y est créé par `contactDuLead` à partir de la lecture du profil, sans adresse saisie (le lead est reconstruit
+  l.416, la table `ajouts_manuels` ne porte pas d'e-mail). Rien à transmettre : `contactDuLead` garde la confiance par
+  défaut sur ce chemin, et un contact sans adresse reste `unknown` comme aujourd'hui.
 - Si la vérification est demandée sans clé Reoon (appel direct de l'API) : *mon choix* : refuser par une erreur sèche
   « Ajoutez une clé Reoon pour faire vérifier les adresses », plutôt que de laisser des adresses `unknown` à vie.
 - Résultat de l'import : le nombre d'adresses mises en vérification, et une estimation du délai (`n / plafond quotidien`
