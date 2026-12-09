@@ -124,9 +124,9 @@ describe('traiterEvenementEmail', () => {
     expect(resultat).toEqual({ stored: false, reason: 'ignored' });
   });
 
-  describe('message déjà connu dont le corps arrive après coup (le cas Pluxee, par email)', () => {
+  describe('message déjà connu dont le corps arrive après coup (le cas du départ de l’entreprise, par email)', () => {
     const TARDIF: EvenementEmail = {
-      type: 'repondu', email: 'marie@exemple.fr', corps: 'I am no longer with Pluxee.', messageId: 'p-1', aMs: 1000,
+      type: 'repondu', email: 'marie@exemple.fr', corps: 'I am no longer with Acme Corp.', messageId: 'p-1', aMs: 1000,
       headers: { 'auto-submitted': 'auto-replied' },
     };
     function connu(corpsVide: boolean) {

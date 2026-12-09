@@ -1524,7 +1524,7 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
     // Slug en MINUSCULES, et seulement ici : une adresse de fichier est saisie ou
     // collée à la main, sa casse n'est pas signifiante (`normalizeLinkedin`, qui
     // dédoublonne dans le fichier, la minusculise déjà). Sans cela,
-    // `/in/Alexandre-Declercq` du fichier et `/in/alexandre-declercq` lu chez
+    // `/in/Camille-Bernard` du fichier et `/in/camille-bernard` lu chez
     // LinkedIn font deux fiches. `normaliserUrlProfil`, elle, ne minusculise pas :
     // elle sert aussi aux adresses fabriquées à partir d'un URN, où la casse
     // compte.

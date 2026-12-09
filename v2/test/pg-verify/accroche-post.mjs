@@ -3217,7 +3217,7 @@ async function lienHistoriqueSourceCampagne() {
 }
 
 /**
- * UNE inscription par campagne, quel qu'en soit le statut (tâche 8 du lot « prêt pour Alex »).
+ * UNE inscription par campagne, quel qu'en soit le statut (tâche 8 du lot « prêt pour l'utilisateur final »).
  *
  * Constaté le 12/10 sur la campagne de recette du lot 4b : une personne inscrite le 09/10, sa
  * séquence terminée (`completed`), puis réinscrite le 12/10 sur le MÊME signal. Deux gardes ne

@@ -629,7 +629,7 @@ describe('la connexion garantit l expediteur', () => {
       statut: 200,
       corps: JSON.stringify({
         data: { '*miniProfile': 'urn:li:fs_miniProfile:ACoAAA1' },
-        included: [{ entityUrn: 'urn:li:fs_miniProfile:ACoAAA1', publicIdentifier: 'alexandre-declercq' }],
+        included: [{ entityUrn: 'urn:li:fs_miniProfile:ACoAAA1', publicIdentifier: 'prenom-nom-test' }],
       }),
     });
     const { d, appels } = dependances({
@@ -644,7 +644,7 @@ describe('la connexion garantit l expediteur', () => {
     const iGarantie = appels.findIndex((a) => /jr:expediteur_linkedin_reprendre/.test(a.sql));
     expect(iActive).toBeGreaterThanOrEqual(0);
     expect(iGarantie).toBeGreaterThan(iActive);
-    expect(appels[iGarantie]?.params.slice(1, 3)).toEqual(['alexandre-declercq', 'alexandre-declercq (LinkedIn)']);
+    expect(appels[iGarantie]?.params.slice(1, 3)).toEqual(['prenom-nom-test', 'prenom-nom-test (LinkedIn)']);
     expect(JSON.stringify(appels)).not.toMatch(/mot-de-passe-secret|moi@exemple\.fr/);
   });
 
@@ -655,11 +655,11 @@ describe('la connexion garantit l expediteur', () => {
     };
     const { d, appels } = dependances({
       env: ACTIF,
-      session: ligneSession({ account_public_id: 'jb-linkedin' }),
+      session: ligneSession({ account_public_id: 'ancien-compte-linkedin' }),
       pilote: p,
     });
     expect(await executerCommande(['connecter'], d)).toBe(0);
-    expect(appels.find((a) => /jr:expediteur_linkedin_reprendre/.test(a.sql))?.params[1]).toBe('jb-linkedin');
+    expect(appels.find((a) => /jr:expediteur_linkedin_reprendre/.test(a.sql))?.params[1]).toBe('ancien-compte-linkedin');
   });
 });
 
@@ -772,10 +772,10 @@ describe("l'usage", () => {
 });
 
 describe('le titulaire de l’IP', () => {
-  const SOFIA = {
-    nom: 'NADEJDA-NET',
+  const EXEMPLEVILLE = {
+    nom: 'EXEMPLE-NET',
     paysDeclare: 'FR',
-    adresses: ['Sofia, Bulgaria Kukush Str., Bl.58'],
+    adresses: ['Exempleville, Bulgaria Rue Test 12'],
   };
   const PARIS = { nom: 'Orange', paysDeclare: 'FR', adresses: ['Paris, France'] };
 
@@ -798,9 +798,9 @@ describe('le titulaire de l’IP', () => {
     describe(`avec « ${commande[0]} »`, () => {
       it('nomme le titulaire et avertit en cas de desaccord, sans rien changer d’autre', async () => {
         const sans = await jouer(commande, null);
-        const avec = await jouer(commande, SOFIA);
-        expect(avec.texte).toMatch(/NADEJDA-NET/);
-        expect(avec.texte).toMatch(/Attention : .*France.*Sofia, Bulgaria/);
+        const avec = await jouer(commande, EXEMPLEVILLE);
+        expect(avec.texte).toMatch(/EXEMPLE-NET/);
+        expect(avec.texte).toMatch(/Attention : .*France.*Exempleville, Bulgaria/);
         expect(avec.code).toBe(sans.code);
         expect(avec.appels).toEqual(sans.appels);
       });

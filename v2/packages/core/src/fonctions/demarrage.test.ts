@@ -95,7 +95,7 @@ describe('la liste de démarrage', () => {
     expect(d.terminee).toBe(false);
   });
 
-  // Le cas d'Alexandre : la campagne d'un collègue tourne déjà, la sienne est construite et pas
+  // Le cas d'un utilisateur autonome : la campagne d'un collègue tourne déjà, la sienne est construite et pas
   // lancée. « Une campagne lancée » ne doit pas se cocher à sa place.
   it('un brouillon qui attend garde la ligne « campagne » à faire, même si une autre tourne', async () => {
     const d = await lireDemarrage(contexte({ ...toutBranche, campagnes: 1, brouillons: 1 }));
@@ -117,7 +117,7 @@ describe('la liste de démarrage', () => {
     expect(d.lignes.find((l) => l.cle === 'source')?.faite).toBe(false);
   });
 
-  // Les connexions d'abord (ce que JB pose une fois), puis le parcours d'Alexandre : persona,
+  // Les connexions d'abord (ce que le mainteneur pose une fois), puis le parcours de l'utilisateur : persona,
   // source, campagne. L'ordre est celui des onglets de Réglages pour les connexions.
   it('présente les points dans l’ordre du parcours, chacun avec son lien', async () => {
     const d = await lireDemarrage(contexte(toutBranche));

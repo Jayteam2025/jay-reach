@@ -6,7 +6,7 @@ const RAISON = "Message d'origine inconnu : impossible de répondre depuis l'app
 
 const base: ZoneReponseFilProps = {
   filId: 'fil-1',
-  depuis: 'Répondre depuis a.declercq@get-jay.fr',
+  depuis: 'Répondre depuis p.delaroche@example.com',
   placeholder: 'Votre réponse…',
   note: 'Via SalesBlink, dans le même fil',
   interet: null,

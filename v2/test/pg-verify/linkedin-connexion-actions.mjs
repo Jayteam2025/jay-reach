@@ -48,7 +48,7 @@ const demande = (m, statut, { motif = null, etape = null, ageSecondes = 0, majIl
      values ($1, $2, $3, $4, $5, now() - ($6 || ' seconds')::interval, now() - ($7 || ' seconds')::interval, now() + ($8 || ' seconds')::interval)
      returning id`, [m.org, m.user, statut, motif, etape, String(ageSecondes), String(majIlYa), String(expireDans)]).then((r) => r.rows[0].id);
 const ligne = (id) => q(`select statut, motif, etape from linkedin_connexion_demandes where id = $1`, [id]).then((r) => r.rows[0]);
-const secrets = { identifiant: 'alex@exemple.fr', motDePasse: 'secret-123' };
+const secrets = { identifiant: 'utilisateur@exemple.test', motDePasse: 'secret-123' };
 
 console.error = () => {}; // les journaux d'erreur attendus du worker n'ont pas leur place dans la sortie du harnais
 console.log0 = console.log;

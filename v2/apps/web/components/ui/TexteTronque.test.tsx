@@ -28,7 +28,7 @@ describe('TexteTronque', () => {
   it('accepte une balise et des classes du produit', () => {
     // Le texte passe par une variable : la règle i18n du dépôt refuse toute chaîne écrite
     // directement dans du JSX, y compris en test.
-    const nom = 'Alexandre De Clercq';
+    const nom = 'Philippe De Laroche';
     const html = renderToStaticMarkup(
       <TexteTronque balise="b" className="jr-petit">
         {nom}

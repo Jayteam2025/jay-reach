@@ -4,7 +4,7 @@
 # puis TOUTES les tables et le journal du worker sont balayés à la recherche de l'identifiant, du mot de
 # passe et du code. Le balayeur est lui-même éprouvé sur une valeur plantée.
 #
-# Usage : export COLIMA_HOME="/Volumes/SSD-JB/DevEnv/Colima" && bash test/pg-verify/linkedin-connexion-sans-secret.sh
+# Usage : export COLIMA_HOME="<dossier-colima>" && bash test/pg-verify/linkedin-connexion-sans-secret.sh
 set -uo pipefail
 T="[linkedin-connexion-sans-secret]"; CT=jr_linkedin_connexion_sans_secret; PORT=55472; RUNNER=linkedin-connexion-sans-secret.mjs
 . "$(dirname "$0")/linkedin-connexion-lib.sh"

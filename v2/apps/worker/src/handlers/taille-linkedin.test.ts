@@ -31,7 +31,7 @@ vi.mock('@jay-reach/core', async (importOriginal) => {
     tracerResolutionProfil: m.tracerResolution,
     prendreVerrouLinkedIn: m.verrou,
     compterVisitesProfilLinkedIn: vi.fn(async () => m.visitesFaites.v),
-    lireSessionLinkedIn: vi.fn(async () => ({ etat: 'active', ipAttendue: '1.2.3.4' })),
+    lireSessionLinkedIn: vi.fn(async () => ({ etat: 'active', ipAttendue: '203.0.113.7' })),
     lireHeuresEnvoiLinkedIn: vi.fn(async () => ({ fuseau: 'Europe/Paris', debutHeure: 9, finHeure: 18 })),
     lireFuseauLinkedIn: vi.fn(async () => 'Europe/Paris'),
     lirePlafondLinkedIn: vi.fn(async (_ctx: unknown, cle: string) => (cle === 'linkedin_visites_profil_par_semaine' ? m.plafondVisites.v : 60)),
@@ -125,7 +125,7 @@ function dependances(pool: Pool, p: Pilote, maintenant: Date = MAINTENANT): Depe
     pool,
     env: { JAY_REACH_LINKEDIN: '1' },
     ouvrirNavigateur: vi.fn(async () => p),
-    releverSortie: vi.fn(async () => ({ ip: '1.2.3.4' })),
+    releverSortie: vi.fn(async () => ({ ip: '203.0.113.7' })),
     pause: vi.fn(async () => undefined),
     maintenant: () => maintenant,
   };

@@ -1,7 +1,14 @@
 /** Compare l'insertion ligne par ligne et l'insertion par lots, sans rien ecrire. */
 import { Pool } from 'pg';
+
+// Variables requises : DATABASE_URL, ORGANISATION_ID (uuid de l'organisation).
+const ORG = process.env.ORGANISATION_ID;
+if (!ORG) {
+  console.error("ORGANISATION_ID absent : identifiant (uuid) de l'organisation a mesurer.");
+  process.exit(1);
+}
+
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-const ORG = 'eee8d760-63ed-4f14-8867-5d38c5602dc4';
 const N = 200;
 
 // Ligne par ligne : une requete de verification par signal.

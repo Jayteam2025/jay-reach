@@ -19,7 +19,8 @@
     "setup": "node scripts/setup.mjs",
     "doctor": "node scripts/doctor.mjs",
     "setup:crons": "node scripts/setup-crons.mjs",
-    "check:hardcodes": "node scripts/check-no-jay-hardcodes.mjs --strict"
+    "check:hardcodes": "node scripts/check-no-jay-hardcodes.mjs --strict",
+    "check:donnees": "node scripts/check-donnees-publiques.mjs"
   },
   "dependencies": {
     "@dnd-kit/helpers": "^0.3.2",

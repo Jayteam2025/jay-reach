@@ -47,5 +47,5 @@ export {
   reouvrirPost,
   validerPost,
 } from '../../packages/core/src/fonctions/posts.js';
-// Tache 8 (lot pret pour Alex) : la reprise d'une inscription arretee faute de coordonnee.
+// Tache 8 (lot prêt pour l'utilisateur final) : la reprise d'une inscription arretee faute de coordonnee.
 export { reprendreInscriptionsSansCoordonnee, reprendreInscriptionsVerifiees } from '../../apps/worker/src/handlers/sequence.js';

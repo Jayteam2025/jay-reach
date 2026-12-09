@@ -445,7 +445,7 @@ export async function traiterReleveLinkedIn(d: DependancesReleve, job: ReleveLin
       return;
     }
 
-    // Premier passage : on part de maintenant (décision de JB), rien d'antérieur à la mise en route.
+    // Premier passage : on part de maintenant (décision produit), rien d'antérieur à la mise en route.
     const depuis = etat.curseur ?? maintenant;
 
     // Requête 2 : les conversations.

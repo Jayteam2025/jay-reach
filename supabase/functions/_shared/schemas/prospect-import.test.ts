@@ -15,7 +15,7 @@ Deno.test("DetectMappingRequestSchema: valid request passes", () => {
   const valid = {
     headers: ["Groupe", "Contact", "Email"],
     sample_rows: [
-      ["Infopro Digital", "Jean Doe", "jean@example.com"],
+      ["Editions Numeriques", "Jean Doe", "jean@example.com"],
       ["Le Monde", "Marie Dupont", null],
     ],
     file_meta: { filename: "prospects.xlsx", format: "xlsx", size_bytes: 12000 },
@@ -86,10 +86,10 @@ Deno.test("DetectMappingResponseSchema: multi_contact_cells parsed correctly", (
       {
         row_index: 1,
         column_key: "Contact",
-        raw: "Isabelle André (DG), Guillaume Gelis",
+        raw: "Isabelle Moreau (DG), Guillaume Perrin",
         split: [
-          { first_name: "Isabelle", last_name: "André", role: "DG" },
-          { first_name: "Guillaume", last_name: "Gelis" },
+          { first_name: "Isabelle", last_name: "Moreau", role: "DG" },
+          { first_name: "Guillaume", last_name: "Perrin" },
         ],
       },
     ],
@@ -102,7 +102,7 @@ Deno.test("DetectMappingResponseSchema: multi_contact_cells parsed correctly", (
 // ─── PreviewRowSchema ──────────────────────────────────────
 
 Deno.test("PreviewRowSchema: minimal valid row", () => {
-  const valid = { raison_sociale: "Infopro Digital" };
+  const valid = { raison_sociale: "Editions Numeriques" };
   const result = PreviewRowSchema.safeParse(valid);
   assertEquals(result.success, true);
 });
@@ -115,25 +115,25 @@ Deno.test("PreviewRowSchema: empty raison_sociale rejected", () => {
 
 Deno.test("PreviewRowSchema: full row with all fields", () => {
   const valid = {
-    raison_sociale: "Ferrero France",
+    raison_sociale: "Confiserie Douce France",
     siren: "123456789",
-    domain: "ferrero.fr",
+    domain: "confiserie-douce.test",
     tier: "1",
     sector: "Agroalimentaire",
-    address: "18 rue Jacques Monod, 76130 Mont-Saint-Aignan",
-    city: "Mont-Saint-Aignan",
+    address: "18 rue des Tilleuls, 76130 Saint-Aubin-les-Prés",
+    city: "Saint-Aubin-les-Prés",
     country: "France",
     ca_estimate: "1000M€",
     fdv_size: "500+",
-    contact_first_name: "Cédric",
-    contact_last_name: "Leportier",
+    contact_first_name: "Cyril",
+    contact_last_name: "Valmont",
     contact_role: "Directeur Commercial France",
-    contact_email: "cedric@ferrero.fr",
+    contact_email: "cyril@confiserie-douce.test",
     contact_phone: "+33 1 23 45 67 89",
-    linkedin_url: "https://www.linkedin.com/in/cedric-leportier",
+    linkedin_url: "https://www.linkedin.com/in/cyril-valmont",
     pipeline_status: "Invitation LinkedIn envoyée",
-    notes: "Basé à Rouen. Ex-Henkel.",
-    angle: "N+1 de Castello",
+    notes: "Basé à Lyon. Ex-Fabrelle.",
+    angle: "N+1 de Maurel",
     imported_metadata: { fit_jay: 5, recommandation: "TIER 1" },
   };
   const result = PreviewRowSchema.safeParse(valid);

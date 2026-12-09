@@ -155,7 +155,7 @@ const LIBELLES_REGLAGES = {
 };
 
 function boite(overrides: Partial<BoiteReglage> = {}): BoiteReglage {
-  return { id: 'b1', identite: 'prospection@exemple.fr', marque: 'outlook', active: true, ...overrides };
+  return { id: 'b1', identite: 'prospection@example.com', marque: 'outlook', active: true, ...overrides };
 }
 
 describe('CorpsReglagesCampagne', () => {
@@ -218,14 +218,14 @@ describe('CorpsReglagesCampagne', () => {
         onPlafondJourChange={() => {}}
         relecture="0"
         onRelectureChange={() => {}}
-        boites={[boite({ id: 'b1', active: true }), boite({ id: 'b2', identite: 'autre@exemple.fr', active: false })]}
+        boites={[boite({ id: 'b1', active: true }), boite({ id: 'b2', identite: 'autre@example.com', active: false })]}
         onToggleBoite={() => {}}
         disabled={false}
         libelles={LIBELLES_REGLAGES}
       />,
     );
-    expect(html).toContain('prospection@exemple.fr');
-    expect(html).toContain('autre@exemple.fr');
+    expect(html).toContain('prospection@example.com');
+    expect(html).toContain('autre@example.com');
     expect(html).toContain('jr-interrupteur eteint');
   });
 
@@ -243,7 +243,7 @@ describe('CorpsReglagesCampagne', () => {
         onRelectureChange={() => {}}
         boites={[
           boite({ id: 'b1', marque: 'outlook' }),
-          boite({ id: 'b2', identite: 'autre@exemple.fr', marque: null }),
+          boite({ id: 'b2', identite: 'autre@example.com', marque: null }),
         ]}
         onToggleBoite={() => {}}
         disabled={false}

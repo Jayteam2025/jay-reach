@@ -34,7 +34,7 @@ export function boiteArretee(boite: Pick<Boite, 'active' | 'quotas'>): boolean {
 
 /**
  * Le titre d'une carte de boîte : l'ADRESSE COMPLÈTE d'abord, le nom d'affichage ensuite. Trois
- * boîtes d'un même dirigeant (a.declercq@, alex.declercq@, alexandre@) portent le même nom
+ * boîtes d'un même dirigeant (p.delaroche@, phil.delaroche@, philippe@) portent le même nom
  * d'affichage chez le fournisseur d'envoi : seul l'email les distingue, il se lit donc en premier.
  * Le nom n'est repris en complément que s'il apporte quelque chose, c'est-à-dire s'il existe et
  * n'est pas déjà l'adresse.

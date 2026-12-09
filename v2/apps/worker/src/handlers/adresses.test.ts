@@ -11,19 +11,19 @@ describe('normaliserAdresse', () => {
   });
 
   it('retire les points de la partie locale pour gmail.com', () => {
-    expect(normaliserAdresse('julien.dupont@gmail.com')).toBe('juliendupont@gmail.com');
+    expect(normaliserAdresse('prenom.nom@gmail.com')).toBe('prenomnom@gmail.com');
   });
 
   it('retire les points de la partie locale pour googlemail.com', () => {
-    expect(normaliserAdresse('julien.dupont@googlemail.com')).toBe('juliendupont@googlemail.com');
+    expect(normaliserAdresse('prenom.nom@googlemail.com')).toBe('prenomnom@googlemail.com');
   });
 
   it('cumule étiquette et points sur gmail.com', () => {
-    expect(normaliserAdresse('julien.dupont+news@gmail.com')).toBe('juliendupont@gmail.com');
+    expect(normaliserAdresse('prenom.nom+news@gmail.com')).toBe('prenomnom@gmail.com');
   });
 
   it('conserve les points hors Gmail', () => {
-    expect(normaliserAdresse('julien.dupont@exemple.fr')).toBe('julien.dupont@exemple.fr');
+    expect(normaliserAdresse('prenom.nom@exemple.fr')).toBe('prenom.nom@exemple.fr');
   });
 
   it('adresse sans @ renvoyée minuscule telle quelle', () => {

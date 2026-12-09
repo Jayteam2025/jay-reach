@@ -626,7 +626,7 @@ export const IDENTITE_LINKEDIN_NON_LUE = 'compte-non-lu';
  *
  * Changement de compte : l'instance ne tient qu'UNE session LinkedIn, l'expéditeur LinkedIn de
  * l'organisation est donc un singleton de fait ; quand le compte connecté n'est plus celui que la
- * ligne portait (Alexandre remplace JB), la ligne est gardée (les contacts liés restent liés) et le
+ * ligne portait (un utilisateur remplace le mainteneur), la ligne est gardée (les contacts liés restent liés) et le
  * basculement est consigné au journal d'audit, anciennes et nouvelles identités publiques, sans secret.
  *
  * Pas de contrôle de rôle : appelée par le worker (contexte sans rôle) à l'issue d'une connexion

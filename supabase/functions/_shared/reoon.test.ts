@@ -27,8 +27,8 @@ function stubFetch(responses: FetchResponse[]) {
 }
 
 const VALID_RESPONSE: ReoonVerifyResponse = {
-  email: "marie.dupont@elis.com",
-  domain: "elis.com",
+  email: "marie.dupont@textile-service.test",
+  domain: "textile-service.test",
   username: "marie.dupont",
   status: "valid",
   is_valid_syntax: true,
@@ -44,7 +44,7 @@ const VALID_RESPONSE: ReoonVerifyResponse = {
   is_disabled: false,
   has_inbox_full: false,
   overall_score: 95,
-  mx_records: ["mx.elis.com"],
+  mx_records: ["mx.textile-service.test"],
 };
 
 const INVALID_RESPONSE: ReoonVerifyResponse = {
@@ -67,7 +67,7 @@ const CATCHALL_RESPONSE: ReoonVerifyResponse = {
 Deno.test("verifyEmail: valid -> retourne payload complet", async () => {
   const stub = stubFetch([{ status: 200, body: VALID_RESPONSE }]);
   try {
-    const r = await verifyEmail("key", "marie.dupont@elis.com");
+    const r = await verifyEmail("key", "marie.dupont@textile-service.test");
     assertEquals(r.status, "valid");
     assertEquals(r.is_safe_to_send, true);
     assertEquals(stub.getCallCount(), 1);
