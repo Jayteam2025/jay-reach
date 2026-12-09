@@ -63,7 +63,7 @@ corepack enable
 pnpm install
 ```
 
-À la fin, un avertissement `Ignored build scripts: esbuild, sharp` peut apparaître. Il est sans conséquence.
+À la fin, un avertissement sur des scripts de construction ignorés (`esbuild`, `sharp`) peut apparaître. Il est sans conséquence.
 
 ### Étape 3. Démarrer la base Supabase locale
 
@@ -75,7 +75,7 @@ supabase start
 
 Au premier lancement, les images Docker sont téléchargées (plusieurs minutes). La commande applique ensuite toutes les migrations du dossier `supabase/migrations`, dans l'ordre, puis charge `supabase/seed.sql`. Ce fichier contient des données de démonstration entièrement fictives, dont une organisation nommée « Atelier Démo SAS » (identifiant `d0000000-0000-4000-8000-000000000001`).
 
-Quand elle se termine, la commande affiche les adresses locales :
+Quand elle se termine, la commande affiche les adresses locales (`supabase status` les réaffiche à tout moment) :
 
 | Port | Service |
 |---|---|
@@ -143,7 +143,7 @@ Premier terminal, depuis `v2/` :
 pnpm dev
 ```
 
-L'application démarre sur http://localhost:3000, qui redirige vers `/login`. Connectez-vous avec le compte de l'étape 5. Vous voyez le menu Aujourd'hui, Campagnes, Contacts, Réception, Réglages, et une carte « Démarrer Jay Reach » qui liste les branchements restant à faire.
+L'application démarre sur http://localhost:3000, qui redirige vers `/login`. Connectez-vous avec le compte de l'étape 5. Vous voyez le menu Aujourd'hui, Campagnes, Contacts, Réception, Réglages, et une carte « Démarrer Jay Reach » qui liste les branchements restant à faire. Au démarrage, Next.js peut signaler qu'il a déduit la racine du projet (« inferred your workspace root ») : c'est sans conséquence.
 
 Second terminal, toujours depuis `v2/` :
 
@@ -151,7 +151,7 @@ Second terminal, toujours depuis `v2/` :
 pnpm --filter @jay-reach/worker dev
 ```
 
-Le worker affiche `pg-boss démarré` quand il est prêt. Il démarre avec seulement `DATABASE_URL` et `ENCRYPTION_KEY`. Laissez les deux terminaux ouverts.
+Le worker affiche `pg-boss démarré` quand il est prêt. Il démarre avec seulement `DATABASE_URL` et `ENCRYPTION_KEY`. Avec les données de démonstration, il écrit ensuite des lignes `[tick] ... ignorée` ou `FullEnrich non configuré ... job ignoré` : c'est normal tant qu'aucun fournisseur n'est branché. Laissez les deux terminaux ouverts.
 
 Pour apprendre à utiliser Jay Reach (créer une campagne, valider les messages, lire les réponses), voir le [guide opérateur](../v2/docs/14-guide-operateur.md).
 

@@ -63,7 +63,7 @@ corepack enable
 pnpm install
 ```
 
-At the end, a warning `Ignored build scripts: esbuild, sharp` may appear. It is harmless.
+At the end, a warning about ignored build scripts (`esbuild`, `sharp`) may appear. It is harmless.
 
 ### Step 3. Start the local Supabase database
 
@@ -75,7 +75,7 @@ supabase start
 
 On the first run, the Docker images are downloaded (several minutes). The command then applies every migration in the `supabase/migrations` folder, in order, and loads `supabase/seed.sql`. That file holds entirely fictional demo data, including an organization named "Atelier Démo SAS" (identifier `d0000000-0000-4000-8000-000000000001`).
 
-When it finishes, the command prints the local addresses:
+When it finishes, the command prints the local addresses (`supabase status` prints them again at any time):
 
 | Port | Service |
 |---|---|
@@ -143,7 +143,7 @@ First terminal, from `v2/`:
 pnpm dev
 ```
 
-The application starts on http://localhost:3000, which redirects to `/login`. Log in with the account from step 5. You see the menu Aujourd'hui (Today), Campagnes, Contacts, Réception (Inbox), Réglages (Settings), and a card "Démarrer Jay Reach" that lists the connections still to be made.
+The application starts on http://localhost:3000, which redirects to `/login`. Log in with the account from step 5. You see the menu Aujourd'hui (Today), Campagnes, Contacts, Réception (Inbox), Réglages (Settings), and a card "Démarrer Jay Reach" that lists the connections still to be made. At startup, Next.js may report that it inferred the workspace root ("inferred your workspace root"): this is harmless.
 
 Second terminal, again from `v2/`:
 
@@ -151,7 +151,7 @@ Second terminal, again from `v2/`:
 pnpm --filter @jay-reach/worker dev
 ```
 
-The worker prints `pg-boss démarré` when it is ready. It starts with only `DATABASE_URL` and `ENCRYPTION_KEY`. Keep both terminals open.
+The worker prints `pg-boss démarré` when it is ready. It starts with only `DATABASE_URL` and `ENCRYPTION_KEY`. With the demo data, it then writes lines such as `[tick] ... ignorée` or `FullEnrich non configuré ... job ignoré`: this is normal while no provider is connected. Keep both terminals open.
 
 To learn how to use Jay Reach (create a campaign, approve messages, read replies), see the [operator guide](../v2/docs/14-guide-operateur.md) (in French).
 
