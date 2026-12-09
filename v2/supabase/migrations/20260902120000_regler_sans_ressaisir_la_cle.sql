@@ -4,7 +4,7 @@
 -- relisible — seuls ses quatre derniers caractères reviennent à l'écran —
 -- changer un simple plafond quotidien obligeait à retrouver la clé d'API et à
 -- la retaper. Le champ étant par ailleurs marqué obligatoire, le formulaire
--- refusait purement et simplement de partir : Alexandre a cliqué « Enregistrer »
+-- refusait purement et simplement de partir : le client a cliqué « Enregistrer »
 -- sans que rien ne se passe ni qu'aucun message ne l'explique.
 --
 -- Un secret vide signifie désormais « ne touche pas à la clé ». Il ne peut pas
