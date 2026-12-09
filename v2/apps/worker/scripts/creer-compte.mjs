@@ -72,7 +72,8 @@ if (userId) {
 }
 
 // 2. Rattachement a l'organisation.
-const pg = await import('/Users/jayb/DEV/Jay/jay-reach/v2/node_modules/.pnpm/pg@8.23.0/node_modules/pg/lib/index.js');
+// Resolu depuis apps/worker, qui depend de pg (meme methode que apply-sql-file.mjs).
+const pg = await import('pg');
 const pool = new pg.default.Pool({ connectionString: process.env.DATABASE_URL });
 try {
   const r = await pool.query(

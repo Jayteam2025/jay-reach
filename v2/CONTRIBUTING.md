@@ -15,7 +15,7 @@ Voir [`docs/03-sources.md`](docs/03-sources.md).
 ## Avant d'ouvrir une PR
 
 - Une PR = un sujet. Pas de refonte opportuniste en passant.
-- `pnpm test` et `pnpm lint` passent.
+- `pnpm lint`, `pnpm typecheck`, `pnpm test` et `pnpm build` passent, lancés dans `v2/` (c'est ce que vérifie la CI). Voir aussi le [guide de contribution du dépôt](../CONTRIBUTING.md).
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`).
 - Si le comportement change, la documentation change dans la même PR.
 - Toute chaîne visible existe dans les trois langues.

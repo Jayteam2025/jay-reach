@@ -38,11 +38,11 @@ Only the `main` branch is currently supported. Security fixes are applied direct
 
 Jay Reach follows security best practices:
 
-- **Row-Level Security (RLS)** enabled on all Supabase tables
+- **Row-Level Security (RLS)** enabled on all business tables
 - **Input validation** via Zod
 - **No secrets committed** (API keys, tokens, passwords)
 - **HTTPS required** for external redirects
-- **JWT authentication** on all Edge Functions endpoints
+- **User authentication through Supabase Auth**, provider secrets encrypted in the database
 
 For more information, see our security documentation in `docs/`.
 
