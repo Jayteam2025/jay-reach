@@ -212,9 +212,18 @@ describe('ORDRE_STATUTS', () => {
       'termine',
       'en_pause',
       'en_sequence',
+      'en_verification',
       'sans_email',
       'a_contacter',
     ]);
+  });
+});
+
+describe('CASE_STATUT_DERIVE : adresse en attente de vérification', () => {
+  it('se lit `en_verification` avant `sans_email`', () => {
+    const i = CASE_STATUT_DERIVE.indexOf("c.email_status = 'unknown' then 'en_verification'");
+    expect(i).toBeGreaterThan(-1);
+    expect(i).toBeLessThan(CASE_STATUT_DERIVE.indexOf("then 'sans_email'"));
   });
 });
 

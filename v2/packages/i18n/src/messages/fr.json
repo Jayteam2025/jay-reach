@@ -494,6 +494,7 @@
       },
       "status": {
         "a_contacter": "À contacter",
+        "en_verification": "Adresse en vérification",
         "sans_email": "Sans email",
         "en_pause": "En pause",
         "en_sequence": "En séquence",
@@ -2231,6 +2232,7 @@
     },
     "status": {
       "a_contacter": "À contacter",
+      "en_verification": "Adresse en vérification",
       "sans_email": "Sans email",
       "en_pause": "En pause",
       "en_sequence": "En séquence",
@@ -2472,6 +2474,9 @@
   },
   "motifsPause": {
     "emailGate": "Email jugé non délivrable",
+    "emailEnVerification": "Adresse en cours de vérification",
+    "emailRisque": "Adresse jugée risquée",
+    "emailInvalide": "Adresse jugée invalide",
     "salesblinkError": "Envoi refusé par le fournisseur d'email",
     "senderUnavailable": "Aucune boîte d'envoi disponible",
     "absence": "Absent, reprise le {date}",

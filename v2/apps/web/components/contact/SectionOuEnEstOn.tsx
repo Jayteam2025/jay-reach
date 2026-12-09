@@ -16,6 +16,8 @@ export interface SectionOuEnEstOnProps {
   campagneId: string | null;
   /** Fuseau de l'organisation (F11) — formate la date du prochain message, jamais `Europe/Paris` en dur. */
   fuseau: string;
+  /** `contacts.email_status` : précise le motif de pause `email_gate:email_non_verifie`. */
+  emailStatut?: string | null;
 }
 
 /** `.jr-sequence-pilules .pilule[.faite|.en-cours]` — pas de puce dédiée pour « à venir » (classe nue), même kit que `CarteEtape` (tâche 12). */
@@ -25,7 +27,7 @@ function classePilule(etat: FicheSequence['etapes'][number]['etat']): string {
   return 'pilule';
 }
 
-export function SectionOuEnEstOn({ sequence, campagneId, fuseau }: SectionOuEnEstOnProps) {
+export function SectionOuEnEstOn({ sequence, campagneId, fuseau, emailStatut }: SectionOuEnEstOnProps) {
   const t = useTranslations('campagne.fiche');
   const tPause = useTranslations('motifsPause');
   const tActions = useTranslations('campagne.contacts.actions');
@@ -41,7 +43,7 @@ export function SectionOuEnEstOn({ sequence, campagneId, fuseau }: SectionOuEnEs
     : null;
 
   const motifAffiche = sequence?.pause
-    ? libelleMotifPause(sequence.pause.motif, sequence.pause.repriseLe, (cle, valeurs) => tPause(cle, valeurs), fuseau)
+    ? libelleMotifPause(sequence.pause.motif, sequence.pause.repriseLe, (cle, valeurs) => tPause(cle, valeurs), fuseau, 'fr-FR', emailStatut)
     : null;
 
   // `!sequence.pause` (pas seulement `prochainMessageLe` non nul, déjà garanti par `lireFiche`

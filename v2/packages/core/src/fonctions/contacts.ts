@@ -349,6 +349,7 @@ export function tailleDeFiche(ligne: LigneContactBrut): FicheTaille | null {
 /** Statut minimal, sans inscription ni signal qualifié pour une campagne : population insuffisante pour `CASE_STATUT_DERIVE`. */
 function statutMinimal(ligne: LigneContactBrut): StatutContactCampagne {
   if (ligne.status === 'do_not_contact') return 'ne_plus_contacter';
+  if (ligne.email && ligne.email_status === 'unknown') return 'en_verification';
   if (!ligne.email || ligne.email_status !== 'valid') return 'sans_email';
   return 'a_contacter';
 }
@@ -914,7 +915,7 @@ export interface ContactGlobal extends ContactCampagne {
 
 export const schemaListerContactsGlobal = z.object({
   filtre: z
-    .enum(['tous', 'a_contacter', 'sans_email', 'en_pause', 'en_sequence', 'a_repondu', 'interesse', 'ecarte', 'en_attente_coordonnee', 'termine', 'rebond', 'ne_plus_contacter'])
+    .enum(['tous', 'a_contacter', 'en_verification', 'sans_email', 'en_pause', 'en_sequence', 'a_repondu', 'interesse', 'ecarte', 'en_attente_coordonnee', 'termine', 'rebond', 'ne_plus_contacter'])
     .default('tous'),
   campagneId: z.string().uuid().optional(),
   source: z.enum(['adzuna', 'francetravail', 'linkedin', 'manuel']).optional(),
@@ -969,7 +970,7 @@ with lignes as (
      select
        s.id as signal_id,
        c.id as contact_id,
-       c.first_name, c.last_name, c.job_title, c.email, c.linkedin_url,
+       c.first_name, c.last_name, c.job_title, c.email, c.email_status, c.linkedin_url,
        coalesce(ac.name, s.company_hint) as entreprise,
        ac.taille_tranche_min as taille_min,
        ac.taille_tranche_max as taille_max,
@@ -1021,6 +1022,7 @@ interface LigneContactGlobalBrut {
   last_name: string | null;
   job_title: string | null;
   email: string | null;
+  email_status?: string | null;
   linkedin_url: string | null;
   entreprise: string | null;
   taille_min: number | null;
@@ -1082,6 +1084,7 @@ async function collecterContactsGlobaux(
       categorieTaille: typeof r.taille_min === 'number' ? categorieDeTranche({ min: r.taille_min, max: null }) : null,
       trancheTaille: typeof r.taille_min === 'number' ? { min: r.taille_min, max: r.taille_max ?? null } : null,
       email: r.email,
+      emailStatut: r.email_status ?? null,
       linkedinUrl: r.linkedin_url ?? null,
       statut: r.statut,
       etape: etapeAffichee(r.current_step, r.total_etapes ?? 0),
@@ -1395,6 +1398,7 @@ const ENTETES_CSV = ['Nom', 'Poste', 'Entreprise', 'Email', 'État', 'Étape', '
 /** Libellés français bruts (pas de `t()` : `packages/core` ne dépend pas de next-intl — même parti pris que les messages d'erreur métier de ce fichier, ex. `ErreurEnrichissementImpossible`). Mêmes mots que `fr.json` (`campagne.contacts.status.*`). */
 const LIBELLES_STATUT_CSV: Record<StatutContactCampagne, string> = {
   a_contacter: 'À contacter',
+  en_verification: 'Adresse en vérification',
   sans_email: 'Sans email',
   en_pause: 'En pause',
   en_sequence: 'En séquence',

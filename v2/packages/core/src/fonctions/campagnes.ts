@@ -41,6 +41,7 @@ import {
 
 export type StatutContactCampagne =
   | 'a_contacter'
+  | 'en_verification'
   | 'sans_email'
   | 'en_pause'
   | 'en_sequence'
@@ -63,6 +64,7 @@ export const ORDRE_STATUTS: readonly StatutContactCampagne[] = [
   'termine',
   'en_pause',
   'en_sequence',
+  'en_verification',
   'sans_email',
   'a_contacter',
 ];
@@ -101,6 +103,8 @@ export const CASE_STATUT_DERIVE = `case
       when e.status = 'completed' then 'termine'
       when e.status in ('paused', 'paused_absence') then 'en_pause'
       when e.status = 'active' then 'en_sequence'
+      -- Adresse saisie ou importée, en attente du verdict Reoon : ce n'est pas « sans email ».
+      when c.email is not null and c.email_status = 'unknown' then 'en_verification'
       when c.email is null or c.email_status <> 'valid' then 'sans_email'
       else 'a_contacter'
     end`;
@@ -646,6 +650,8 @@ export interface ContactCampagne {
   /** Tranche LinkedIn mesurée (`max` nul = « et plus ») — `null` sans taille mesurée. */
   readonly trancheTaille: { readonly min: number; readonly max: number | null } | null;
   readonly email: string | null;
+  /** `contacts.email_status` : sert au libellé du motif de pause (`email_gate:email_non_verifie`). */
+  readonly emailStatut: string | null;
   /** `contacts.linkedin_url` : le nom de la ligne ouvre ce profil. `null` quand la personne n'en a pas. */
   readonly linkedinUrl: string | null;
   readonly statut: StatutContactCampagne;
@@ -1474,6 +1480,7 @@ interface LigneContactCampagne {
   last_name: string | null;
   job_title: string | null;
   email: string | null;
+  email_status?: string | null;
   linkedin_url: string | null;
   entreprise: string | null;
   taille_min: number | null;
@@ -1580,13 +1587,13 @@ export async function listerContactsCampagne(
 
   const motif = motifRecherche(recherche);
   const lignesRes = await ctx.ex.query<LigneContactCampagne>(
-    `select signal_id, contact_id, first_name, last_name, job_title, email, linkedin_url, entreprise, taille_min, taille_max, current_step, statut, score, pourquoi, explication,
+    `select signal_id, contact_id, first_name, last_name, job_title, email, email_status, linkedin_url, entreprise, taille_min, taille_max, current_step, statut, score, pourquoi, explication,
             enrollment_id, e_status, stop_reason, resume_at, next_action_at, intitule_poste_liste
        from (
          select
            s.id as signal_id,
            c.id as contact_id,
-           c.first_name, c.last_name, c.job_title, c.email, c.linkedin_url,
+           c.first_name, c.last_name, c.job_title, c.email, c.email_status, c.linkedin_url,
            coalesce(ac.name, s.company_hint) as entreprise,
            ac.taille_tranche_min as taille_min,
            ac.taille_tranche_max as taille_max,
@@ -1632,6 +1639,7 @@ export async function listerContactsCampagne(
     categorieTaille: typeof r.taille_min === 'number' ? categorieDeTranche({ min: r.taille_min, max: null }) : null,
     trancheTaille: typeof r.taille_min === 'number' ? { min: r.taille_min, max: r.taille_max ?? null } : null,
     email: r.email,
+    emailStatut: r.email_status ?? null,
     linkedinUrl: r.linkedin_url ?? null,
     statut: r.statut,
     etape: etapeAffichee(r.current_step, totalEtapes),
