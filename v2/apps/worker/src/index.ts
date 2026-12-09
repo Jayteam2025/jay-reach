@@ -215,8 +215,9 @@ async function main(): Promise<void> {
     balayageAccroches = setInterval(balayer, ACCROCHE_BALAYAGE_POLL_MS);
     balayageAccroches.unref();
   }
-  // Pas de file : le balayage ne lève jamais, son drapeau local et son verrou consultatif empêchent
-  // deux passages simultanés. Aucune file à ignorer ici, il ne dépend pas de pg-boss.
+  // Pas de file : le balayage ne lève jamais et son drapeau en mémoire empêche deux passages de se
+  // chevaucher dans le process. Pas de verrou entre workers (un seul en production, écriture gardée) :
+  // voir l'en-tête du module. Aucune file à ignorer ici, il ne dépend pas de pg-boss.
   const verifierEmails = (): void => {
     void balayerVerificationsEmail(pool, encryptionKey).catch(() => {
       console.error('[verif-balayage] passage impossible (verification_emails_balayage)');

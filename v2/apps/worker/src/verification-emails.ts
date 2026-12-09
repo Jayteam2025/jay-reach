@@ -13,8 +13,15 @@
  *  - l'écriture est gardée (`email_status = 'unknown'` et même adresse) : un enrichissement
  *    ou une édition qui passerait entre-temps n'est jamais écrasé ;
  *  - jamais d'exception, et aucun journal ne porte une adresse ni une chaîne de connexion ;
- *  - deux passages ne tournent jamais ensemble : drapeau en mémoire dans le process, verrou
- *    consultatif Postgres entre workers.
+ *  - deux passages ne se chevauchent pas dans le process : drapeau en mémoire.
+ *
+ * Pas de verrou consultatif Postgres entre workers, volontairement : le pool de production n'a
+ * que 4 connexions sur un pooler en mode session, et un passage peut durer une douzaine de
+ * minutes (20 appels Reoon, 35 s de délai maximal chacun). Un verrou tenu sur une connexion
+ * dédiée en immobiliserait une sur quatre, plus une seconde pour chaque requête. Tout passe par
+ * `pool.query` (connexion empruntée le temps d'une requête). Il n'y a qu'un worker en
+ * production ; un chevauchement au déploiement ne coûte au pire qu'un crédit Reoon en double,
+ * et l'écriture est gardée (`email_status = 'unknown'` et même adresse).
  */
 import type { Pool } from 'pg';
 import { resolveProviderCredentials } from './credentials.js';
@@ -22,14 +29,6 @@ import { PLAFOND_REOON_PAR_DEFAUT, verifyDeliverability, type Deliverability } f
 
 /** Nombre maximal d'adresses vérifiées par passage (toutes organisations confondues). */
 export const VERIFICATIONS_PAR_PASSAGE = 20;
-
-/**
- * Clé du verrou consultatif Postgres du balayage (`pg_try_advisory_lock`, non bloquant).
- * Valeur fixe, propre à ce balayage : 0x4A52_5645 = « JRVE » (Jay Reach, Vérification Email).
- * Aucune autre clé consultative du dépôt n'utilise cette forme (les autres passent par
- * `hashtext`, `hashtextextended` et des verrous de transaction).
- */
-export const CLE_VERROU_VERIFICATION_EMAILS = 0x4a525645;
 
 /** Après ce nombre d'erreurs de suite pour une organisation, on arrête son passage. */
 const ERREURS_CONSECUTIVES_MAX = 3;
@@ -48,7 +47,7 @@ const FOURNISSEUR_REOON = 'reoon';
  *
  * Candidat = email présent, `email_status = 'unknown'`, et aucune entrée de cache Reoon valide
  * pour cette adresse dans son organisation (clé de cache = adresse `trim` + `lower`, comme
- * `verifyDeliverability`). Ordre : d'abord les contacts inscrits (active ou paused), puis les
+ * `verifyDeliverability`). Ordre : d'abord les contacts inscrits (active, paused ou paused_absence), puis les
  * plus anciens.
  */
 export const SQL_CONTACTS_A_VERIFIER = `
@@ -69,7 +68,7 @@ export const SQL_CONTACTS_A_VERIFIER = `
               select 1 from enrollments e
                where e.contact_id = c.id
                  and e.organization_id = c.organization_id
-                 and e.status in ('active', 'paused')) desc,
+                 and e.status in ('active', 'paused', 'paused_absence')) desc,
             c.created_at asc
    limit $1`;
 
@@ -103,7 +102,7 @@ export interface BilanVerifications {
   /** Erreurs absorbées (base, lecture de clé, écriture). */
   erreurs: number;
   /** Renseigné quand le passage n'a pas eu lieu. */
-  ignore: 'deja_en_cours' | 'verrou_pris' | 'connexion_impossible' | null;
+  ignore: 'deja_en_cours' | null;
 }
 
 export interface OptionsBalayageVerifications {
@@ -149,44 +148,15 @@ export async function balayerVerificationsEmail(
   }
   passageEnCours = true;
   try {
-    let client;
-    try {
-      client = await pool.connect();
-    } catch (err) {
-      console.error(`[verif-balayage] connexion impossible (${nomErreur(err)})`);
-      bilan.ignore = 'connexion_impossible';
-      bilan.erreurs += 1;
-      return bilan;
-    }
-    let verrouPris = false;
-    try {
-      const verrou = await client.query<{ ok: boolean }>('select pg_try_advisory_lock($1::bigint) as ok', [
-        CLE_VERROU_VERIFICATION_EMAILS,
-      ]);
-      verrouPris = verrou.rows[0]?.ok === true;
-      if (!verrouPris) {
-        bilan.ignore = 'verrou_pris';
-        return bilan;
-      }
-      await passage(pool, encryptionKey, options.limite ?? VERIFICATIONS_PAR_PASSAGE, bilan);
-    } catch (err) {
-      console.error(`[verif-balayage] passage interrompu (${nomErreur(err)})`);
-      bilan.erreurs += 1;
-    } finally {
-      if (verrouPris) {
-        try {
-          await client.query('select pg_advisory_unlock($1::bigint)', [CLE_VERROU_VERIFICATION_EMAILS]);
-        } catch (err) {
-          console.error(`[verif-balayage] verrou non relâché (${nomErreur(err)})`);
-        }
-      }
-      client.release();
-    }
-    return bilan;
+    await passage(pool, encryptionKey, options.limite ?? VERIFICATIONS_PAR_PASSAGE, bilan);
+  } catch (err) {
+    console.error(`[verif-balayage] passage interrompu (${nomErreur(err)})`);
+    bilan.erreurs += 1;
   } finally {
     passageEnCours = false;
     journaliserBilan(bilan);
   }
+  return bilan;
 }
 
 async function passage(pool: Pool, encryptionKey: string | undefined, limite: number, bilan: BilanVerifications): Promise<void> {

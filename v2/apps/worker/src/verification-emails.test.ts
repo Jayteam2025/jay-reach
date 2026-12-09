@@ -11,7 +11,6 @@ import { resolveProviderCredentials } from './credentials.js';
 import { verifyDeliverability, type VerificationResult } from './email-verification.js';
 import {
   balayerVerificationsEmail,
-  CLE_VERROU_VERIFICATION_EMAILS,
   SQL_CONTACTS_A_VERIFIER,
   SQL_ECRIRE_VERDICT,
   VERIFICATIONS_PAR_PASSAGE,
@@ -21,7 +20,7 @@ const ORG_A = '11111111-1111-4111-8111-111111111111';
 const ORG_B = '22222222-2222-4222-8222-222222222222';
 
 interface Ligne { id: string; organization_id: string; adresse: string }
-interface Requete { sql: string; params: unknown[]; connexion: 'pool' | 'client' }
+interface Requete { sql: string; params: unknown[]; connexion: 'pool' }
 
 const creds = vi.mocked(resolveProviderCredentials);
 const verif = vi.mocked(verifyDeliverability);
@@ -31,15 +30,12 @@ function resultat(status: VerificationResult['status'], source: VerificationResu
 }
 
 /** Pool factice : enregistre les requêtes. Il ne prouve pas le SQL, seulement la logique d'appel. */
-function montage(options: { lignes?: Ligne[]; verrou?: boolean; echecEcriture?: boolean; echecSelection?: boolean } = {}) {
+function montage(options: { lignes?: Ligne[]; echecEcriture?: boolean; echecSelection?: boolean } = {}) {
   const requetes: Requete[] = [];
-  let released = 0;
   let selections = 0;
   const lignes = options.lignes ?? [];
   const repondre = (connexion: Requete['connexion']) => async (sql: string, params: unknown[] = []) => {
     requetes.push({ sql, params, connexion });
-    if (sql.includes('pg_try_advisory_lock')) return { rows: [{ ok: options.verrou ?? true }], rowCount: 1 };
-    if (sql.includes('pg_advisory_unlock')) return { rows: [{}], rowCount: 1 };
     if (sql === SQL_CONTACTS_A_VERIFIER) {
       if (options.echecSelection) throw new Error('postgres://secret@hote/base');
       selections += 1;
@@ -58,13 +54,12 @@ function montage(options: { lignes?: Ligne[]; verrou?: boolean; echecEcriture?: 
   };
   const pool = {
     query: repondre('pool'),
-    connect: async () => ({ query: repondre('client'), release: () => { released += 1; } }),
+    connect: async () => { throw new Error('pool.connect() ne doit pas être appelé'); },
   } as unknown as Pool;
   return {
     pool,
     requetes,
     ecritures: () => requetes.filter((r) => r.sql === SQL_ECRIRE_VERDICT),
-    libere: () => released,
     selections: () => selections,
   };
 }
@@ -130,12 +125,10 @@ describe('balayerVerificationsEmail', () => {
     expect(bilan.verifies).toBe(VERIFICATIONS_PAR_PASSAGE);
   });
 
-  it('ne lève pas et relâche le verrou quand la sélection échoue, sans fuite dans le journal', async () => {
+  it('ne lève pas quand la sélection échoue, sans fuite dans le journal', async () => {
     const m = montage({ echecSelection: true });
     const bilan = await balayerVerificationsEmail(m.pool, 'k');
     expect(bilan.erreurs).toBe(1);
-    expect(m.requetes.some((r) => r.sql.includes('pg_advisory_unlock') && r.connexion === 'client')).toBe(true);
-    expect(m.libere()).toBe(1);
     const journal = JSON.stringify(vi.mocked(console.error).mock.calls);
     expect(journal).not.toContain('secret');
   });
@@ -146,27 +139,6 @@ describe('balayerVerificationsEmail', () => {
     const bilan = await balayerVerificationsEmail(m.pool, 'k');
     expect(bilan.erreurs).toBe(2);
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('exemple.fr');
-    expect(m.libere()).toBe(1);
-  });
-
-  it('prend et relâche le verrou sur la même connexion', async () => {
-    const m = montage({ lignes: [ligne(1)] });
-    verif.mockResolvedValue(resultat('valid'));
-    await balayerVerificationsEmail(m.pool, 'k');
-    const verrous = m.requetes.filter((r) => r.sql.includes('advisory'));
-    expect(verrous.map((r) => r.connexion)).toEqual(['client', 'client']);
-    expect(verrous[0]?.params).toEqual([CLE_VERROU_VERIFICATION_EMAILS]);
-    expect(m.libere()).toBe(1);
-  });
-
-  it('ne fait rien si un autre worker tient le verrou', async () => {
-    const m = montage({ lignes: [ligne(1)], verrou: false });
-    const bilan = await balayerVerificationsEmail(m.pool, 'k');
-    expect(bilan.ignore).toBe('verrou_pris');
-    expect(m.selections()).toBe(0);
-    expect(verif).not.toHaveBeenCalled();
-    expect(m.requetes.some((r) => r.sql.includes('pg_advisory_unlock'))).toBe(false);
-    expect(m.libere()).toBe(1);
   });
 
   it("refuse un second passage simultané dans le même process, puis accepte le suivant", async () => {
@@ -181,11 +153,5 @@ describe('balayerVerificationsEmail', () => {
     expect((await premier).ecrits).toEqual({ valid: 1 });
     verif.mockResolvedValue(resultat('valid'));
     expect((await balayerVerificationsEmail(montage().pool, 'k')).ignore).toBeNull();
-  });
-
-  it('ne lève pas si la connexion est impossible', async () => {
-    const pool = { connect: async () => { throw new Error('refusée'); } } as unknown as Pool;
-    const bilan = await balayerVerificationsEmail(pool, 'k');
-    expect(bilan.ignore).toBe('connexion_impossible');
   });
 });
