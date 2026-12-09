@@ -174,12 +174,16 @@ describe('balayerVerificationsEmail', () => {
     expect(bilan.reprises).toBe(2);
   });
 
-  it("un passage sans valid (risky seulement) n'appelle pas la reprise", async () => {
+  it("un passage sans valid (risky seulement) appelle quand même la reprise : un valid posé ailleurs doit être repris", async () => {
     const m = montage({ lignes: [ligne(1)] });
     verif.mockResolvedValue(resultat('risky'));
-    const bilan = await balayerVerificationsEmail(m.pool, 'k');
-    expect(reprise).not.toHaveBeenCalled();
-    expect(bilan.reprises).toBe(0);
+    await balayerVerificationsEmail(m.pool, 'k');
+    expect(reprise).toHaveBeenCalledTimes(1);
+  });
+
+  it("un passage sans rien à vérifier appelle la reprise", async () => {
+    await balayerVerificationsEmail(montage().pool, 'k');
+    expect(reprise).toHaveBeenCalledTimes(1);
   });
 
   it("une reprise qui lève ne fait pas échouer le bilan, sans adresse dans le journal", async () => {

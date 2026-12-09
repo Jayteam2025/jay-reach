@@ -161,16 +161,14 @@ export async function balayerVerificationsEmail(
   passageEnCours = true;
   try {
     await passage(pool, encryptionKey, options.limite ?? VERIFICATIONS_PAR_PASSAGE, bilan);
-    // Un verdict `valid` vient d'être écrit : les inscriptions en pause faute d'adresse vérifiée peuvent repartir.
-    // Un échec de la reprise n'invalide pas le passage (les verdicts sont écrits) ; elle ne sera rejouée qu'au
-    // prochain passage qui écrit un `valid` (limite connue).
-    if ((bilan.ecrits.valid ?? 0) > 0) {
-      try {
-        bilan.reprises = await reprendreInscriptionsVerifiees(pool);
-      } catch (err) {
-        console.error(`[verif-balayage] reprise des inscriptions impossible (${nomErreur(err)})`);
-        bilan.erreurs += 1;
-      }
+    // À CHAQUE passage, sans condition : un `valid` posé ailleurs (enrichissement) ou une reprise échouée
+    // au passage précédent laisseraient sinon l'inscription en pause durablement. La requête est bornée et
+    // vide quand rien n'est à reprendre. Un échec n'invalide pas le passage (les verdicts sont écrits).
+    try {
+      bilan.reprises = await reprendreInscriptionsVerifiees(pool);
+    } catch (err) {
+      console.error(`[verif-balayage] reprise des inscriptions impossible (${nomErreur(err)})`);
+      bilan.erreurs += 1;
     }
   } catch (err) {
     console.error(`[verif-balayage] passage interrompu (${nomErreur(err)})`);

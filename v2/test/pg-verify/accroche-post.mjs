@@ -3493,8 +3493,7 @@ async function repriseVerifiee() {
     const m = await monde();
     await etapeAvecCorps(m, SANS_ACCROCHE, { canal: 'email', position: 0, sujet: 'A', nom: `VA${k}` });
     await etapeAvecCorps(m, SANS_ACCROCHE, { canal: 'email', position: 1, sujet: 'B', nom: `VB${k}` });
-    // Une troisième étape : sur la DERNIÈRE étape, le tick écrit `completed` avant la pause et `pauserInscription`
-    // (qui ne pause que `active`) ne fait rien (constat du harnais, hors périmètre de cette tâche).
+    // Une troisième étape : la bloquée (rang 1) n'est pas la dernière ; le cas de la dernière a sa section (V12).
     await etapeAvecCorps(m, SANS_ACCROCHE, { canal: 'email', position: 2, sujet: 'C', nom: `VC${k}` });
     await expediteurEmail(m.org, `exp-verif${k}@exemple.invalid`);
     const adresse = `vera${k}${seq}@exemple.invalid`;
@@ -3582,6 +3581,30 @@ async function repriseVerifiee() {
   }
   // V10 (autre inscription vivante) : non constructible ici, `enrollments_one_active_uidx` couvre aussi `paused` : la base
   // refuse elle-même une seconde inscription vivante à côté de la pausée. La garde du SQL reste, par symétrie avec la reprise sans coordonnée.
+  // V12. DERNIÈRE étape : une campagne à UNE étape email, adresse `unknown`. Avant le correctif du tick, l'inscription
+  // était écrite `completed` (current_step 1, ended_at posé) et `pauserInscription` (filtre `active`) ne faisait rien.
+  {
+    k += 1;
+    const m = await monde();
+    await etapeAvecCorps(m, SANS_ACCROCHE, { canal: 'email', position: 0, sujet: 'U', nom: `VU${k}` });
+    await expediteurEmail(m.org, `exp-verif-u${k}@exemple.invalid`);
+    const contactId = (await q(`insert into contacts (organization_id, first_name, last_name, persona_id, email, email_status) values ($1, 'Marie', 'Durand', $2, $3, 'unknown') returning id`, [m.org, m.persona, `veru${k}${seq}@exemple.invalid`])).rows[0].id;
+    const inscription = await enrollContact(pool, { organizationId: m.org, campaignId: m.campagne, contactId, signalId: null });
+    await q(`update enrollments set next_action_at = now() - interval '1 minute' where id = $1`, [inscription]);
+    await tickDueEnrollments(pool, new Date());
+    const e0 = await q(`select status::text as status, stop_reason, current_step, ended_at from enrollments where id = $1`, [inscription]);
+    const a0 = await actionsV(inscription);
+    check('V12. dernière étape, adresse `unknown` : `paused` / `email_gate:email_non_verifie` au rang 0, pas `completed`, pas de fin',
+      e0.rows[0].status === 'paused' && e0.rows[0].stop_reason === 'email_gate:email_non_verifie' && e0.rows[0].current_step === 0 && e0.rows[0].ended_at === null
+        && a0.length === 1 && a0[0].status === 'blocked', JSON.stringify([e0.rows[0], a0]));
+    await q(`update contacts set email_status = 'valid' where id = $1`, [contactId]);
+    const nU = await reprendreInscriptionsVerifiees(pool);
+    await tickDueEnrollments(pool, horizon());
+    const aU = await actionsV(inscription);
+    const eU = await etatV(inscription);
+    check('V12a. `valid` : reprise, le tick crée UNE action non bloquée pour l\'étape unique, l\'inscription se termine',
+      nU === 1 && aU.length === 1 && aU[0].status !== 'blocked' && aU[0].block_reason === null && eU.status === 'completed', JSON.stringify([nU, aU, eU]));
+  }
   // V11. signal écarté : pas reprise.
   {
     const x = await enPause();

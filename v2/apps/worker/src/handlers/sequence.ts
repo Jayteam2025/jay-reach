@@ -1882,7 +1882,12 @@ export async function tickDueEnrollments(pool: Pool, now: Date = new Date(), lim
         const prochaineEcheance = result.nextActionAtMs;
 
         // Avancement de l'inscription.
-        const terminal = result.nextStatus === 'completed' || result.nextStatus === 'stopped';
+        // Gate fermé : l'inscription n'avance PAS et ne se termine pas (sinon, sur la DERNIÈRE étape, elle
+        // serait écrite `completed` et `pauserInscription`, qui ne pause que `active`, ne trouverait rien :
+        // action bloquée, inscription terminée, jamais reprise). Elle reste `active` sur son rang courant
+        // et la pause ci-dessous la pose sur ce rang, comme pour une étape intermédiaire.
+        const gateFerme = gateBloque !== null && result.action !== undefined && result.action !== null;
+        const terminal = !gateFerme && (result.nextStatus === 'completed' || result.nextStatus === 'stopped');
         await tx.query(
           `update enrollments
               set current_step = $2,
@@ -1893,10 +1898,10 @@ export async function tickDueEnrollments(pool: Pool, now: Date = new Date(), lim
             where id = $1`,
           [
             row.id,
-            result.nextStep,
-            result.nextStatus,
+            gateFerme ? row.current_step : result.nextStep,
+            gateFerme ? 'active' : result.nextStatus,
             prochaineEcheance !== null ? new Date(prochaineEcheance).toISOString() : null,
-            result.stopReason,
+            gateFerme ? null : result.stopReason,
             terminal,
           ],
         );

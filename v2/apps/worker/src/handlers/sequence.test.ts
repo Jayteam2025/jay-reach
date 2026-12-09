@@ -232,12 +232,13 @@ describe('tickDueEnrollments', () => {
     expect(bloquee).toBeDefined();
     expect(bloquee!.values[1]).toBe('email_gate:pending_bouncer');
 
-    // L'avancement (composeTick) écrit `current_step = 1` avant que le gate ne
-    // soit connu : sans le correctif, l'inscription resterait sur cette
-    // valeur et le tick suivant tenterait l'étape 2, bloquée à son tour.
+    // Gate fermé : l'avancement n'avance pas l'inscription (rang courant, `active`, motif nul, pas de fin) ;
+    // sinon, sur la dernière étape, elle serait écrite `completed` et la pause ne trouverait plus rien.
     const avancement = appels.find((a) => UPDATE_AVANCEMENT.test(a.sql));
     expect(avancement).toBeDefined();
-    expect(avancement!.values[1]).toBe(1);
+    expect(avancement!.values.slice(1, 3)).toEqual([0, 'active']);
+    expect(avancement!.values[4]).toBeNull();
+    expect(avancement!.values[5]).toBe(false);
 
     const pause = appels.find((a) => UPDATE_PAUSE.test(a.sql));
     expect(pause).toBeDefined();
