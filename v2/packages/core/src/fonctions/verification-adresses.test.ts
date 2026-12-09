@@ -14,7 +14,7 @@ const MESSAGE = 'Ajoutez une clé Reoon pour faire vérifier les adresses, ou d�
 
 interface Etat {
   reglage?: unknown;
-  cle?: { daily_cap: string | null };
+  cle?: { daily_cap: string | null; status?: string };
 }
 
 /** Exécuteur factice qui répond selon le tag `jr:` de la requête ; les écritures sont conservées dans `appels`. */
@@ -27,7 +27,10 @@ function faux(etat: Etat, role: Contexte['role'] = 'operator') {
       return { rows, rowCount: rows.length };
     }
     if (sql.includes('jr:verif_adresses_cle')) {
-      const rows = etat.cle ? [etat.cle] : [];
+      // Le faux applique le filtre de statut de la requête : une ligne `unconfigured` n'est pas une clé.
+      const filtre = /status\s*=\s*'configured'/.test(sql);
+      const visible = etat.cle && (!filtre || (etat.cle.status ?? 'configured') === 'configured');
+      const rows = visible ? [{ daily_cap: etat.cle!.daily_cap }] : [];
       return { rows, rowCount: rows.length };
     }
     return { rows: [], rowCount: 0 };
@@ -87,6 +90,27 @@ describe('resoudreVerificationAdresses', () => {
   it('demande false sans clé : accepté (rien à vérifier)', async () => {
     const { ctx } = faux({ reglage: true });
     await expect(resoudreVerificationAdresses(ctx.ex, 'org-1', false)).resolves.toBe(false);
+  });
+});
+
+describe('ligne Reoon présente mais unconfigured (config seule, sans clé)', () => {
+  const SANS_CLE = { daily_cap: '100', status: 'unconfigured' };
+
+  it('resoudre avec demande true : refus', async () => {
+    const { ctx } = faux({ cle: SANS_CLE });
+    await expect(resoudreVerificationAdresses(ctx.ex, 'org-1', true)).rejects.toMatchObject({
+      details: { formErrors: [MESSAGE] },
+    });
+  });
+
+  it('lire : cleReoon false et plafond par défaut', async () => {
+    const { ctx } = faux({ cle: SANS_CLE }, 'viewer');
+    await expect(lireVerificationAdresses(ctx)).resolves.toMatchObject({ cleReoon: false, plafondJour: 20 });
+  });
+
+  it('ecrire active : refus', async () => {
+    const { ctx } = faux({ cle: SANS_CLE });
+    await expect(ecrireVerificationAdresses(ctx, { active: true })).rejects.toMatchObject({ name: 'ErreurEntree' });
   });
 });
 

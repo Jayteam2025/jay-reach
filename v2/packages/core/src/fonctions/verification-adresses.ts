@@ -22,13 +22,13 @@ interface LigneReoon {
   daily_cap: unknown;
 }
 
-/** Ligne de la clé Reoon de l'organisation (`null` si absente) ; `daily_cap` vient de `credentials.config`. */
+/** Ligne de la clé Reoon de l'organisation (`null` si absente ou `unconfigured` : la migration de config pose une ligne sans clé) ; `daily_cap` vient de `credentials.config`. */
 async function lireCleReoon(ex: Executeur, organisationId: string): Promise<LigneReoon | null> {
   const res = await ex.query<LigneReoon>(
     `/* jr:verif_adresses_cle */
      select config->>'daily_cap' as daily_cap
        from credentials
-      where organization_id = $1 and provider_id = 'reoon'
+      where organization_id = $1 and provider_id = 'reoon' and status = 'configured'
       limit 1`,
     [organisationId],
   );
