@@ -334,18 +334,56 @@ describe('verification des adresses saisies', () => {
     expect(creer.params[8]).toBe(true);
   });
 
-  it('verifierAdresses true avec cle : confiance false, adresses comptees, delai au plafond', async () => {
-    const { ex, appels } = faux({ ...ECRITURE, verif_adresses_cle: [{ daily_cap: '1' }] });
+  /** Executeur qui rend, par adresse, le contact et le statut en base ; deux saisies de la meme adresse = meme contact. */
+  function fauxAjout(statuts: Record<string, string>, plafond: string) {
+    const ex: Executeur = {
+      query: async <T,>(texte: string, params: unknown[] = []) => {
+        const marque = /jr:(\w+)/.exec(texte)?.[1] ?? '';
+        let rows: unknown[] = (ECRITURE as Record<string, unknown[]>)[marque] ?? [];
+        if (marque === 'verif_adresses_cle') rows = [{ daily_cap: plafond }];
+        if (marque === 'apercu_classer') rows = [1, 2, 3, 4].map((i) => ({ i, ...base }));
+        if (marque === 'ajout_contact_creer_email') rows = [{ id: `c-${String(params[3]).toLowerCase()}` }];
+        if (marque === 'ajout_contact_creer_url') rows = [{ id: 'c-url' }];
+        if (marque === 'ajout_contact_prenom') {
+          const id = String(params[0]);
+          const adresse = id.startsWith('c-') && id !== 'c-url' ? id.slice(2) : null;
+          rows = [{ first_name: 'A', email: adresse, email_status: (adresse && statuts[adresse]) || 'unknown' }];
+        }
+        return { rows: rows as T[], rowCount: rows.length };
+      },
+    };
+    return ex;
+  }
+
+  it('verifierAdresses true avec cle : confiance false, contacts unknown comptes, delai au plafond', async () => {
+    const ex = fauxAjout({}, '1');
     const r = await ajouterManuellement(ctx(ex, 'operator'), {
       campagneId: CAMPAGNE,
       verifierAdresses: true,
       leads: [{ email: 'a@exemple.fr', prenom: 'A' }, { email: 'b@exemple.fr', prenom: 'B' }, { linkedinUrl: 'linkedin.com/in/c', prenom: 'C' }],
     });
-    for (const a of appels.filter((x) => /jr:ajout_contact_creer_(email|url)/.test(x.texte))) expect(a.params[8]).toBe(false);
-    expect(appels.some((a) => /jr:ajout_contact_creer_(email|url)/.test(a.texte))).toBe(true);
     expect(r.inscrits).toBe(3);
     expect(r.adressesEnVerification).toBe(2);
     expect(r.delaiVerificationJours).toBe(2);
+  });
+
+  it('verifierAdresses true : confiance false dans les ecritures', async () => {
+    const { ex, appels } = faux({ ...ECRITURE, verif_adresses_cle: [{ daily_cap: '1' }] });
+    await ajouterManuellement(ctx(ex, 'operator'), { campagneId: CAMPAGNE, verifierAdresses: true, leads: [{ email: 'a@exemple.fr', prenom: 'A' }, { linkedinUrl: 'linkedin.com/in/c', prenom: 'C' }] });
+    const ecritures = appels.filter((x) => /jr:ajout_contact_creer_(email|url)/.test(x.texte));
+    expect(ecritures.length).toBeGreaterThan(0);
+    for (const a of ecritures) expect(a.params[8]).toBe(false);
+  });
+
+  it('verifierAdresses true : un contact connu risky et un doublon du meme lot ne comptent pas', async () => {
+    const ex = fauxAjout({ 'risque@exemple.fr': 'risky' }, '1');
+    const r = await ajouterManuellement(ctx(ex, 'operator'), {
+      campagneId: CAMPAGNE,
+      verifierAdresses: true,
+      leads: [{ email: 'a@exemple.fr', prenom: 'A' }, { email: 'risque@exemple.fr', prenom: 'B' }, { email: 'A@exemple.fr', prenom: 'C' }],
+    });
+    expect(r.adressesEnVerification).toBe(1);
+    expect(r.delaiVerificationJours).toBeNull();
   });
 
   it('verifierAdresses true sans cle Reoon : refus avant toute ecriture', async () => {

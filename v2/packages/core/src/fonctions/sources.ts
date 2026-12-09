@@ -1438,7 +1438,8 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
   let contactsNouveaux = 0;
   let dejaConnus = 0;
   let demandesEnAttente = 0;
-  let adressesEnVerification = 0;
+  // Contacts réellement laissés en `unknown` avec l'adresse du fichier, chacun une seule fois : seul chiffre que l'on mesure.
+  const enVerification = new Set<string>();
 
   /**
    * Une personne peut DÉJÀ être un contact sous cette adresse LinkedIn : née
@@ -1625,7 +1626,17 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
        on conflict (list_id, contact_id) do nothing`,
       [listId, contactId, JSON.stringify(row.raw)],
     );
-    if (verifier && email) adressesEnVerification += 1;
+    if (verifier && email) {
+      const etat = await ctx.ex.query<{ email: string | null; email_status: string }>(
+        `select email, email_status::text as email_status from contacts /* jr:sources_csv_statut_adresse */
+          where id = $1 and organization_id = $2`,
+        [contactId, ctx.organisationId],
+      );
+      const c = etat.rows[0];
+      if (c?.email_status === 'unknown' && c.email !== null && c.email.toLowerCase() === email.toLowerCase()) {
+        enVerification.add(contactId);
+      }
+    }
 
     // Une ligne qui porte un post (colonne facultative `post_url`) n'est pas inscrite ici : elle devient une demande
     // d'ajout (même table et même garde d'inscription que l'ajout manuel), que le worker traitera après lecture du
@@ -1707,10 +1718,10 @@ export async function importerCsv(ctx: Contexte, entree: unknown): Promise<Resul
     demandesEnAttente,
     ...(verifier
       ? {
-          adressesEnVerification,
+          adressesEnVerification: enVerification.size,
           delaiVerificationJours:
-            adressesEnVerification > 0
-              ? delaiVerificationJours(adressesEnVerification, (await lireVerificationAdresses(ctx)).plafondJour)
+            enVerification.size > 0
+              ? delaiVerificationJours(enVerification.size, (await lireVerificationAdresses(ctx)).plafondJour)
               : null,
         }
       : {}),

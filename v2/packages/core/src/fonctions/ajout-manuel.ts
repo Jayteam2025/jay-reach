@@ -398,6 +398,7 @@ export async function ajouterManuellement(
 
   const { lignes } = await apercuAjoutManuel(ctx, { campagneId, leads });
   const resultat: ResultatAjout = { inscrits: 0, enAttente: 0, ignores: [], erreurs: [] };
+  const enVerification = new Set<string>(); // contacts réellement en `unknown` avec l'adresse saisie, une fois chacun
   if (verifier) {
     resultat.adressesEnVerification = 0;
     resultat.delaiVerificationJours = null;
@@ -427,10 +428,17 @@ export async function ajouterManuellement(
         );
         // Le prenom connu est celui de la saisie OU celui de la fiche retrouvee : lire un profil dont on a deja le
         // prenom coute deux visites sur un plafond hebdomadaire pour rien.
-        const fiche = await tx.query<{ first_name: string | null }>(
-          `select first_name from contacts /* jr:ajout_contact_prenom */ where id = $1 and organization_id = $2`,
+        const fiche = await tx.query<{ first_name: string | null; email: string | null; email_status: string }>(
+          `select first_name, email, email_status::text as email_status from contacts /* jr:ajout_contact_prenom */ where id = $1 and organization_id = $2`,
           [contactId, ctx.organisationId],
         );
+        // Compté seulement si la fiche est réellement en `unknown` avec l'adresse saisie (un verdict déjà posé, ou une
+        // fiche qui garde une autre adresse, ne sera jamais vérifié par ce lot).
+        const f = fiche.rows[0];
+        const enVerif =
+          verifier && !!lead.email && f?.email_status === 'unknown' && (f.email ?? '').toLowerCase() === lead.email.toLowerCase()
+            ? contactId
+            : null;
         const prenomConnu = !!lead.prenom || (fiche.rows[0]?.first_name ?? '').trim() !== '';
         const complet = prenomConnu && (url !== null || !!lead.email);
         if (complet && !lead.postUrl) {
@@ -440,7 +448,7 @@ export async function ajouterManuellement(
             contactId,
             listId: listeMembre,
           });
-          return r.inscrit ? ({ type: 'inscrit' } as const) : ({ type: 'refuse', motif: r.motif } as const);
+          return r.inscrit ? ({ type: 'inscrit', enVerif } as const) : ({ type: 'refuse', motif: r.motif } as const);
         }
         await creerDemandeAjout(tx, {
           organisationId: ctx.organisationId,
@@ -452,7 +460,7 @@ export async function ajouterManuellement(
           lireProfil: !prenomConnu,
           creePar: ctx.utilisateurId,
         });
-        return { type: 'demande' } as const;
+        return { type: 'demande', enVerif } as const;
       });
     // Un lead qui echoue ne fait pas tomber le lot : une violation d'unicite (un autre appel a cree la fiche entre
     // la lecture et l'ecriture) est rejouee UNE fois, la relecture trouvant alors la fiche ; toute autre erreur est
@@ -478,7 +486,7 @@ export async function ajouterManuellement(
     if (issue.type === 'inscrit' || issue.type === 'demande') {
       if (issue.type === 'inscrit') resultat.inscrits += 1;
       else resultat.enAttente += 1;
-      if (verifier && lead.email) resultat.adressesEnVerification = (resultat.adressesEnVerification ?? 0) + 1;
+      if (issue.enVerif) enVerification.add(issue.enVerif);
     } else {
       // Le contact a bascule entre l'apercu et l'INSERT (ou une inscription est apparue) : la garde a refuse.
       const classe: ClasseApercu =
@@ -490,9 +498,12 @@ export async function ajouterManuellement(
       resultat.ignores.push({ cle, classe });
     }
   }
-  if (verifier && (resultat.adressesEnVerification ?? 0) > 0) {
-    const { plafondJour } = await lireVerificationAdresses(ctx);
-    resultat.delaiVerificationJours = delaiVerificationJours(resultat.adressesEnVerification!, plafondJour);
+  if (verifier) {
+    resultat.adressesEnVerification = enVerification.size;
+    if (enVerification.size > 0) {
+      const { plafondJour } = await lireVerificationAdresses(ctx);
+      resultat.delaiVerificationJours = delaiVerificationJours(enVerification.size, plafondJour);
+    }
   }
   return resultat;
 }

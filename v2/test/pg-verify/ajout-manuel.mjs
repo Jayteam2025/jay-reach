@@ -593,7 +593,7 @@ async function statutsEntree() {
     (await statutDe('neuve-d@exemple.test')) === 'unknown' && (await statutDe('connu-d@exemple.test')) === 'unknown'
       && (await statutDe('risque-d@exemple.test')) === 'risky' && (await statutDe('casse-d@exemple.test')) === 'unknown'
       && (await statutDe('lien-d@exemple.test')) === 'unknown', JSON.stringify(rd));
-  check('8e. rapport : 5 adresses en verification, plafond 2 par jour -> 3 jours', rd.adressesEnVerification === 5 && rd.delaiVerificationJours === 3, JSON.stringify(rd));
+  check('8e. rapport : 4 adresses en verification (le contact risky ne compte pas), plafond 2 par jour -> 2 jours', rd.adressesEnVerification === 4 && rd.delaiVerificationJours === 2, JSON.stringify(rd));
 
   // Ajout manuel : meme regle, defaut puis verification.
   const lead = (email) => ({ prenom: 'Fictif', email });
@@ -604,7 +604,7 @@ async function statutsEntree() {
   check('8f. ajout manuel avec verification : neuve unknown, connue unknown, risky inchange, casse differente unknown',
     (await statutDe('neuve-m@exemple.test')) === 'unknown' && (await statutDe('connu-m@exemple.test')) === 'unknown'
       && (await statutDe('risque-m@exemple.test')) === 'risky' && (await statutDe('casse-m@exemple.test')) === 'unknown'
-      && rm.adressesEnVerification === 4 && rm.delaiVerificationJours === 2, JSON.stringify(rm));
+      && rm.adressesEnVerification === 3 && rm.delaiVerificationJours === 2, JSON.stringify(rm));
 
   await poser('connu-n@exemple.test', 'unknown');
   await poser('risque-n@exemple.test', 'risky');

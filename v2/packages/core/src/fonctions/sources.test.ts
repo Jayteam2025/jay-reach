@@ -1221,7 +1221,10 @@ describe('importerCsv : vérification des adresses importées', () => {
   });
 
   it('réglage actif et clé Reoon : l’adresse entre en unknown et le rattrapage on conflict ne la relève pas', async () => {
-    const { ctx, appels } = faux({ ...REPONSES, ...CLE, 'jr:verif_adresses_reglage': [{ value: true }] });
+    const { ctx, appels } = faux({
+      ...REPONSES, ...CLE, 'jr:verif_adresses_reglage': [{ value: true }],
+      'jr:sources_csv_statut_adresse': [{ email: 'p1@exemple.fr', email_status: 'unknown' }],
+    });
     const r = await importerCsv(ctx, entree());
     const sql = insertion(appels);
     expect(sql).toContain(`$8, 'unknown')`);
@@ -1231,11 +1234,36 @@ describe('importerCsv : vérification des adresses importées', () => {
     expect(r.delaiVerificationJours).toBeNull();
   });
 
-  it('verifierAdresses true : compte les lignes à adresse et rend le délai au plafond Reoon', async () => {
-    const { ctx } = faux({ ...REPONSES, 'jr:verif_adresses_cle': [{ daily_cap: '2' }] });
+  /** Exécuteur qui donne un identifiant par adresse et le statut posé en base ; le reste vient de `faux`. */
+  function fauxStatuts(statuts: Record<string, string>, plafond = '2') {
+    const { ctx, appels } = faux({ ...REPONSES, 'jr:verif_adresses_cle': [{ daily_cap: plafond }] });
+    const base = ctx.ex.query;
+    const query = (async (sql: string, values?: unknown[]) => {
+      if (sql.includes('jr:sources_csv_contact_email')) {
+        return { rows: [{ id: `c-${String(values![3])}`, inserted: true }], rowCount: 1 };
+      }
+      if (sql.includes('jr:sources_csv_statut_adresse')) {
+        const email = String(values![0]).slice(2);
+        return { rows: [{ email, email_status: statuts[email] ?? 'unknown' }], rowCount: 1 };
+      }
+      return base(sql, values);
+    }) as unknown as typeof base;
+    return { ctx: { ...ctx, ex: { query } }, appels };
+  }
+
+  it('verifierAdresses true : compte les contacts réellement unknown et rend le délai au plafond Reoon', async () => {
+    const { ctx } = fauxStatuts({});
     const r = await importerCsv(ctx, entree([ligne(1), ligne(2), ligne(3), ligne(4), ligne(5)], { verifierAdresses: true }));
     expect(r.adressesEnVerification).toBe(5);
     expect(r.delaiVerificationJours).toBe(3);
+  });
+
+  it('un contact connu risky et un doublon du même fichier ne comptent pas', async () => {
+    const { ctx } = fauxStatuts({ 'p2@exemple.fr': 'risky' });
+    // La même adresse deux fois dans le fichier désigne le même contact : comptée une seule fois.
+    const r = await importerCsv(ctx, entree([ligne(1), ligne(2), ligne(1), ligne(3)], { verifierAdresses: true }));
+    expect(r.adressesEnVerification).toBe(2);
+    expect(r.delaiVerificationJours).toBeNull();
   });
 
   it('fiche retrouvée par son profil LinkedIn : le rattachement ne touche pas email_status', async () => {
