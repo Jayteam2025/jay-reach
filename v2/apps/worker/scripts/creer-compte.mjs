@@ -72,6 +72,7 @@ if (userId) {
 }
 
 // 2. Rattachement a l'organisation.
+// Resolu depuis apps/worker, qui depend de pg (meme methode que apply-sql-file.mjs).
 const pg = await import('pg');
 const pool = new pg.default.Pool({ connectionString: process.env.DATABASE_URL });
 try {

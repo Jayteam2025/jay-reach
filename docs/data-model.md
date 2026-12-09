@@ -1,5 +1,7 @@
 > **Français** | [English](data-model.en.md)
 
+> **Ancienne version.** Ce document décrit l'ancienne application, qui n'est plus maintenue. Pour installer Jay Reach, voir [docs/installation.md](installation.md). Pour l'architecture actuelle, voir [v2/docs/01-architecture.md](../v2/docs/01-architecture.md).
+
 # Modèle de Données — Jay Reach OSS
 
 ## Vue d'ensemble

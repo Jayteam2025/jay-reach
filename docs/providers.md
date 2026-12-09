@@ -1,5 +1,7 @@
 > **Français** | [English](providers.en.md)
 
+> **Ancienne version.** Ce document décrit l'ancienne application, qui n'est plus maintenue. Pour installer Jay Reach, voir [docs/installation.md](installation.md). Pour l'architecture actuelle, voir [v2/docs/01-architecture.md](../v2/docs/01-architecture.md).
+
 # Providers — Intégrer des Fournisseurs Externes
 
 Jay Reach est construit sur un modèle **BDD-first, BYOK** (Bring Your Own Keys) pour les clés API : elles sont **saisies dans l'interface**, stockées **chiffrées en base de données**, et **jamais en `.env`** en plain-text.
