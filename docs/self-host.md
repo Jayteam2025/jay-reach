@@ -1,5 +1,7 @@
 > **Français** | [English](self-host.en.md)
 
+> **Ancienne version.** Ce document décrit l'ancienne application, qui n'est plus maintenue. Pour installer Jay Reach, voir [docs/installation.md](installation.md). Pour l'architecture actuelle, voir [v2/docs/01-architecture.md](../v2/docs/01-architecture.md).
+
 # Guide Complet Self-Host — Jay Reach
 
 Déployez votre propre instance Jay Reach de zéro : clone, configuration, lancement local, intégration des providers, automatisation des tâches.

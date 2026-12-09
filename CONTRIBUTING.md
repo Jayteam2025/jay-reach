@@ -34,70 +34,31 @@ Le CLA (Contributor License Agreement) se signe automatiquement via un bot GitHu
 
 ## Accords de licence
 
-En contribuant à Jay Reach, vous acceptez que votre contribution soit utilisée sous la **Functional Source License (FSL-1.1-MIT)** décrite dans le fichier [LICENSE](LICENSE).
+En contribuant à Jay Reach, vous acceptez que votre contribution soit utilisée sous la **Functional Source License (FSL-1.1-ALv2)** décrite dans le fichier [v2/LICENSE.md](v2/LICENSE.md).
 
 Le CLA nous permet de relicencier le projet à l'avenir si nécessaire, tout en vous garantissant que votre contribution sera créditée et protégée.
 
 ## Configuration de l'environnement de développement
 
-### Prérequis
+Le produit actif vit dans `v2/`. Pour l'installer (Node.js, pnpm, Docker, Supabase CLI, variables d'environnement, premier compte), suivez le [guide d'installation](docs/installation.md). Ne commitez **jamais** de secrets ou de clés API : le fichier `.env` n'est jamais versionné.
 
-- Node.js >= 22.12
-- pnpm >= 10
-
-### Installation
-
-```bash
-git clone <repo-url>
-cd jay-reach
-pnpm install
-```
-
-### Vérification de la santé du projet
-
-```bash
-pnpm run doctor
-```
-
-### Variables d'environnement
-
-Créez un fichier `.env` à la racine (jamais committé) :
-
-```bash
-cp .env.example .env
-```
-
-Ne commitez **jamais** de secrets ou de clés API. Les secrets d'Edge Functions Supabase sont gérés séparément en production.
+Les dossiers `src/`, `supabase/` et `scripts/` à la racine appartiennent à l'ancienne application, qui n'est plus maintenue : n'y ouvrez pas de PR de fonctionnalité.
 
 ## Avant de pousser : checks locaux obligatoires
 
-Tous ces tests doivent passer sur votre machine avant de pousser :
+La CI (workflow `v2-ci.yml`) lance ces quatre commandes dans `v2/`, dans cet ordre, après `pnpm install --frozen-lockfile`. Elles doivent passer sur votre machine avant de pousser :
 
 ```bash
-# Linting
-pnpm lint
-
-# Type-checking (le compilateur TypeScript complet)
-pnpm typecheck
-
-# Build
-pnpm build
-
-# Tests
-pnpm test:run
+cd v2
+pnpm lint        # ESLint
+pnpm typecheck   # TypeScript, tous les paquets
+pnpm test        # tests unitaires (Vitest)
+pnpm build       # paquets, application web et moteur
 ```
+
+Les parcours de bout en bout (Playwright, `pnpm --filter @jay-reach/web e2e`) ne tournent en CI que sur déclenchement manuel : une base de test est nécessaire.
 
 Si un check échoue, corrigez le problème localement. Les PRs avec checks échoués ne seront pas fusionnées.
-
-### Gate anti-hardcodes
-
-Un gate CI bloque aussi les hardcodes spécifiques à Jay (adresses email, UUIDs internes, domaines propriétaires). Lancer :
-
-```bash
-node scripts/check-no-jay-hardcodes.mjs --strict
-```
-
-Doit afficher **0 violations** avant un commit.
 
 ## Conventions de commit
 
@@ -121,21 +82,11 @@ feat: fait avec Claude
 
 ## Tests et couverture
 
-### Front-end
-
-Les tests React utilisent Vitest + Testing Library :
+Les tests (Vitest, dans `v2/`) se lancent avec `pnpm test` :
 
 ```bash
-pnpm test:run
-```
-
-### Back-end
-
-Les Edge Functions Deno utilisent `deno test` :
-
-```bash
-cd supabase/functions/_shared
-deno test
+cd v2
+pnpm test
 ```
 
 Quand vous ajoutez une feature ou corriger un bug, **ajoutez des tests** correspondants. Une PR sans tests est moins probable d'être approuvée.
@@ -143,7 +94,7 @@ Quand vous ajoutez une feature ou corriger un bug, **ajoutez des tests** corresp
 ## Sécurité
 
 - **Jamais de secret commité** (clés API, tokens, mots de passe)
-- **RLS (Row-Level Security)** sur toute nouvelle table Supabase
+- **RLS (Row-Level Security)** sur toute nouvelle table
 - **Validation Zod** sur tous les inputs utilisateur
 - **HTTPS obligatoire** pour les redirections externes
 - Signalez les vulnérabilités en privé (voir [SECURITY.md](SECURITY.md))
@@ -164,7 +115,7 @@ Toute découverte de bug, demande de feature ou amélioration doit passer par un
 
 ## Licences et attributions
 
-Tout le code du dépôt est sous Functional Source License (FSL-1.1-MIT). Consultez [LICENSE](LICENSE) pour les détails complets et la définition de "Competing Use".
+Tout le code du dépôt est sous Functional Source License (FSL-1.1-ALv2). Consultez [v2/LICENSE.md](v2/LICENSE.md) pour les détails complets.
 
 Merci de contribuer !
 

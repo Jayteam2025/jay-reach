@@ -1,5 +1,7 @@
 > [Français](ARCHITECTURE.md) | **English**
 
+> **Old version.** This document describes the old application, which is no longer maintained. To install Jay Reach, see [docs/installation.en.md](installation.en.md). For the current architecture, see [v2/docs/01-architecture.md](../v2/docs/01-architecture.md) (in French).
+
 # Architecture of Jay Reach
 
 ## Overview

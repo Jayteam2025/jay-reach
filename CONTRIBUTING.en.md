@@ -34,70 +34,31 @@ The CLA (Contributor License Agreement) is automatically signed via a GitHub bot
 
 ## License Agreements
 
-By contributing to Jay Reach, you agree that your contribution may be used under the **Functional Source License (FSL-1.1-MIT)** described in the [LICENSE](LICENSE) file.
+By contributing to Jay Reach, you agree that your contribution may be used under the **Functional Source License (FSL-1.1-ALv2)** described in the [v2/LICENSE.md](v2/LICENSE.md) file (in French).
 
 The CLA allows us to relicense the project in the future if needed, while guaranteeing that your contribution will be credited and protected.
 
 ## Setting up your development environment
 
-### Prerequisites
+The active product lives in `v2/`. To install it (Node.js, pnpm, Docker, Supabase CLI, environment variables, first account), follow the [installation guide](docs/installation.en.md). **Never** commit secrets or API keys: the `.env` file is never versioned.
 
-- Node.js >= 22.12
-- pnpm >= 10
-
-### Installation
-
-```bash
-git clone <repo-url>
-cd jay-reach
-pnpm install
-```
-
-### Project health check
-
-```bash
-pnpm run doctor
-```
-
-### Environment variables
-
-Create a `.env` file in the root (never committed):
-
-```bash
-cp .env.example .env
-```
-
-Never commit secrets or API keys. Supabase Edge Functions secrets are managed separately in production.
+The `src/`, `supabase/` and `scripts/` folders at the root belong to the old application, which is no longer maintained: do not open feature PRs there.
 
 ## Before pushing: mandatory local checks
 
-All these tests must pass on your machine before pushing:
+CI (the `v2-ci.yml` workflow) runs these four commands in `v2/`, in this order, after `pnpm install --frozen-lockfile`. They must pass on your machine before you push:
 
 ```bash
-# Linting
-pnpm lint
-
-# Type-checking (full TypeScript compiler)
-pnpm typecheck
-
-# Build
-pnpm build
-
-# Tests
-pnpm test:run
+cd v2
+pnpm lint        # ESLint
+pnpm typecheck   # TypeScript, all packages
+pnpm test        # unit tests (Vitest)
+pnpm build       # packages, web application and worker
 ```
 
-If a check fails, fix the issue locally. PRs with failed checks will not be merged.
+End-to-end journeys (Playwright, `pnpm --filter @jay-reach/web e2e`) only run in CI on manual trigger: a test database is required.
 
-### Anti-hardcodes gate
-
-A CI gate also blocks hardcodes specific to Jay (email addresses, internal UUIDs, proprietary domains). Run:
-
-```bash
-node scripts/check-no-jay-hardcodes.mjs --strict
-```
-
-Must display **0 violations** before a commit.
+If a check fails, fix the problem locally. PRs with failing checks will not be merged.
 
 ## Commit conventions
 
@@ -121,21 +82,11 @@ feat: done with Claude
 
 ## Tests and coverage
 
-### Front-end
-
-React tests use Vitest + Testing Library:
+Tests (Vitest, in `v2/`) run with `pnpm test`:
 
 ```bash
-pnpm test:run
-```
-
-### Back-end
-
-Deno Edge Functions use `deno test`:
-
-```bash
-cd supabase/functions/_shared
-deno test
+cd v2
+pnpm test
 ```
 
 When you add a feature or fix a bug, **add corresponding tests**. A PR without tests is less likely to be approved.
@@ -143,7 +94,7 @@ When you add a feature or fix a bug, **add corresponding tests**. A PR without t
 ## Security
 
 - **Never commit secrets** (API keys, tokens, passwords)
-- **RLS (Row-Level Security)** on all new Supabase tables
+- **RLS (Row-Level Security)** on all new tables
 - **Zod validation** on all user inputs
 - **HTTPS required** for external redirects
 - Report vulnerabilities privately (see [SECURITY.en.md](SECURITY.en.md))
@@ -164,7 +115,7 @@ Any bug discovery, feature request, or improvement must be submitted via a **Git
 
 ## Licenses and attributions
 
-All code in this repository is under Functional Source License (FSL-1.1-MIT). See [LICENSE](LICENSE) for full details and the definition of "Competing Use".
+All code in this repository is under Functional Source License (FSL-1.1-ALv2). See [v2/LICENSE.md](v2/LICENSE.md) (in French) for full details.
 
 Thank you for contributing!
 
