@@ -1186,3 +1186,74 @@ describe('consigne de notation des offres', () => {
     expect(sql).not.toMatch(/linkedin/i);
   });
 });
+
+describe('importerCsv : vérification des adresses importées', () => {
+  const ligne = (n: number) => ({ Prenom: `P${n}`, Email: `p${n}@exemple.fr` });
+  const entree = (rows = [ligne(1)], extra: Record<string, unknown> = {}) => ({
+    campagneId: CAMPAGNE_ID,
+    nom: 'Import · Test',
+    fileName: 'test.csv',
+    mapping: { Prenom: 'first_name', Email: 'email' },
+    parsed: { headers: ['Prenom', 'Email'], rows },
+    ...extra,
+  });
+  const REPONSES = {
+    'jr:sources_campagne': [{ id: 'camp-1' }],
+    'jr:sources_csv_liste': [{ id: 'list-1' }],
+    'jr:sources_csv_contact_email': [{ id: 'contact-1', inserted: true }],
+  };
+  const CLE = { 'jr:verif_adresses_cle': [{ daily_cap: null }] };
+  const insertion = (appels: Array<[string, unknown[] | undefined]>) =>
+    appels.find(([sql]) => sql.includes('jr:sources_csv_contact_email'))![0];
+
+  it('sans demande ni réglage : défaut de #228, rapport sans champ de vérification', async () => {
+    const { ctx, appels } = faux(REPONSES);
+    const r = await importerCsv(ctx, entree());
+    expect(insertion(appels)).toContain(`$8, 'valid')`);
+    expect(r).not.toHaveProperty('adressesEnVerification');
+    expect(r).not.toHaveProperty('delaiVerificationJours');
+  });
+
+  it('verifierAdresses false avec réglage « true » : l’adresse entre en valid', async () => {
+    const { ctx, appels } = faux({ ...REPONSES, 'jr:verif_adresses_reglage': [{ value: 'true' }] });
+    await importerCsv(ctx, entree([ligne(1)], { verifierAdresses: false }));
+    expect(insertion(appels)).toContain(`$8, 'valid')`);
+  });
+
+  it('réglage actif et clé Reoon : l’adresse entre en unknown et le rattrapage on conflict ne la relève pas', async () => {
+    const { ctx, appels } = faux({ ...REPONSES, ...CLE, 'jr:verif_adresses_reglage': [{ value: true }] });
+    const r = await importerCsv(ctx, entree());
+    const sql = insertion(appels);
+    expect(sql).toContain(`$8, 'unknown')`);
+    expect(sql).toContain('email_status = contacts.email_status,');
+    expect(sql).not.toContain(`'valid'`);
+    expect(r.adressesEnVerification).toBe(1);
+    expect(r.delaiVerificationJours).toBeNull();
+  });
+
+  it('verifierAdresses true : compte les lignes à adresse et rend le délai au plafond Reoon', async () => {
+    const { ctx } = faux({ ...REPONSES, 'jr:verif_adresses_cle': [{ daily_cap: '2' }] });
+    const r = await importerCsv(ctx, entree([ligne(1), ligne(2), ligne(3), ligne(4), ligne(5)], { verifierAdresses: true }));
+    expect(r.adressesEnVerification).toBe(5);
+    expect(r.delaiVerificationJours).toBe(3);
+  });
+
+  it('fiche retrouvée par son profil LinkedIn : le rattachement ne touche pas email_status', async () => {
+    const { ctx, appels } = faux({ ...REPONSES, ...CLE, 'jr:sources_csv_contact_linkedin': [{ id: 'contact-1' }] });
+    await importerCsv(ctx, {
+      ...entree(),
+      verifierAdresses: true,
+      mapping: { Prenom: 'first_name', Email: 'email', Profil: 'linkedin_url' },
+      parsed: { headers: ['Prenom', 'Email', 'Profil'], rows: [{ ...ligne(1), Profil: 'https://www.linkedin.com/in/camille-test' }] },
+    });
+    const sql = appels.find(([s]) => s.includes('jr:sources_csv_contact_linkedin'))![0];
+    expect(sql).toContain('email = coalesce(email, $8)');
+    expect(sql).not.toContain('email_status');
+  });
+
+  it('verifierAdresses true sans clé Reoon : refus net avant toute écriture', async () => {
+    const { ctx, appels } = faux(REPONSES);
+    await expect(importerCsv(ctx, entree([ligne(1)], { verifierAdresses: true }))).rejects.toBeInstanceOf(ErreurEntree);
+    expect(appels.some(([sql]) => /\binsert\b/i.test(sql))).toBe(false);
+  });
+});

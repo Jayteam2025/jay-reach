@@ -24,6 +24,7 @@ import { inscrireAvecGarde } from './inscription-gardee.js';
 import { sourceManuelleDeCampagne } from './ajout-manuel-source.js';
 import { normaliserUrlProfil } from './sources.js';
 import { compterVisitesProfilLinkedIn, lirePlafondLinkedIn } from './plafonds.js';
+import { delaiVerificationJours, lireVerificationAdresses, resoudreVerificationAdresses } from './verification-adresses.js';
 
 export type LeadManuel = {
   linkedinUrl?: string;
@@ -261,7 +262,9 @@ export const schemaAjout = z.object({
   leads: z.array(schemaLead).min(1).max(200),
   // Cles `deja_ailleurs` que l'operateur a acceptees. Jamais crues sur parole : le classement est refait ici.
   forcer: z.array(z.string().max(600)).max(200).default([]),
-}) as unknown as z.ZodType<{ campagneId: string; leads: LeadManuel[]; forcer: string[] }>;
+  // Absent : le réglage de l'organisation décide ; sans réglage, l'adresse saisie entre en `valid` (#228).
+  verifierAdresses: z.boolean().optional(),
+}) as unknown as z.ZodType<{ campagneId: string; leads: LeadManuel[]; forcer: string[]; verifierAdresses?: boolean }>;
 
 export interface ResultatAjout {
   inscrits: number;
@@ -269,6 +272,10 @@ export interface ResultatAjout {
   ignores: { cle: string; classe: ClasseApercu }[];
   /** Leads dont l'enregistrement a echoue (le reste du lot est traite) : jamais avales en silence. */
   erreurs: { cle: string; message: string; code?: string; contrainte?: string }[];
+  /** Leads à adresse laissés ou créés en `unknown` pour que le balayage Reoon les vérifie. Absent sans vérification : le résultat reste celui de #228. */
+  adressesEnVerification?: number;
+  /** Jours que le plafond Reoon demande pour vérifier ce lot ; `null` si tout passe dans la journée. Présent avec `adressesEnVerification`. */
+  delaiVerificationJours?: number | null;
 }
 
 /**
@@ -282,6 +289,8 @@ export async function contactDuLead(
   lead: LeadManuel,
   url: string | null,
   listId: string,
+  /** Vrai : l'adresse saisie entre en `valid` (défaut, #228). Faux : elle reste `unknown` pour la vérification Reoon. */
+  confiance = true,
 ): Promise<string> {
   const email = lead.email ?? null;
   const resoudre = async (): Promise<string | undefined> => {
@@ -313,23 +322,23 @@ export async function contactDuLead(
          source_list_id = coalesce(ct.source_list_id, $9::uuid),
          -- adresse fournie par l'utilisateur, qui la vérifie avant (décision produit du 09/12/2026) ;
          -- un verdict de vérification déjà posé n'est jamais écrasé (seul 'unknown' passe à 'valid').
-         email_status = case when ct.email_status = 'unknown' and $7::text is not null and (
+         email_status = case when ct.email_status = 'unknown' and $10::boolean and $7::text is not null and (
              lower(ct.email) = lower($7::text)
              or (ct.email is null and not exists (
                select 1 from contacts o where o.organization_id = $1 and lower(o.email) = lower($7::text))))
            then 'valid'::email_status else ct.email_status end
        where ct.id = $2 and ct.organization_id = $1`,
-      [ctx.organisationId, id, lead.prenom ?? null, lead.nom ?? null, lead.titre ?? null, url, email, await compteDe(ex, ctx, lead), listId],
+      [ctx.organisationId, id, lead.prenom ?? null, lead.nom ?? null, lead.titre ?? null, url, email, await compteDe(ex, ctx, lead), listId, confiance],
     );
     return id;
   }
 
   const compteId = await compteDe(ex, ctx, lead);
-  const valeurs = [ctx.organisationId, lead.prenom ?? null, lead.nom ?? null, email, lead.titre ?? null, url, compteId, listId];
+  const valeurs = [ctx.organisationId, lead.prenom ?? null, lead.nom ?? null, email, lead.titre ?? null, url, compteId, listId, confiance];
   const colonnes = `(organization_id, first_name, last_name, email, job_title, linkedin_url, account_id, source_list_id, email_status)`;
   // Adresse fournie par l'utilisateur, qui la vérifie avant (décision produit du 09/12/2026) ;
   // un verdict de vérification déjà posé n'est jamais écrasé. Sans adresse, le statut reste 'unknown'.
-  const statut = `case when $4::text is not null then 'valid'::email_status else 'unknown'::email_status end`;
+  const statut = `case when $9::boolean then case when $4::text is not null then 'valid'::email_status else 'unknown'::email_status end else 'unknown'::email_status end`;
   // `on conflict` avec le predicat EXACT de l'index qui peut refuser : `contacts_org_linkedin_url_uidx` pour une
   // adresse, `contacts_org_email_uidx` pour un email seul. Perdre la course = relire la fiche du gagnant.
   const cree = url
@@ -382,11 +391,17 @@ export async function ajouterManuellement(
   options: OptionsAjout = {},
 ): Promise<ResultatAjout> {
   exiger(ctx, 'operator');
-  const { campagneId, leads, forcer } = valider(schemaAjout, entree);
+  const { campagneId, leads, forcer, verifierAdresses } = valider(schemaAjout, entree);
   const accepte = new Set(forcer);
+  // Décidé une fois, avant toute écriture : une vérification voulue sans clé Reoon refuse tout le lot.
+  const verifier = await resoudreVerificationAdresses(ctx.ex, ctx.organisationId, verifierAdresses);
 
   const { lignes } = await apercuAjoutManuel(ctx, { campagneId, leads });
   const resultat: ResultatAjout = { inscrits: 0, enAttente: 0, ignores: [], erreurs: [] };
+  if (verifier) {
+    resultat.adressesEnVerification = 0;
+    resultat.delaiVerificationJours = null;
+  }
   const retenues = lignes.filter((l) => {
     const ok =
       l.classe.etat === 'ajoutable' ||
@@ -404,7 +419,7 @@ export async function ajouterManuellement(
     const url = lead.linkedinUrl ? normaliserUrlProfil(lead.linkedinUrl) : null;
     const unLead = () =>
       dansUneTransaction(ctx.ex, async (tx) => {
-        const contactId = await contactDuLead(tx, ctx, lead, url, listeMembre);
+        const contactId = await contactDuLead(tx, ctx, lead, url, listeMembre, !verifier);
         await tx.query(
           `insert into list_members (list_id, contact_id, raw_row) /* jr:ajout_membre */ values ($1, $2, $3::jsonb)
            on conflict (list_id, contact_id) do nothing`,
@@ -460,9 +475,11 @@ export async function ajouterManuellement(
       });
       continue;
     }
-    if (issue.type === 'inscrit') resultat.inscrits += 1;
-    else if (issue.type === 'demande') resultat.enAttente += 1;
-    else {
+    if (issue.type === 'inscrit' || issue.type === 'demande') {
+      if (issue.type === 'inscrit') resultat.inscrits += 1;
+      else resultat.enAttente += 1;
+      if (verifier && lead.email) resultat.adressesEnVerification = (resultat.adressesEnVerification ?? 0) + 1;
+    } else {
       // Le contact a bascule entre l'apercu et l'INSERT (ou une inscription est apparue) : la garde a refuse.
       const classe: ClasseApercu =
         issue.motif === 'ne_plus_contacter' || issue.motif === 'exclusion'
@@ -472,6 +489,10 @@ export async function ajouterManuellement(
             : { etat: 'deja_ici' };
       resultat.ignores.push({ cle, classe });
     }
+  }
+  if (verifier && (resultat.adressesEnVerification ?? 0) > 0) {
+    const { plafondJour } = await lireVerificationAdresses(ctx);
+    resultat.delaiVerificationJours = delaiVerificationJours(resultat.adressesEnVerification!, plafondJour);
   }
   return resultat;
 }
