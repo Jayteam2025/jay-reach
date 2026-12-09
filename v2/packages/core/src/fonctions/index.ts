@@ -1,5 +1,6 @@
 export * from './contexte.js';
 export * from './plafonds.js';
+export * from './verification-adresses.js';
 export * from './moteur.js';
 export * from './aujourdhui.js';
 export * from './demarrage.js';

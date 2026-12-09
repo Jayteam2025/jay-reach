@@ -7,6 +7,7 @@ import { grouperParHeure, intituleTrancheHoraire, TableFileDuJour, type LigneTab
 
 const STATUT_LIBELLES: Record<StatutContactCampagne, string> = {
   a_contacter: 'À contacter',
+  en_verification: 'Adresse en vérification',
   sans_email: 'Sans email',
   en_pause: 'En pause',
   en_sequence: 'En séquence',
@@ -53,6 +54,8 @@ function ligne(overrides: Partial<LigneTableContacts> = {}): LigneTableContacts 
     poste: 'Chef des ventes',
     entreprise: 'Maison Verdier',
     email: null,
+    emailStatut: null,
+    verificationEnCours: false,
     statut: 'sans_email',
     etape: null,
     etapeTexte: null,
@@ -461,6 +464,7 @@ describe('FiltresStatuts', () => {
     const compteurs = {
       tous: 3,
       a_contacter: 1,
+      en_verification: 0,
       sans_email: 0,
       en_pause: 0,
       en_sequence: 1,
@@ -489,6 +493,7 @@ describe('FiltresStatuts', () => {
     const compteurs = {
       tous: 1,
       a_contacter: 1,
+      en_verification: 0,
       sans_email: 0,
       en_pause: 0,
       en_sequence: 0,

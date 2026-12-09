@@ -110,6 +110,7 @@ export const TON_STATUT: Record<StatutContactCampagne, PuceTon> = {
   termine: 'gris',
   en_pause: 'attention',
   en_sequence: 'accent',
+  en_verification: 'attention',
   sans_email: 'attention',
   a_contacter: 'gris',
 };

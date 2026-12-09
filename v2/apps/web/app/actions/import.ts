@@ -21,6 +21,9 @@ export type ResultatImportCsvCampagne =
       contactsNouveaux: number;
       dejaConnus: number;
       sansEmailValide: number;
+      /** Présents seulement quand la vérification des adresses a été demandée. */
+      adressesEnVerification?: number;
+      delaiVerificationJours?: number | null;
     }
   | { ok: false; error: string; issues?: string[] };
 

@@ -17,6 +17,36 @@ function fauxT() {
 }
 
 describe('libelleMotifPause', () => {
+  it('email_gate:email_non_verifie selon le statut de l\u2019adresse', () => {
+    const cas: Array<[string | null | undefined, string]> = [
+      ['risky', 'emailRisque'],
+      ['invalid', 'emailInvalide'],
+      ['valid', 'emailGate'],
+    ];
+    for (const [statut, cle] of cas) {
+      const t = fauxT();
+      const r = libelleMotifPause('email_gate:email_non_verifie', null, t, 'Europe/Paris', 'fr-FR', statut);
+      expect(r).toEqual({ texte: cle, title: null });
+    }
+  });
+
+  it('adresse unknown : « en cours de vérification » seulement si le balayage la prendra', () => {
+    for (const statut of ['unknown', undefined, null] as const) {
+      const enCours = libelleMotifPause('email_gate:email_non_verifie', null, fauxT(), 'Europe/Paris', 'fr-FR', statut, true);
+      expect(enCours).toEqual({ texte: 'emailEnVerification', title: null });
+      const pas = libelleMotifPause('email_gate:email_non_verifie', null, fauxT(), 'Europe/Paris', 'fr-FR', statut, false);
+      expect(pas).toEqual({ texte: 'emailNonVerifie', title: null });
+      const defaut = libelleMotifPause('email_gate:email_non_verifie', null, fauxT(), 'Europe/Paris', 'fr-FR', statut);
+      expect(defaut).toEqual({ texte: 'emailNonVerifie', title: null });
+    }
+  });
+
+  it('un autre email_gate:* garde emailGate quel que soit le statut', () => {
+    const t = fauxT();
+    const r = libelleMotifPause('email_gate:fullenrich_risky_no_pattern', null, t, 'Europe/Paris', 'fr-FR', 'unknown');
+    expect(r).toEqual({ texte: 'emailGate', title: null });
+  });
+
   it('email_gate:* → clé emailGate, sans code en title', () => {
     const t = fauxT();
     const r = libelleMotifPause('email_gate:bouncer_invalid', null, t, 'Europe/Paris');
@@ -198,10 +228,17 @@ describe('tout refus que le worker peut produire a sa phrase, dans les trois lan
     }
   });
 
-  it('les trois langues portent exactement les mêmes clés', () => {
+  // Les trois clés d'attente de vérification d'adresse sont posées en français seulement (interface en
+  // français, comme #222) : en/nl ne doivent pas avoir de clé orpheline, et doivent tout le reste.
+  const FR_SEULEMENT = ['emailEnVerification', 'emailNonVerifie', 'emailRisque', 'emailInvalide'];
+
+  it('les trois langues portent les mêmes clés, aux clés françaises seules près', () => {
     const [fr, ...autres] = blocs;
+    const attendues = Object.keys(fr!.cles)
+      .filter((c) => !FR_SEULEMENT.includes(c))
+      .sort();
     for (const bloc of autres) {
-      expect(Object.keys(bloc.cles).sort(), bloc.langue).toEqual(Object.keys(fr!.cles).sort());
+      expect(Object.keys(bloc.cles).sort(), bloc.langue).toEqual(attendues);
     }
   });
 });

@@ -58,6 +58,15 @@ describe('actionAjouterPersonnes', () => {
     expect(revalidatePath).toHaveBeenCalledWith('/campaigns/camp-1/contacts');
   });
 
+  it('transmet verifierAdresses reçu du formulaire, vrai comme faux', async () => {
+    vi.mocked(ajouterManuellement).mockResolvedValue({ inscrits: 1, enAttente: 0, ignores: [], erreurs: [], adressesEnVerification: 1, delaiVerificationJours: null });
+    const r = await actionAjouterPersonnes('camp-1', leads, [], true);
+    expect(ajouterManuellement).toHaveBeenLastCalledWith(expect.anything(), { campagneId: 'camp-1', leads, forcer: [], verifierAdresses: true });
+    expect(r).toMatchObject({ ok: true, adressesEnVerification: 1, delaiVerificationJours: null });
+    await actionAjouterPersonnes('camp-1', leads, [], false);
+    expect(ajouterManuellement).toHaveBeenLastCalledWith(expect.anything(), { campagneId: 'camp-1', leads, forcer: [], verifierAdresses: false });
+  });
+
   it('ForbiddenError donne une clé de libellé, sans revalider', async () => {
     vi.mocked(ajouterManuellement).mockRejectedValue(new ForbiddenError('viewer', 'operator'));
     expect(await actionAjouterPersonnes('camp-1', leads, [])).toEqual({ ok: false, error: 'forbidden', messageKey: 'ajoutManuel.droitRequis' });
