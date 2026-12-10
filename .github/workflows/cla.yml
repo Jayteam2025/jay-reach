@@ -27,7 +27,7 @@ jobs:
           remote-organization-name: 'Jayteam2025'
           remote-repository-name: 'jay-reach-cla-signatures'
           branch: 'main'
-          allowlist: 'dependabot[bot]'
+          allowlist: 'Jeeiib,dependabot[bot]'
           custom-notsigned-prcomment: 'Merci pour ta contribution. Avant le merge, merci de signer le CLA (voir CLA.md). / Thanks for your contribution. Please sign the CLA before we can merge (see CLA.md).'
           custom-pr-sign-comment: 'I have read the CLA Document and I hereby sign the CLA'
           custom-allsigned-prcomment: 'Tous les contributeurs ont signe le CLA. / All contributors have signed the CLA.'
