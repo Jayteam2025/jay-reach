@@ -24,7 +24,9 @@ jobs:
         with:
           path-to-signatures: 'signatures/cla.json'
           path-to-document: 'https://github.com/Jayteam2025/jay-reach/blob/main/CLA.md'
-          branch: 'cla-signatures'
+          remote-organization-name: 'Jayteam2025'
+          remote-repository-name: 'jay-reach-cla-signatures'
+          branch: 'main'
           allowlist: 'Jeeiib,dependabot[bot]'
           custom-notsigned-prcomment: 'Merci pour ta contribution. Avant le merge, merci de signer le CLA (voir CLA.md). / Thanks for your contribution. Please sign the CLA before we can merge (see CLA.md).'
           custom-pr-sign-comment: 'I have read the CLA Document and I hereby sign the CLA'
